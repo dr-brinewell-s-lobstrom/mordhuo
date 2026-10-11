@@ -1,24 +1,24 @@
-From 8f9aef2427c9676e2cac9aebeedba2ac95c6641b Mon Sep 17 00:00:00 2001
+From 3f660a014540969ad099e5cebc9056aa495a7747 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 08:36:00 -0700
+Date: Sun, 11 Oct 2026 09:14:32 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 30 commits on the mordhuo branch.
+Squashed from 31 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 524 ++++++++++++++++++
- .../Game/Managers/MordhuoProjectiles.cs       | 312 +++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 527 ++++++++++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 336 +++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1833 insertions(+), 5 deletions(-)
+ 12 files changed, 1860 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -490,10 +490,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..456c05f2c
+index 000000000..eb8c14c2c
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,524 @@
+@@ -0,0 +1,527 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -592,6 +592,9 @@ index 000000000..456c05f2c
 +                    break;
 +                case Protocol.ProjectileEnd:
 +                    MordhuoProjectiles.OnEnd(ref p);
++                    break;
++                case Protocol.Effect:
++                    MordhuoProjectiles.OnEffect(world, ref p);
 +                    break;
 +            }
 +        }
@@ -1020,10 +1023,10 @@ index 000000000..456c05f2c
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..ff844ed47
+index 000000000..67c72481e
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,336 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
@@ -1119,6 +1122,23 @@ index 000000000..ff844ed47
 +            world.Effects.PushToBack(f.Shadow);
 +            world.Effects.PushToBack(f.Item);
 +            Place(world, f, 0);
++        }
++
++        // An animated effect centred on an exact point (a spell cast at an empty spot). UO effect
++        // durations count 50 ms frames, and a hue is sent one lower, as for UO's own effects.
++        public static void OnEffect(World world, ref StackDataReader p)
++        {
++            ushort graphic = p.ReadUInt16BE();
++            ushort hue = p.ReadUInt16BE();
++            double x = p.ReadInt64BE() / (double)Fixed.One;
++            double y = p.ReadInt64BE() / (double)Fixed.One;
++            sbyte z = p.ReadInt8();
++            int duration = p.ReadUInt8() * Constants.ITEM_EFFECT_ANIMATION_DELAY;
++            byte speed = p.ReadUInt8();
++
++            var effect = new MordhuoProjectileEffect(world, graphic, (ushort)(hue != 0 ? hue + 1 : 0), duration, speed);
++            effect.Place(x, y, z, 0);
++            world.Effects.PushToBack(effect);
 +        }
 +
 +        public static void OnEnd(ref StackDataReader p)
@@ -1262,6 +1282,13 @@ index 000000000..ff844ed47
 +        {
 +            AnimationGraphic = graphic;
 +            IsEnabled = false;
++        }
++
++        // Animated through its frames for its duration, then gone (as UO's own effects).
++        public MordhuoProjectileEffect(World world, ushort graphic, ushort hue, int durationMs, byte speed)
++            : base(world, world.Effects, graphic, hue, durationMs, speed)
++        {
++            AnimationGraphic = graphic;
 +        }
 +
 +        public void Place(double x, double y, sbyte z, double heightTiles, float angle = 0)

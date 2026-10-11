@@ -1,10 +1,10 @@
-From a9012fda4a2657830cb8f423b1b789aa5b80d29a Mon Sep 17 00:00:00 2001
+From 356b85242cffa7c9848fa72c0850f88aa9e15fab Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 09:08:31 -0700
+Date: Sun, 11 Oct 2026 09:14:31 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 50 commits on the mordhuo branch.
+Squashed from 51 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |    9 +-
@@ -22,7 +22,7 @@ Squashed from 50 commits on the mordhuo branch.
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  712 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2564 +++++++++++++++++
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |  299 ++
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |  341 +++
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  544 ++++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
@@ -37,7 +37,7 @@ Squashed from 50 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |   24 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |   11 +-
  Projects/UOContent/UOContent.csproj           |    2 +
- 31 files changed, 6163 insertions(+), 22 deletions(-)
+ 31 files changed, 6205 insertions(+), 22 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -4196,10 +4196,10 @@ index 000000000..083e82e4a
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..f0cd307d8
+index 000000000..9b519c783
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,341 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -4305,6 +4305,32 @@ index 000000000..f0cd307d8
 +        Empty(spell, caster, point);
 +    }
 +
++    // The exact point clicked: the caster's aim at that moment (direction and distance, sent with every
++    // input), if it lies on the clicked tile; else the tile's centre.
++    private static void ClickedPoint(Mobile caster, Point3D tile, out double x, out double y)
++    {
++        x = tile.X + 0.5;
++        y = tile.Y + 0.5;
++
++        if (!MordhuoMovement.TryGetController(caster, out var c) || !c.LastInput.HasAim || c.LastInput.AimBody)
++        {
++            return;
++        }
++
++        MordhuoMovement.GetPosition(caster, out var px, out var py);
++        var input = c.LastInput;
++        var length = Math.Sqrt((double)input.AimX * input.AimX + (double)input.AimY * input.AimY);
++        var distance = input.AimDistance / 256.0;
++        var ax = px / (double)Fixed.One + input.AimX / length * distance;
++        var ay = py / (double)Fixed.One + input.AimY / length * distance;
++
++        if ((int)Math.Floor(ax) == tile.X && (int)Math.Floor(ay) == tile.Y)
++        {
++            x = ax;
++            y = ay;
++        }
++    }
++
 +    // Whoever stands on the clicked tile right now (nearest its centre); a harmful spell never picks
 +    // the caster this way.
 +    private static Mobile StandingOn(Mobile caster, Point3D p, bool harmful)
@@ -4344,15 +4370,16 @@ index 000000000..f0cd307d8
 +            if (_visuals.TryGetValue(spell.GetType(), out var v))
 +            {
 +                var map = caster.Map;
++                ClickedPoint(caster, p, out var x, out var y);
 +
 +                if (spell is ExplosionSpell)
 +                {
 +                    // It still waits before it goes off, as it would on a target.
-+                    Timer.StartTimer(TimeSpan.FromSeconds(Core.AOS ? 3.0 : 2.5), () => Show(map, p, v));
++                    Timer.StartTimer(TimeSpan.FromSeconds(Core.AOS ? 3.0 : 2.5), () => Show(map, p, x, y, v));
 +                }
 +                else
 +                {
-+                    Show(map, p, v);
++                    Show(map, p, x, y, v);
 +                }
 +            }
 +        }
@@ -4360,7 +4387,10 @@ index 000000000..f0cd307d8
 +        spell.FinishSequence();
 +    }
 +
-+    private static void Show(Map map, Point3D p, Visual v)
++    // The spell's effect centred on the exact point (MORDHUO clients draw it there; UO's location
++    // effects would stand on the tile, their centre well above the click). Lightning keeps UO's bolt,
++    // which falls onto the spot anyway.
++    private static void Show(Map map, Point3D p, double x, double y, Visual v)
 +    {
 +        if (map == null || map == Map.Internal)
 +        {
@@ -4375,13 +4405,25 @@ index 000000000..f0cd307d8
 +            return;
 +        }
 +
-+        if (v.Fixed)
++        Span<byte> packet = stackalloc byte[3 + 1 + 2 + 2 + 8 + 8 + 1 + 1 + 1];
++        var writer = new System.Buffers.SpanWriter(packet);
++        writer.Write(Protocol.PacketId);
++        writer.Write((ushort)packet.Length);
++        writer.Write(Protocol.Effect);
++        writer.Write((ushort)v.ItemID);
++        writer.Write((ushort)0);
++        writer.Write((long)(x * Fixed.One));
++        writer.Write((long)(y * Fixed.One));
++        writer.Write((sbyte)at.Z);
++        writer.Write((byte)Math.Clamp(v.Duration, 1, 255));
++        writer.Write((byte)Math.Clamp(v.Speed, 0, 255));
++
++        foreach (var ns in map.GetClientsInRange(at))
 +        {
-+            Effects.SendLocationEffect(at, map, v.ItemID, v.Duration, v.Speed);
-+        }
-+        else
-+        {
-+            Effects.SendLocationParticles(EffectItem.Create(at, map, EffectItem.DefaultDuration), v.ItemID, v.Speed, v.Duration, v.Effect);
++            if (ns.Mobile != null && MordhuoMovement.IsActive(ns.Mobile))
++            {
++                ns.Send(packet);
++            }
 +        }
 +
 +        Effects.PlaySound(at, map, v.Sound);

@@ -77,6 +77,13 @@ public static class Protocol
     /// <summary>Server → client: [u32 id][i64 x][i64 y][u8 reason: 0 ground, 1 wall, 2 body, 3 blocked].</summary>
     public const byte ProjectileEnd = 0x84;
 
+    /// <summary>
+    ///     An animated effect at an exact point (S→C): u16 graphic, u16 hue, i64 x, i64 y (1/2^20 tile),
+    ///     i8 z, u8 duration (UO effect frames of 50 ms), u8 speed. Drawn centred on the point, unlike
+    ///     UO's location effects, which stand on their tile (a spell cast at an empty spot).
+    /// </summary>
+    public const byte Effect = 0x85;
+
     public const byte ActionEnd = 0xFF;
     public const byte ActionSlows = 0x01;
     public const byte ActionEndAligned = 0x02;
