@@ -1,10 +1,10 @@
-From 62f121b78d977e4b0c3976f568a7ebc0549b6cdf Mon Sep 17 00:00:00 2001
+From 4ada7043501e13afd6734321c5b24f16e5058172 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 23:25:47 -0700
+Date: Sun, 11 Oct 2026 06:25:03 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 41 commits on the mordhuo branch.
+Squashed from 42 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../UOContent/Items/Containers/Container.cs   |    5 +-
@@ -18,7 +18,7 @@ Squashed from 41 commits on the mordhuo branch.
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 +++
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  586 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2159 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2183 +++++++++++++++++
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  381 +++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
@@ -28,7 +28,7 @@ Squashed from 41 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
  Projects/UOContent/UOContent.csproj           |    2 +
- 22 files changed, 5089 insertions(+), 5 deletions(-)
+ 22 files changed, 5113 insertions(+), 5 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -1439,10 +1439,10 @@ index 000000000..39c93cb3e
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..7a4d76ad2
+index 000000000..8cc21b009
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2159 @@
+@@ -0,0 +1,2183 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -2682,21 +2682,33 @@ index 000000000..7a4d76ad2
 +
 +    private static bool Exhausted(Mobile m) => IsRealtime(m) && m.Alive && m.Stam <= 0;
 +
-+    // The weapon in hand (never the shield) is knocked out and falls about a tile away.
++    // Knocked out of the hand, falling about a tile away: the weapon first. With no weapon left,
++    // the shield, but only while it's in use: held up (or just lowered, as by a broken guard) or
++    // parrying. A shield merely carried stays on the arm.
 +    private static void Disarm(Mobile m, uint tick)
 +    {
-+        if ((m.FindItemOnLayer(Layer.OneHanded) ?? m.FindItemOnLayer(Layer.TwoHanded)) is not BaseWeapon weapon)
++        Item item = m.FindItemOnLayer(Layer.OneHanded) as BaseWeapon ?? m.FindItemOnLayer(Layer.TwoHanded) as BaseWeapon;
++
++        if (item == null && m.FindItemOnLayer(Layer.TwoHanded) is BaseShield shield &&
++            _states.TryGetValue(m, out var s) && !s.FistBlock &&
++            s.Phase is Phase.ShieldRaise or Phase.ShieldHeld or Phase.ShieldRecovery or Phase.Parry or Phase.Parried or
++                Phase.ParryRecovery)
++        {
++            item = shield;
++        }
++
++        if (item == null)
 +        {
 +            return;
 +        }
 +
-+        MordhuoThrow.Disarm(m, weapon);
-+        m.SendMessage("You are disarmed!");
++        MordhuoThrow.Disarm(m, item);
++        m.SendMessage(item is BaseShield ? "Your shield is knocked from your arm!" : "You are disarmed!");
 +
 +        if (MordhuoTelemetry.Active)
 +        {
 +            var w = MordhuoTelemetry.Begin("disarm", tick, m, null);
-+            w.WriteString("item", weapon.GetType().Name);
++            w.WriteString("item", item.GetType().Name);
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -3056,11 +3068,23 @@ index 000000000..7a4d76ad2
 +        {
 +            interrupted = v.Phase.ToString();
 +
-+            // A held block stays up through a blow that gets past it (from behind): only a punch,
-+            // a shove or R lowers it. A stun runs its course.
-+            if (v.Phase is Phase.ShieldHeld or Phase.Stunned)
++            // A stun runs its course.
++            if (v.Phase == Phase.Stunned)
 +            {
 +                return;
++            }
++
++            // A blow that gets past a held block (from behind) breaks it; so do R and a punch.
++            if (v.Phase == Phase.ShieldHeld)
++            {
++                victim.SendMessage("A blow from behind breaks your guard!");
++
++                if (MordhuoTelemetry.Active)
++                {
++                    var w = MordhuoTelemetry.Begin("shielddown", tick, victim, null);
++                    w.WriteBoolean("fist", v.FistBlock);
++                    MordhuoTelemetry.End();
++                }
 +            }
 +
 +            // Committed: a release isn't interrupted, so both blows land.

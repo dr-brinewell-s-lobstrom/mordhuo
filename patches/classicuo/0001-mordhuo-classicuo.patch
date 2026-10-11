@@ -1,10 +1,10 @@
-From 4182faa371dcdd6dcfb61e8b5050fe8cd098d68e Mon Sep 17 00:00:00 2001
+From e139ac973ce9e61e24063d0bd416be72a5acd5fc Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 23:25:48 -0700
+Date: Sun, 11 Oct 2026 06:25:03 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 24 commits on the mordhuo branch.
+Squashed from 25 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
@@ -15,10 +15,10 @@ Squashed from 24 commits on the mordhuo branch.
  .../Game/Managers/MordhuoProjectiles.cs       | 241 ++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 260 ++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 262 ++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1695 insertions(+), 5 deletions(-)
+ 12 files changed, 1697 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -1544,7 +1544,7 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..879e6371f 100644
+index 20953e874..564058ebf 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 @@ -87,6 +87,221 @@ namespace ClassicUO.Game.Scenes
@@ -1807,12 +1807,14 @@ index 20953e874..879e6371f 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +975,12 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +975,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
-+            // A war-mode double click would ask the server to autoswing at whatever is under the cursor.
-+            if (MordhuoMeleeInput())
++            // A war-mode double click on the world would ask the server to autoswing at whatever is under
++            // the cursor. Only there: the scene sees double clicks before gumps do, so swallowing them
++            // everywhere broke spell icons, backpacks and the paperdoll in war mode.
++            if (UIManager.IsMouseOverWorld && MordhuoMeleeInput())
 +            {
 +                return true;
 +            }
@@ -1820,7 +1822,7 @@ index 20953e874..879e6371f 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1062,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1064,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -1828,7 +1830,7 @@ index 20953e874..879e6371f 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1078,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1080,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1841,7 +1843,7 @@ index 20953e874..879e6371f 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1215,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1217,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -1857,7 +1859,7 @@ index 20953e874..879e6371f 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1240,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1242,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  

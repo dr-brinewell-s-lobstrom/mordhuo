@@ -92,7 +92,7 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 | **Shift** | Sprint when you'd otherwise walk |
 | **Ctrl** | Crouch (standing still) |
 | **Tab** | War mode on and off |
-| **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go |
+| **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go. With a bow or crossbow, archery works as in classic UO for now: double-click a target |
 | **Wheel up / down** | Stab / overhead |
 | **Right click, quick tap** | Parry toward the cursor. Blocks blows from the front and sides, not from right behind you. Needs a weapon or shield in hand |
 | **Q** | Feint: cancel the attack you're winding up |
@@ -106,15 +106,19 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 - **Phases.** Every attack has a windup, a release and a recovery, timed per weapon. Only the
   release hurts, and only where the blade has actually reached.
 - **Stamina.** A missed attack costs stamina and a landed one gives some back. Stamina recovers
-  2 s after you stop fighting; sprinting holds it off.
+  2 s after you stop fighting; sprinting or holding up a shield holds it off. Run out and a guard
+  can't hold, a blow that lands knocks your weapon away, and a punch stuns you.
 - **Parries.** A parry that catches nothing leaves you open for a moment. Attacking straight
   after a successful parry (a **riposte**) winds up much faster.
 - **Morphs and combos.** Another attack input during a windup **morphs** it into that attack. One
   pressed during a release queues a **combo**.
 - **Chambers and clashes.** Answering a blow with the same attack at the very start of your own
   windup **chambers** it. Two releases at the same instant **clash**.
-- **Obstacles.** A swing that meets a wall or tree stops there and recoils, so wide strikes are
-  awkward in tight spaces and stabs come into their own.
+- **Obstacles.** A swing that meets anything you couldn't walk through (a wall, a pillar, a tree)
+  stops there and recoils, so wide strikes are awkward in tight spaces and stabs come into their
+  own.
+- **Held shields** stay up until you press R again, a punch knocks them aside, or a blow gets in
+  from behind.
 - **Fists.** Bare-handed, left click throws a swinging punch, wheel down an overhand and wheel up
   a straight punch.
 - **Weapons.** Each UO weapon takes the timings, reach and costs of its closest Mordhau weapon.
