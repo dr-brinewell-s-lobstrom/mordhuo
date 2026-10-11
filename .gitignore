@@ -1,0 +1,8 @@
+# Created by install.ps1: the patched ModernUO and ClassicUO clones.
+/repos/
+
+# Build output and caches.
+bin/
+obj/
+__pycache__/
+*.log

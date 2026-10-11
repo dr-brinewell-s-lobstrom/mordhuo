@@ -1,0 +1,20 @@
+{
+  "assemblyDirectories": [
+    "./Assemblies"
+  ],
+  "dataDirectories": [
+    "{{UO_DIR}}"
+  ],
+  "listeners": [
+    "127.0.0.1:2593"
+  ],
+  "settings": {
+    "serverListing.serverName": "MORDHUO",
+    "serverListing.autoDetect": "False",
+    "serverListing.address": "127.0.0.1",
+    "clientData.clientVersion": "{{CLIENT_VERSION}}",
+    "accountHandler.maxAccountsPerIP": "10",
+    "clientVerification.enable": "False",
+    "crashGuard.restartServer": "False"
+  }
+}

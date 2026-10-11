@@ -1,0 +1,217 @@
+# MORDHUO
+
+Classic, pre-T2A Ultima Online with **free 360° movement** and **realtime, skill-based melee**
+in the spirit of Mordhau, drawn with UO's original sprites.
+
+- **Movement:** pixel-precise in any direction, with momentum: you ease into a run and skid
+  to a stop. Bodies are solid. WASD or the mouse, strafing and backpedalling, sprint and crouch.
+- **Melee:** no more click-and-wait autoswing. You strike, stab and make overhead attacks
+  yourself, and you can charge, feint, morph one attack into another, combo, parry, riposte,
+  chamber, clash, hold up a shield, and throw or drop what's in your hand. Timing, spacing and
+  stamina decide fights. Skill and gear only adjust the margins.
+- **Faithful look:** UO's own animations, timed by the server so every client sees the same
+  swing.
+
+It's a set of patches on top of [ModernUO](https://github.com/modernuo/ModernUO) (server) and
+[ClassicUO](https://github.com/ClassicUO/ClassicUO) (client), plus a small shared movement library.
+This repository holds **only those changes**. The installer fetches both projects at the commits
+the patches were made against and applies them. No game data is included: you need your own
+Ultima Online client.
+
+**Status:** an early prototype, played so far on a single machine (a server and one or two clients).
+It hasn't been tested over the internet yet. Felucca only, pre-T2A rules.
+
+---
+
+## Requirements
+
+- **Windows 10 or 11.** Both projects run elsewhere, but the installer is a PowerShell script for
+  Windows; see *Manual install*.
+- **[git](https://git-scm.com/)** and the **[.NET 10 SDK](https://dotnet.microsoft.com/download)**.
+- **An Ultima Online Classic client**, installed and updated. MORDHUO reads its data files
+  in place and never changes them. Tested with client 7.0.114.65.
+- *Optional, for the monitoring panel:* **Python 3** with tkinter (included in the python.org
+  installer).
+
+## Install
+
+```powershell
+git clone https://github.com/dr-brinewell-s-lobstrom/mordhuo.git
+cd mordhuo
+.\install.ps1 -UODir "C:\Program Files (x86)\Electronic Arts\Ultima Online Classic"
+```
+
+If PowerShell refuses to run the script, first run
+`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` in the same window.
+
+The installer:
+1. checks for git, the .NET 10 SDK and your UO data, and reads the client version from
+   `client.exe` (or pass `-ClientVersion 7.0.114.65`)
+2. clones ModernUO and ClassicUO into `repos\`, each on a `mordhuo` branch at the tested commit
+   (`patches\upstream.json`)
+3. applies `patches\modernuo` and `patches\classicuo` with `git am`
+4. builds the server and the client (a few minutes the first time)
+5. writes a local configuration from `config\`: server on `127.0.0.1:2593`, Felucca only,
+   pre-T2A rules, the client pointed at your data and at the local server
+
+Your own ModernUO or ClassicUO setups elsewhere are left untouched. To reinstall or update,
+delete `repos\` and run the installer again. Back up `repos\ModernUO\Distribution\Saves` first if
+you want to keep the world.
+
+## First start
+
+1. **Server:** run `repos\ModernUO\Distribution\ModernUO.exe`. The first start asks you to
+   create the owner (administrator) account. Leave the window open; Ctrl-C saves and stops it.
+2. **Client:** double-click `repos\ClassicUO\bin\Release\net10.0\cuo.exe`. Start it from its
+   own folder, because it reads `settings.json` from the folder it's started in. Log in with the
+   owner account. Any new name you log in with creates a player account.
+3. **Test arena** (staff only): stand in Lord British's throne room in Britain castle, or wherever
+   you like, type `[GenArena east` and target the floor. That places a row of 11 self-restocking
+   chests with weapons, armor, shields and supplies. Then target a second spot for two training
+   dummies, one standing still and one that swings at you; Esc skips them.
+
+   The ground around the chests and dummies, out to 10 tiles beyond the outermost piece, becomes a
+   **practice arena** at once. Fighting there is no crime: players show grey to each other, nobody
+   is flagged criminal or gets murder counts, and no guards come. The arena moves with the pieces
+   and disappears when the last one is deleted. Set the distance with `ArenaRadiusTiles` in
+   `combat.json`.
+
+**Staff characters can't be hurt and can't hurt anyone.** ModernUO makes them *Blessed*. To fight,
+type `[set Blessed false` and target yourself, or play a player account (a second `cuo.exe` with a
+new name). Staff also start in Green Acres, a staff area off the main map. `[go britain` takes you
+to town.
+
+## Playing
+
+The combat keys work in **war mode** (Tab). In peace mode, clicks do what they always did in UO.
+
+| Input | Action |
+|---|---|
+| **Right mouse, hold** | Move toward the cursor. Far from the character you run, close to it you walk |
+| **W A S D** | Move up, left, down and right on screen. While a key is held you keep facing the cursor, so moving away from it backpedals (slower) and moving across it strafes |
+| **Shift** | Sprint when you'd otherwise walk |
+| **Ctrl** | Crouch (standing still) |
+| **Tab** | War mode on and off |
+| **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go |
+| **Wheel up / down** | Stab / overhead |
+| **Right click, quick tap** | Parry toward the cursor. Blocks blows from the front and sides, not from right behind you |
+| **Q** | Feint: cancel the attack you're winding up |
+| **R** | With a heater, kite or round shield: **hold** 1.5 s to raise a held block, which stays up while you move until you press R again. With a buckler, R throws it; with no shield, R throws your weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for heavy ones) |
+| **E** | Pick up the item under the cursor (within 1.75 tiles) |
+| **G** | Drop what's in your hand |
+| **Enter** | Open and close the chat line, so typing doesn't move you |
+
+**The fighting rules, briefly:**
+- **Phases.** Every attack has a windup, a release and a recovery, timed per weapon. Only the
+  release hurts, and only where the blade has actually reached.
+- **Stamina.** A missed attack costs stamina and a landed one gives some back. Stamina recovers
+  2 s after you stop fighting; sprinting holds it off.
+- **Parries.** A parry that catches nothing leaves you open for a moment. Attacking straight
+  after a successful parry (a **riposte**) winds up much faster.
+- **Morphs and combos.** Another attack input during a windup **morphs** it into that attack. One
+  pressed during a release queues a **combo**.
+- **Chambers and clashes.** Answering a blow with the same attack at the very start of your own
+  windup **chambers** it. Two releases at the same instant **clash**.
+- **Weapons.** Each UO weapon takes the timings, reach and costs of its closest Mordhau weapon.
+  NPCs attack realtime players with the same timing, so you can parry and dodge them too.
+
+## Monitoring panel
+
+```powershell
+python tools\combatpanel.py
+```
+
+A window that shows, live:
+- the keys and buttons you press, and what each one did
+- each fighter's stamina, phase and animation frame
+- a to-scale timeline of every attack, parry, block and throw, with hits, parries and misses
+  marked to the millisecond
+- an overhead view with reach arcs and thrown items in flight
+- an event log
+
+It's the best way to learn the timings, or to tune them. It connects to the server (port 2594)
+and the client (port 2595) on 127.0.0.1 only, and reconnects by itself.
+
+## Tuning
+
+Every value lives in two files in `repos\ModernUO\Distribution\Configuration\Mordhuo\`, created
+with defaults on the first start:
+- **`movement.json`:** speeds, acceleration, braking, skids, body size.
+- **`combat.json`:** per-weapon timings, reach and stamina costs, parry and chamber windows,
+  shields, throwing, and the stamina rules.
+
+Edit a file, then type `[MovementReload` or `[CombatReload` in game; no restart needed. Movement
+values are sent to every connected client at once. `python tools\weapontable.py <UO dir>
+<path to combat.json>` prints the weapon table as Markdown.
+
+## How it works
+
+- **Positions.** The server tracks every MORDHUO player's exact position (1/2²⁰ of a tile) and
+  still keeps the ordinary tile it lies on. Every tile crossing is an ordinary ModernUO move, so
+  regions, AI, spells, line of sight and the rest keep working unchanged.
+- **Shared movement code.** The same simulation (`sim/`, 30 ticks a second, integer maths) runs in
+  the server and in the client. The client predicts your movement and corrects it against the
+  server's, and draws other players slightly in the past for smoothness.
+- **Combat** is decided entirely by the server, which tells clients what animation frames to show
+  and when.
+- **Protocol.** Everything travels in one packet (`0xFC`) that neither project otherwise uses.
+  Clients that don't announce MORDHUO keep classic UO behaviour.
+- **Footprint.** The server changes are all in ModernUO's content project; its engine is
+  untouched.
+
+## Manual install
+
+On other systems, or to see what the installer does:
+
+```sh
+git clone https://github.com/modernuo/ModernUO.git repos/ModernUO
+git -C repos/ModernUO checkout -b mordhuo <commit from patches/upstream.json>
+git -C repos/ModernUO am ../../patches/modernuo/*.patch
+
+git clone https://github.com/ClassicUO/ClassicUO.git repos/ClassicUO
+git -C repos/ClassicUO checkout -b mordhuo <commit>
+git -C repos/ClassicUO submodule update --init --recursive
+git -C repos/ClassicUO am ../../patches/classicuo/*.patch
+```
+
+The clones must sit in `repos/` next to `sim/`, because both projects reference `../../sim`. Build
+the server with `dotnet run --project Projects/BuildTool/BuildTool.csproj -- release <win|linux|osx>
+<x64|arm64>` in `repos/ModernUO`, and the client with `dotnet build
+src/ClassicUO.Client/ClassicUO.Client.csproj -c Release` in `repos/ClassicUO`. Then copy the
+files in `config/` into place, replacing `{{UO_DIR}}` and `{{CLIENT_VERSION}}`:
+- `modernuo.json` and `expansion.json` go to `repos/ModernUO/Distribution/Configuration/`.
+- `settings.json` goes to `repos/ClassicUO/bin/Release/net10.0/`.
+
+## Troubleshooting
+
+- **Movement is refused or rubber-bands near some buildings.** Your UO folder may hold both an old
+  `mapN.mul` and the current `mapNLegacyMUL.uop`. ModernUO reads the `.mul` and ClassicUO the
+  `.uop`, so they disagree about the map. Move the old `map*.mul` and `mapdif*` files out (keep a
+  copy).
+- **The client says the UO folder is invalid.** It was started from another folder; start it
+  from its own.
+- **No hits land.** You're fighting as, or against, a Blessed staff character (see *First start*).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `patches/` | One patch for ModernUO and one for ClassicUO, and the upstream commits they apply to |
+| `sim/` | The shared movement library (`Mordhuo.Sim`) and its checker (`dotnet run --project sim/Mordhuo.Sim.Check`) |
+| `config/` | Configuration templates the installer fills in |
+| `tools/` | `combatpanel.py` (monitoring panel), `weapontable.py`, `mordhauprofiles.py` (rebuilds the weapon defaults from Mordhau's community weapon-stats sheet, saved as CSV), `animsheet.py` (sprite sheets of every pose and swing, from your own UO data) |
+| `install.ps1` | The installer |
+
+## Licences and credits
+
+- **ModernUO patch** (`patches/modernuo`): GPL-3.0, as a modification of ModernUO. The repository
+  as a whole is GPL-3.0 (`LICENSE`).
+- **ClassicUO patch** (`patches/classicuo`): BSD-2-Clause, as a modification of ClassicUO
+  (`patches/classicuo/LICENSE.md`).
+- **`sim/`**: MIT (`sim/LICENSE`), so it can be built into both.
+- **Credits.** ModernUO and ClassicUO are the work of their teams. The combat is modelled on
+  **Mordhau** by Triternion, with timings and costs taken from Mordhau's weapon values (the
+  community weapon-stats sheet and measurements in play). MORDHUO is not affiliated with or
+  endorsed by Triternion or Electronic Arts.
+- **Game data.** Ultima Online is a trademark of Electronic Arts. Its art and data are not
+  included here and aren't covered by these licences; use your own client.

@@ -1,0 +1,10 @@
+{
+  "modernuo": {
+    "url": "https://github.com/modernuo/ModernUO.git",
+    "commit": "d857f03b68521702f3ad598cc70c8ceb3117c226"
+  },
+  "classicuo": {
+    "url": "https://github.com/ClassicUO/ClassicUO.git",
+    "commit": "ee79d7ebc1cc0e53ff84fe6cae17d389e2737f93"
+  }
+}

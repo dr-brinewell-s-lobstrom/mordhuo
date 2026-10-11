@@ -1,0 +1,1888 @@
+From 11ac276fd32a2d52865c62886b1b7ffd450dbcc4 Mon Sep 17 00:00:00 2001
+From: "[TDP] Minsc"
+ <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
+Date: Sat, 10 Oct 2026 17:17:59 -0700
+Subject: [PATCH] MORDHUO: realtime movement and melee (client)
+
+Squashed from 21 commits on the mordhuo branch.
+---
+ src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
+ .../Game/GameObjects/Mobile.cs                | 250 +++++++++
+ .../Game/GameObjects/MobileAnimation.cs       |   6 +
+ .../Game/GameObjects/PlayerMobile.cs          |   6 +
+ .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
+ .../Game/Managers/MordhuoMovement.cs          | 476 ++++++++++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 241 +++++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 260 ++++++++++
+ src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 223 +++++++-
+ src/ClassicUO.Client/Game/World.cs            |   3 +
+ .../Network/PacketHandlers.cs                 |  39 +-
+ 12 files changed, 1612 insertions(+), 5 deletions(-)
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
+
+diff --git a/src/ClassicUO.Client/ClassicUO.Client.csproj b/src/ClassicUO.Client/ClassicUO.Client.csproj
+index c2de090aa..4a02cc1a8 100644
+--- a/src/ClassicUO.Client/ClassicUO.Client.csproj
++++ b/src/ClassicUO.Client/ClassicUO.Client.csproj
+@@ -35,6 +35,8 @@
+     <ProjectReference Include="..\ClassicUO.Assets\ClassicUO.Assets.csproj" />
+     <ProjectReference Include="..\ClassicUO.Renderer\ClassicUO.Renderer.csproj" />
+     <ProjectReference Include="..\ClassicUO.Utility\ClassicUO.Utility.csproj" />
++    <!-- MORDHUO shared movement model (sim/ beside the repos folder), also referenced by the server -->
++    <ProjectReference Include="..\..\..\..\sim\Mordhuo.Sim\Mordhuo.Sim.csproj" />
+   </ItemGroup>
+ 
+   <ItemGroup>
+diff --git a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
+index f6dda530d..94a7c3451 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
+@@ -200,6 +200,41 @@ namespace ClassicUO.Game.GameObjects
+         public bool IsFemale;
+         public bool IsRenamable;
+         public bool IsRunning;
++
++        // MORDHUO: speed in tiles/s when continuous movement drives this mobile, else 0.
++        public float MordhuoAnimSpeed;
++
++        // MORDHUO: moving against the facing (backpedalling), so the walk cycle plays backwards.
++        public bool MordhuoAnimReverse;
++
++        // MORDHUO: skidding to a stop with no input, so the stride holds its current frame.
++        public bool MordhuoAnimSliding;
++
++        // MORDHUO: the pose drawn instead of the normal animation (0xFF: none): an action or the crouch.
++        public byte MordhuoPoseGroup = 0xFF;
++        public byte MordhuoPoseFrame;
++        private float _mordhuoCrouch;
++        private uint _mordhuoCrouchTime;
++
++        // MORDHUO: the server-timed action (an attack phase), 0xFF when none.
++        public bool MordhuoActionSlows;
++        public bool MordhuoActionFacesAim;
++        private byte _mordhuoActionGroup = 0xFF;
++        private byte _mordhuoActionFirst;
++        private byte _mordhuoActionLast;
++        private uint _mordhuoActionStart;
++        private int _mordhuoActionDuration;
++        private bool _mordhuoActionEndAligned;
++        private const int MORDHUO_ACTION_HOLD_LIMIT_MS = 3000;
++
++        // MORDHUO: the hidden walk cycle that keeps footsteps going under a pose.
++        private int _mordhuoStrideFrame;
++        private uint _mordhuoStrideNext;
++
++        // Crouch borrows EmoteBow: frames 1-3 sink from war stance to the lowest pose, which holds.
++        private const byte MORDHUO_CROUCH_GROUP = 32;
++        private const float MORDHUO_CROUCH_FRAMES = 3f;
++        private const float MORDHUO_CROUCH_MS_PER_FRAME = 50f;
+         public long LastStepSoundTime;
+         public NotorietyFlag NotorietyFlag;
+         public RaceType Race;
+@@ -262,6 +297,185 @@ namespace ClassicUO.Game.GameObjects
+             ProcessAnimation(true);
+         }
+ 
++        // MORDHUO: called every frame. Sinks into the crouch or rises out of it a frame at a time;
++        // moving drops it at once, since there are no crouched walk frames.
++        public void SetMordhuoCrouch(bool crouch)
++        {
++            uint now = Time.Ticks;
++            float elapsed = Math.Min(now - _mordhuoCrouchTime, 100u);
++            _mordhuoCrouchTime = now;
++
++            if (!IsHuman || IsMounted || IsDead || MordhuoAnimSpeed > 0f)
++            {
++                _mordhuoCrouch = 0f;
++            }
++            else
++            {
++                float step = elapsed / MORDHUO_CROUCH_MS_PER_FRAME;
++                _mordhuoCrouch = crouch
++                    ? Math.Min(MORDHUO_CROUCH_FRAMES, _mordhuoCrouch + step)
++                    : Math.Max(0f, _mordhuoCrouch - step);
++            }
++        }
++
++        // MORDHUO: the server's Action packet. Plays first..last of a group evenly over the duration
++        // (backwards when first > last) and holds the last frame until the next one; group 0xFF ends.
++        public void PlayMordhuoAction(byte group, byte first, byte last, int durationMs, bool slows, bool endAligned = false, bool facesAim = false)
++        {
++            MordhuoActionFacesAim = group != 0xFF && facesAim;
++
++            if (group == 0xFF)
++            {
++                _mordhuoActionGroup = 0xFF;
++                MordhuoActionSlows = false;
++
++                // A classic animation that arrived during the action would replay now; drop it.
++                if (AnimationFromServer)
++                {
++                    SetAnimation(0xFF);
++                }
++
++                return;
++            }
++
++            _mordhuoActionGroup = group;
++            _mordhuoActionFirst = first;
++            _mordhuoActionLast = last;
++            _mordhuoActionStart = Time.Ticks;
++            _mordhuoActionDuration = Math.Max(1, durationMs);
++            _mordhuoActionEndAligned = endAligned;
++            MordhuoActionSlows = slows;
++        }
++
++        // An action beats the crouch; either beats the normal animation.
++        private void ResolveMordhuoPose()
++        {
++            byte group = 0xFF;
++            byte frame = 0;
++
++            if (_mordhuoActionGroup != 0xFF)
++            {
++                uint elapsed = Time.Ticks - _mordhuoActionStart;
++
++                // A lost end (the mobile left range mid-swing) must not freeze it in a pose.
++                if (elapsed > _mordhuoActionDuration + MORDHUO_ACTION_HOLD_LIMIT_MS)
++                {
++                    _mordhuoActionGroup = 0xFF;
++                    MordhuoActionSlows = false;
++                    MordhuoActionFacesAim = false;
++                }
++                else
++                {
++                    // Even: each frame gets an equal share. End-aligned: the last frame lands at the end.
++                    int span = Math.Abs(_mordhuoActionLast - _mordhuoActionFirst);
++                    int steps = _mordhuoActionEndAligned ? span : span + 1;
++                    int index = Math.Min(span, (int)(steps * (long)elapsed / _mordhuoActionDuration));
++                    group = _mordhuoActionGroup;
++                    frame = (byte)(_mordhuoActionLast >= _mordhuoActionFirst ? _mordhuoActionFirst + index : _mordhuoActionFirst - index);
++                }
++            }
++
++            if (group == 0xFF && _mordhuoCrouch > 0f)
++            {
++                group = MORDHUO_CROUCH_GROUP;
++                frame = (byte)Math.Clamp((int)Math.Ceiling(_mordhuoCrouch), 1, (int)MORDHUO_CROUCH_FRAMES);
++            }
++
++            if (group == 0xFF)
++            {
++                if (MordhuoPoseGroup != 0xFF)
++                {
++                    MordhuoPoseGroup = 0xFF;
++                    AnimIndex = 0;
++                }
++
++                return;
++            }
++
++            MordhuoPoseGroup = group;
++            MordhuoPoseFrame = frame;
++            CalculateRandomIdleTime();
++        }
++
++        // MORDHUO: a footfall on each frame where a foot lands (read off the walk and run sprites), so
++        // the sound keeps time with the stride at any speed. Replaces the step-queue timer, which
++        // continuous movement never feeds. Silent through a skid: the feet aren't moving.
++        private void PlayMordhuoFootstep(byte group, int frame)
++        {
++            if (MordhuoAnimSpeed <= 0f || MordhuoAnimSliding || !IsHuman || IsMounted || IsHidden || IsDead || IsFlying ||
++                !ProfileManager.CurrentProfile.EnableFootstepsSound)
++            {
++                return;
++            }
++
++            bool footDown = group switch
++            {
++                0 or 1 or 2 or 3 => frame == 0 || frame == 5, // walk and run, unarmed and armed
++                15 => frame == 1 || frame == 6,              // war-mode walk
++                _ => false
++            };
++
++            if (!footDown)
++            {
++                return;
++            }
++
++            int soundID = 0x012B + StepSoundOffset;
++            StepSoundOffset = (StepSoundOffset + 1) % 2;
++            Client.Game.Audio.PlaySoundWithDistance(World, soundID, X, Y);
++        }
++
++        // MORDHUO: a pose (a swing, a flinch) hides the walk cycle, but the feet still carry the body.
++        // A hidden walk cycle keeps time at the actual speed (no floor, so a slowed swing steps
++        // slower) and its foot-plant frames still sound. Picks up where the visible cycle left off.
++        private void AdvanceMordhuoStride()
++        {
++            if (MordhuoAnimSpeed <= 0f || MordhuoAnimSliding)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++
++            if ((int)(now - _mordhuoStrideNext) < 0)
++            {
++                return;
++            }
++
++            float designSpeed = IsRunning ? 5f : 2.5f;
++            int delay = (int)Math.Clamp(Constants.CHARACTER_ANIMATION_DELAY * designSpeed / MordhuoAnimSpeed, 30f, 1000f);
++            _mordhuoStrideNext = now + (uint)delay;
++            _mordhuoStrideFrame = (_mordhuoStrideFrame + 1) % 10;
++            PlayMordhuoFootstep(IsRunning ? (byte)2 : (byte)0, _mordhuoStrideFrame);
++        }
++
++        // MORDHUO: continuous movement reports motion every frame instead of queueing tile steps,
++        // so it does here what EnqueueStep and ProcessSteps do for a stepping mobile.
++        public void SetMordhuoMotion(float tilesPerSecond, bool running, bool reverse, bool sliding)
++        {
++            if (tilesPerSecond > 0f)
++            {
++                // Setting off cancels an idle or emote animation, as a first queued step does.
++                if (MordhuoAnimSpeed <= 0f && !IsWalking)
++                {
++                    SetAnimation(0xFF);
++                }
++
++                LastStepTime = Time.Ticks;
++                CalculateRandomIdleTime();
++
++                // A run skids in the run pose; slowing through walk speed must not swap the sprite mid-slide.
++                if (!sliding)
++                {
++                    IsRunning = running;
++                }
++            }
++
++            MordhuoAnimSpeed = tilesPerSecond;
++            MordhuoAnimReverse = reverse && tilesPerSecond > 0f;
++            MordhuoAnimSliding = sliding && tilesPerSecond > 0f;
++        }
++
+         public void ClearSteps()
+         {
+             Steps.Clear();
+@@ -520,6 +734,13 @@ namespace ClassicUO.Game.GameObjects
+ 
+         private bool NoIterateAnimIndex()
+         {
++            // MORDHUO: continuous movement queues no tile steps, so keep cycling while moving,
++            // and hold the frame through a skid to a stop.
++            if (MordhuoAnimSpeed > 0f && ExecuteAnimation)
++            {
++                return MordhuoAnimSliding;
++            }
++
+             return !ExecuteAnimation
+                 || (LastStepTime > Time.Ticks - Constants.WALKING_DELAY && Steps.Count == 0);
+         }
+@@ -573,6 +794,15 @@ namespace ClassicUO.Game.GameObjects
+             ProcessSteps(out var dir, evalutate);
+             ProcessFootstepsSound();
+ 
++            ResolveMordhuoPose();
++
++            if (MordhuoPoseGroup != 0xFF)
++            {
++                AnimIndex = MordhuoPoseFrame;
++                AdvanceMordhuoStride();
++                return;
++            }
++
+             if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
+             {
+                 return;
+@@ -587,6 +817,15 @@ namespace ClassicUO.Game.GameObjects
+             animations.GetAnimDirection(ref dir, ref mirror);
+             int currentDelay = Constants.CHARACTER_ANIMATION_DELAY;
+ 
++            // MORDHUO: the walk cycle is drawn for 2.5 tiles/s and the run cycle for 5 tiles/s at the
++            // standard 80 ms per frame. Faster movement speeds the cycle up; slower (the ease-in)
++            // keeps the standard rate, so the stride starts at once instead of holding a frame.
++            if (MordhuoAnimSpeed > 0f && !AnimationFromServer)
++            {
++                float designSpeed = IsRunning ? 5f : 2.5f;
++                currentDelay = (int)Math.Clamp(Constants.CHARACTER_ANIMATION_DELAY * designSpeed / Math.Max(MordhuoAnimSpeed, designSpeed), 30f, 400f);
++            }
++
+             if (id < animations.MaxAnimationCount && dir < 5)
+             {
+                 var frames = animations.GetAnimationFrames(
+@@ -605,6 +844,11 @@ namespace ClassicUO.Game.GameObjects
+                         AnimIndex
+                         + (AnimationFromServer && !_isAnimationForwardDirection ? -1 : 1);
+ 
++                    if (MordhuoAnimReverse && !AnimationFromServer)
++                    {
++                        frameIndex = AnimIndex == 0 ? fc - 1 : AnimIndex - 1;
++                    }
++
+                     if (AnimationFromServer)
+                     {
+                         currentDelay += currentDelay * (_animationInterval + 1);
+@@ -677,6 +921,12 @@ namespace ClassicUO.Game.GameObjects
+                     }
+ 
+                     AnimIndex = (byte)(frameIndex % frames.Length);
++
++                    if (!AnimationFromServer)
++                    {
++                        PlayMordhuoFootstep(action, AnimIndex);
++                        _mordhuoStrideFrame = AnimIndex;
++                    }
+                 }
+                 else if ((Serial & 0x80000000) != 0)
+                 {
+diff --git a/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs b/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs
+index 0ccfa8c69..ca5b1d3c3 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs
+@@ -545,6 +545,12 @@ namespace ClassicUO.Game.GameObjects
+ 
+             bool uop = (flags & AnimationFlags.UseUopAnimation) != 0;
+ 
++            // MORDHUO: a held pose (crouch) replaces the body's animation and its equipment's alike.
++            if (mobile.MordhuoPoseGroup != 0xFF && (type == AnimationGroupsType.Human || type == AnimationGroupsType.Equipment))
++            {
++                return mobile.MordhuoPoseGroup;
++            }
++
+             if (mobile.AnimationFromServer && mobile._animationGroup != 0xFF)
+             {
+                 ushort v13 = mobile._animationGroup;
+diff --git a/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs b/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs
+index ad8a8514d..8fdec4cf4 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs
+@@ -522,6 +522,12 @@ namespace ClassicUO.Game.GameObjects
+ 
+         public bool Walk(Direction direction, bool run)
+         {
++            // MORDHUO continuous movement owns the player's position; no tile steps.
++            if (MordhuoMovement.Active)
++            {
++                return false;
++            }
++
+             if (Walker.WalkingFailed || Walker.LastStepRequestTime > Time.Ticks || Walker.StepsCount >= Constants.MAX_STEP_COUNT || Client.Game.UO.Version >= ClientVersion.CV_60142 && IsParalyzed)
+             {
+                 return false;
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
+new file mode 100644
+index 000000000..8b1cb6439
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO input feed for tools/combatpanel.py (MORDHUO.md Phase 4): the raw state of the keys and
++// mouse buttons MORDHUO uses, 30 times a second, as JSON lines on 127.0.0.1:2595. Local only, run
++// on the game loop with non-blocking sockets; a panel that stops reading is dropped.
++
++using System.Collections.Generic;
++using System.Net;
++using System.Net.Sockets;
++using System.Text;
++using ClassicUO.Utility.Logging;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoInputFeed
++    {
++        private const int Port = 2595;
++        private const uint SendEveryMs = 33;
++
++        private static readonly List<Socket> _clients = new List<Socket>();
++        private static readonly List<Socket> _dropped = new List<Socket>();
++        private static TcpListener _listener;
++        private static bool _failed;
++        private static uint _lastSend;
++
++        // Raw key and button state, set each frame by the input sampler.
++        public static bool W, A, S, D, Q, E, R, G, Shift, Ctrl, Lmb, Rmb, War, Chat;
++
++        // Wheel notches since the last line.
++        public static int WheelUp, WheelDown;
++
++        public static void Pump()
++        {
++            if (_listener == null && !_failed)
++            {
++                try
++                {
++                    _listener = new TcpListener(IPAddress.Loopback, Port);
++                    _listener.Start();
++                }
++                catch (SocketException e)
++                {
++                    _failed = true;
++                    _listener = null;
++                    Log.Warn($"MORDHUO: input feed could not listen on 127.0.0.1:{Port}: {e.Message}");
++                    return;
++                }
++            }
++
++            if (_listener == null)
++            {
++                return;
++            }
++
++            while (_listener.Pending())
++            {
++                Socket socket = _listener.AcceptSocket();
++                socket.Blocking = false;
++                socket.NoDelay = true;
++                _clients.Add(socket);
++            }
++
++            uint now = Time.Ticks;
++
++            if (_clients.Count == 0 || now - _lastSend < SendEveryMs)
++            {
++                return;
++            }
++
++            _lastSend = now;
++            string line =
++                $"{{\"k\":\"in\",\"w\":{B(W)},\"a\":{B(A)},\"s\":{B(S)},\"d\":{B(D)},\"q\":{B(Q)},\"e\":{B(E)},\"r\":{B(R)},\"g\":{B(G)}," +
++                $"\"shift\":{B(Shift)},\"ctrl\":{B(Ctrl)},\"lmb\":{B(Lmb)},\"rmb\":{B(Rmb)},\"war\":{B(War)}," +
++                $"\"chat\":{B(Chat)},\"wheelUp\":{WheelUp},\"wheelDown\":{WheelDown}}}\n";
++            WheelUp = 0;
++            WheelDown = 0;
++            byte[] bytes = Encoding.ASCII.GetBytes(line);
++
++            foreach (Socket socket in _clients)
++            {
++                try
++                {
++                    if (socket.Send(bytes) != bytes.Length)
++                    {
++                        _dropped.Add(socket);
++                    }
++                }
++                catch (SocketException)
++                {
++                    _dropped.Add(socket);
++                }
++            }
++
++            foreach (Socket socket in _dropped)
++            {
++                _clients.Remove(socket);
++                socket.Close();
++            }
++
++            _dropped.Clear();
++        }
++
++        private static string B(bool value) => value ? "true" : "false";
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
+new file mode 100644
+index 000000000..e33516cd8
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
+@@ -0,0 +1,476 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
++//
++// After login the client says Hello on packet 0xFC. A MORDHUO server answers Welcome with its
++// movement values and the player's position; from then on the player moves in continuous space:
++// every 1/30 s the client samples input, runs the shared Mordhuo.Sim step locally (prediction)
++// and sends the input. Each server snapshot carries the last input the server applied; the
++// client restarts from that state and replays the inputs sent since (reconciliation). The player
++// is drawn at the predicted position as tile X,Y plus a fractional pixel Offset, which ClassicUO's
++// renderer and camera already support.
++
++using System;
++using ClassicUO.Configuration;
++using ClassicUO.Game.Data;
++using ClassicUO.Game.GameObjects;
++using ClassicUO.IO;
++using ClassicUO.Network;
++using ClassicUO.Utility.Logging;
++using Mordhuo.Sim;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoMovement
++    {
++        private const double TickMs = 1000.0 / Fixed.TicksPerSecond;
++
++        // Inputs kept for replay, indexed by sequence. Far more than any round trip needs.
++        private const int HistorySize = 256;
++
++        // A frame hitch longer than this is not caught up tick by tick.
++        private const uint MaxFrameMs = 250;
++
++        // The run sprite takes over above this multiple of walk speed. Its footfalls are drawn for
++        // full run speed, so it starts late, while the walk cycle (sped up to match) covers the rest.
++        private const double RunPoseSpeedFactor = 1.4;
++
++        // Grid geometry: one tile step along an axis moves 22 px across and 22 px down.
++        private const float HalfTilePixels = 22f;
++
++        private static readonly MovementInput[] _history = new MovementInput[HistorySize];
++
++        private static TickParams _params;
++        private static MovementParams _rawParams;
++        private static MovementState _state;
++        private static MovementState _previous;
++        private static ushort _seq;
++        private static double _accumulator;
++        private static uint _lastTime;
++        private static ClientStepProvider _provider;
++
++        // Nearby bodies for collision, gathered once a frame (the server's GatherBodies, seen from here).
++        private const int MaxBodies = 16;
++        private static readonly BodyCircle[] _bodies = new BodyCircle[MaxBodies];
++        private static int _bodyCount;
++        private static bool _hasInput;
++
++        public static bool Active { get; private set; }
++
++        // Crouch key held (Ctrl), sampled with the movement input.
++        public static bool CrouchHeld;
++
++        public static void Reset()
++        {
++            Active = false;
++            MordhuoRemoteMovement.Reset();
++            MordhuoProjectiles.Reset();
++        }
++
++        public static void SendHello()
++        {
++            var writer = new StackDataWriter(8);
++            writer.WriteUInt8(Protocol.PacketId);
++            writer.WriteUInt16BE(6);
++            writer.WriteUInt8(Protocol.Hello);
++            writer.WriteUInt16BE(Protocol.Version);
++            NetClient.Socket.Send(writer.BufferWritten);
++            writer.Dispose();
++        }
++
++        public static void OnPacket(World world, ref StackDataReader p)
++        {
++            switch (p.ReadUInt8())
++            {
++                case Protocol.Welcome:
++                    OnWelcome(world, ref p);
++                    break;
++                case Protocol.Snapshot:
++                    OnSnapshot(world, ref p);
++                    break;
++                case Protocol.Action:
++                    OnAction(world, ref p);
++                    break;
++                case Protocol.Projectile:
++                    MordhuoProjectiles.OnStart(world, ref p);
++                    break;
++                case Protocol.ProjectileEnd:
++                    MordhuoProjectiles.OnEnd(ref p);
++                    break;
++            }
++        }
++
++        private static void OnWelcome(World world, ref StackDataReader p)
++        {
++            ushort version = p.ReadUInt16BE();
++            byte ticksPerSecond = p.ReadUInt8();
++
++            if (version != Protocol.Version || ticksPerSecond != Fixed.TicksPerSecond)
++            {
++                Log.Error($"MORDHUO: server speaks movement protocol {version} at {ticksPerSecond} Hz; client expects {Protocol.Version} at {Fixed.TicksPerSecond} Hz");
++                return;
++            }
++
++            int count = p.ReadUInt8();
++            var values = new int[count];
++
++            for (int i = 0; i < count; i++)
++            {
++                values[i] = p.ReadInt32BE();
++            }
++
++            _rawParams = MovementParams.FromArray(values);
++            _params = new TickParams(_rawParams);
++
++            // A Welcome also arrives when the server reloads its values; keep the running state then.
++            if (!Active)
++            {
++                _state = new MovementState
++                {
++                    X = p.ReadInt64BE(),
++                    Y = p.ReadInt64BE(),
++                    Z = p.ReadInt8(),
++                    Facing = p.ReadUInt8()
++                };
++                _previous = _state;
++                _seq = 0;
++                _accumulator = 0;
++                _lastTime = Time.Ticks;
++                _provider = new ClientStepProvider(world);
++                world.Player.ClearSteps();
++                world.Player.Walker.Reset();
++                EnableChatToggle();
++                KeepFullRateWhenInactive();
++                Active = true;
++            }
++
++            Log.Info($"MORDHUO: continuous movement on (walk {_rawParams.WalkSpeed / 1000.0} tiles/s, run {_rawParams.RunSpeed / 1000.0} tiles/s)");
++        }
++
++        // WASD moves, so typing needs Enter first (ClassicUO's "activate chat after Enter" option).
++        private static void EnableChatToggle()
++        {
++            var profile = ProfileManager.CurrentProfile;
++
++            if (profile != null && !profile.ActivateChatAfterEnter)
++            {
++                profile.ActivateChatAfterEnter = true;
++                UIManager.SystemChat.IsActive = false;
++                Log.Info("MORDHUO: chat now opens with Enter, so WASD can move");
++            }
++        }
++
++        // An inactive window drops to 5 frames a second, so a second client watching another player
++        // sees it jump. Continuous movement needs the full rate.
++        private static void KeepFullRateWhenInactive()
++        {
++            var profile = ProfileManager.CurrentProfile;
++
++            if (profile != null && profile.ReduceFPSWhenInactive)
++            {
++                profile.ReduceFPSWhenInactive = false;
++                Log.Info("MORDHUO: full frame rate kept when the window is inactive");
++            }
++        }
++
++        private static void OnSnapshot(World world, ref StackDataReader p)
++        {
++            uint serial = p.ReadUInt32BE();
++
++            if (!Active || world.Player == null)
++            {
++                return;
++            }
++
++            byte flags = p.ReadUInt8();
++            ushort ack = p.ReadUInt16BE();
++            uint tick = p.ReadUInt32BE();
++
++            var authoritative = new MovementState
++            {
++                X = p.ReadInt64BE(),
++                Y = p.ReadInt64BE(),
++                Z = p.ReadInt8(),
++                VX = p.ReadInt32BE(),
++                VY = p.ReadInt32BE(),
++                Facing = p.ReadUInt8()
++            };
++
++            if (serial != world.Player.Serial)
++            {
++                MordhuoRemoteMovement.OnSnapshot(
++                    world,
++                    serial,
++                    flags,
++                    tick,
++                    authoritative.X,
++                    authoritative.Y,
++                    authoritative.Z,
++                    (int)authoritative.VX,
++                    (int)authoritative.VY,
++                    authoritative.Facing
++                );
++                return;
++            }
++
++            ushort pending = (ushort)(_seq - ack);
++
++            if ((flags & Protocol.FlagTeleport) != 0 || pending >= HistorySize)
++            {
++                _state = authoritative;
++                _previous = authoritative;
++                return;
++            }
++
++            // Replay what the server has not applied yet on top of what it has.
++            for (ushort q = (ushort)(ack + 1); q != (ushort)(_seq + 1); q++)
++            {
++                MovementSim.Step(ref authoritative, _history[q % HistorySize], _params, _provider, _bodies.AsSpan(0, _bodyCount));
++            }
++
++            _state = authoritative;
++        }
++
++        private static void OnAction(World world, ref StackDataReader p)
++        {
++            uint serial = p.ReadUInt32BE();
++            byte group = p.ReadUInt8();
++            byte first = p.ReadUInt8();
++            byte last = p.ReadUInt8();
++            ushort duration = p.ReadUInt16BE();
++            byte flags = p.ReadUInt8();
++
++            world.Mobiles.Get(serial)?.PlayMordhuoAction(
++                group,
++                first,
++                last,
++                duration,
++                (flags & Protocol.ActionSlows) != 0,
++                (flags & Protocol.ActionEndAligned) != 0,
++                (flags & Protocol.ActionFacesAim) != 0
++            );
++        }
++
++        // Combat inputs (MORDHUO.md Phase 4): the server runs the attack and answers with Actions.
++        public static void SendAttackPress(byte type)
++        {
++            var writer = new StackDataWriter(5);
++            writer.WriteUInt8(Protocol.PacketId);
++            writer.WriteUInt16BE(5);
++            writer.WriteUInt8(Protocol.AttackPress);
++            writer.WriteUInt8(type);
++            NetClient.Socket.Send(writer.BufferWritten);
++            writer.Dispose();
++        }
++
++        public static void SendAttackRelease() => SendEmpty(Protocol.AttackRelease);
++
++        public static void SendFeint() => SendEmpty(Protocol.AttackFeint);
++
++        public static void SendParry() => SendEmpty(Protocol.AttackParry);
++
++        public static void SendDropHeld() => SendEmpty(Protocol.DropHeld);
++
++        public static void SendShieldKey(bool down)
++        {
++            var writer = new StackDataWriter(5);
++            writer.WriteUInt8(Protocol.PacketId);
++            writer.WriteUInt16BE(5);
++            writer.WriteUInt8(Protocol.ShieldBlock);
++            writer.WriteUInt8(down ? (byte)1 : (byte)0);
++            NetClient.Socket.Send(writer.BufferWritten);
++            writer.Dispose();
++        }
++
++        private static void SendEmpty(byte sub)
++        {
++            var writer = new StackDataWriter(4);
++            writer.WriteUInt8(Protocol.PacketId);
++            writer.WriteUInt16BE(4);
++            writer.WriteUInt8(sub);
++            NetClient.Socket.Send(writer.BufferWritten);
++            writer.Dispose();
++        }
++
++        public static void Update(World world, MovementInput input)
++        {
++            if (!Active || world.Player == null)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++            uint elapsed = Math.Min(now - _lastTime, MaxFrameMs);
++            _lastTime = now;
++            _accumulator += elapsed;
++            _hasInput = input.HasDirection;
++
++            // Mirror the server's ShapeInput: an attack slows and faces the aim; a flinch only slows.
++            if (world.Player.MordhuoActionSlows)
++            {
++                input.Attacking = true;
++            }
++
++            if (world.Player.MordhuoActionFacesAim)
++            {
++                input.FaceAim = input.HasAim;
++            }
++
++            GatherBodies(world);
++
++            while (_accumulator >= TickMs)
++            {
++                _accumulator -= TickMs;
++                _previous = _state;
++                _seq++;
++                _history[_seq % HistorySize] = input;
++                MovementSim.Step(ref _state, input, _params, _provider, _bodies.AsSpan(0, _bodyCount));
++                SendInput(_seq, input);
++            }
++
++            Present(world, _accumulator / TickMs);
++            MordhuoRemoteMovement.Present(world, _rawParams.WalkSpeed / 1000.0, RunPoseSpeedFactor);
++            MordhuoProjectiles.Update(world);
++            MordhuoInputFeed.Pump();
++        }
++
++        private static void SendInput(ushort seq, in MovementInput input)
++        {
++            byte flags = 0;
++
++            if (input.Run)
++            {
++                flags |= Protocol.FlagRun;
++            }
++
++            if (input.FaceAim)
++            {
++                flags |= Protocol.FlagFaceAim;
++            }
++
++            if (input.Crouch)
++            {
++                flags |= Protocol.FlagCrouch;
++            }
++
++            if (input.Attacking)
++            {
++                flags |= Protocol.FlagAttacking;
++            }
++
++            var writer = new StackDataWriter(18);
++            writer.WriteUInt8(Protocol.PacketId);
++            writer.WriteUInt16BE(17);
++            writer.WriteUInt8(Protocol.MoveInput);
++            writer.WriteUInt16BE(seq);
++            writer.WriteInt16BE(input.DirX);
++            writer.WriteInt16BE(input.DirY);
++            writer.WriteUInt8(flags);
++            writer.WriteInt16BE(input.AimX);
++            writer.WriteInt16BE(input.AimY);
++            writer.WriteUInt16BE(input.AimDistance);
++            NetClient.Socket.Send(writer.BufferWritten);
++            writer.Dispose();
++        }
++
++        // Living, visible mobiles within two tiles: other MORDHUO players where they're drawn, the rest
++        // at their tile centre. Matches the server's choice of bodies.
++        private static void GatherBodies(World world)
++        {
++            _bodyCount = 0;
++            PlayerMobile player = world.Player;
++
++            foreach (Mobile m in world.Mobiles.Values)
++            {
++                if (m == player || m.IsDestroyed || m.IsDead || m.IsHidden ||
++                    Math.Abs(m.X - player.X) > 2 || Math.Abs(m.Y - player.Y) > 2)
++                {
++                    continue;
++                }
++
++                if (!MordhuoRemoteMovement.TryGetDrawnPosition(m.Serial, out long x, out long y))
++                {
++                    x = Fixed.TileCenter(m.X);
++                    y = Fixed.TileCenter(m.Y);
++                }
++
++                _bodies[_bodyCount++] = new BodyCircle { X = x, Y = y };
++
++                if (_bodyCount == MaxBodies)
++                {
++                    break;
++                }
++            }
++        }
++
++        // Draw the player between the last two ticks so 60+ fps rendering stays smooth at a 30 Hz simulation.
++        private static void Present(World world, double alpha)
++        {
++            PlayerMobile player = world.Player;
++
++            long x = _previous.X + (long)((_state.X - _previous.X) * alpha);
++            long y = _previous.Y + (long)((_state.Y - _previous.Y) * alpha);
++            int tileX = Fixed.Tile(x);
++            int tileY = Fixed.Tile(y);
++
++            if (player.X != tileX || player.Y != tileY || player.Z != _state.Z)
++            {
++                player.SetInWorldTile((ushort)tileX, (ushort)tileY, (sbyte)_state.Z);
++                world.RangeSize.X = tileX;
++                world.RangeSize.Y = tileY;
++                player.CloseRangedGumps();
++            }
++
++            float ox = (float)((x - Fixed.TileCenter(tileX)) / (double)Fixed.One);
++            float oy = (float)((y - Fixed.TileCenter(tileY)) / (double)Fixed.One);
++            player.Offset.X = (ox - oy) * HalfTilePixels;
++            player.Offset.Y = (ox + oy) * HalfTilePixels;
++            player.Offset.Z = 0;
++            player.Direction = (Direction)_state.Facing;
++
++            long speed = Fixed.Length(_state.VX, _state.VY);
++            double tilesPerSecond = speed * (double)Fixed.TicksPerSecond / Fixed.One;
++
++            if (tilesPerSecond > 0.05)
++            {
++                // Backpedalling: velocity points well behind the facing.
++                int fx = Direction8.Dx(_state.Facing);
++                int fy = Direction8.Dy(_state.Facing);
++                double cos = (_state.VX * fx + _state.VY * fy) / (speed * Math.Sqrt(fx * fx + fy * fy));
++
++                player.SetMordhuoMotion(
++                    (float)tilesPerSecond,
++                    tilesPerSecond > _rawParams.WalkSpeed * RunPoseSpeedFactor / 1000.0,
++                    cos < -0.3,
++                    !_hasInput
++                );
++            }
++            else
++            {
++                player.SetMordhuoMotion(0f, false, false, false);
++            }
++
++            player.SetMordhuoCrouch(CrouchHeld);
++        }
++
++        // The client's own walk check, accepting only the exact direction asked for: Pathfinder.CanWalk
++        // substitutes a neighbouring direction when a diagonal corner is blocked, the server does not.
++        private sealed class ClientStepProvider : IStepProvider
++        {
++            private readonly World _world;
++
++            public ClientStepProvider(World world) => _world = world;
++
++            public bool CanStep(int x, int y, int z, int dir, out int newZ)
++            {
++                var direction = (Direction)dir;
++                int nx = x;
++                int ny = y;
++                sbyte nz = (sbyte)z;
++                bool ok = _world.Player.Pathfinder.CanWalk(ref direction, ref nx, ref ny, ref nz) && (int)direction == dir;
++                newZ = nz;
++                return ok;
++            }
++        }
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
+new file mode 100644
+index 000000000..bf7e76af6
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
+@@ -0,0 +1,241 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
++// once; the client draws the same ballistic arc each frame: the item's own art, upright, flying
++// straight toward where it was aimed at its height above the ground, with a dark shadow on the
++// ground beneath so the altitude reads (no tumbling, a plain falling arc). The
++// server's ProjectileEnd says where it stopped (a wall, a body, the ground).
++
++using System;
++using System.Collections.Generic;
++using ClassicUO.Game.Data;
++using ClassicUO.Game.GameObjects;
++using ClassicUO.IO;
++using Mordhuo.Sim;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoProjectiles
++    {
++        private const double TickMs = 1000.0 / Fixed.TicksPerSecond;
++
++        // The shadow: the item's silhouette in black (hue 1), multiplied onto the ground.
++        private const ushort ShadowHue = 1;
++
++        // Without an end (the item left range), give up after this long.
++        private const uint MaxFlightMs = 10000;
++
++        private sealed class Flight
++        {
++            public MordhuoProjectileEffect Item;
++            public MordhuoProjectileEffect Shadow;
++            public uint Started;
++            public double X, Y, H, VX, VY, VZ, G;
++            public int Bounces;
++            public double Restitution, Friction;
++            public bool Ended;
++            public double EndX, EndY;
++            public uint EndedAt;
++        }
++
++        private static readonly Dictionary<uint, Flight> _flights = new Dictionary<uint, Flight>();
++        private static readonly List<uint> _done = new List<uint>();
++
++        public static void Reset()
++        {
++            foreach (Flight f in _flights.Values)
++            {
++                f.Item.Destroy();
++                f.Shadow.Destroy();
++            }
++
++            _flights.Clear();
++        }
++
++        public static void OnStart(World world, ref StackDataReader p)
++        {
++            uint id = p.ReadUInt32BE();
++            ushort graphic = p.ReadUInt16BE();
++            ushort hue = p.ReadUInt16BE();
++            double one = Fixed.One;
++
++            var f = new Flight
++            {
++                Started = Time.Ticks,
++                X = p.ReadInt64BE() / one,
++                Y = p.ReadInt64BE() / one,
++                H = p.ReadInt32BE() / one,
++                VX = p.ReadInt32BE() / one,
++                VY = p.ReadInt32BE() / one,
++                VZ = p.ReadInt32BE() / one,
++                G = p.ReadInt32BE() / one,
++                Bounces = p.Remaining >= 5 ? p.ReadUInt8() : 0,
++                Restitution = p.Remaining >= 4 ? p.ReadUInt16BE() / 1000.0 : 0,
++                Friction = p.Remaining >= 2 ? p.ReadUInt16BE() / 1000.0 : 0,
++                Item = new MordhuoProjectileEffect(world, graphic, hue),
++                Shadow = new MordhuoProjectileEffect(world, graphic, ShadowHue) { Blend = GraphicEffectBlendMode.Multiply }
++            };
++
++            if (_flights.TryGetValue(id, out Flight old))
++            {
++                old.Item.Destroy();
++                old.Shadow.Destroy();
++            }
++
++            _flights[id] = f;
++            world.Effects.PushToBack(f.Shadow);
++            world.Effects.PushToBack(f.Item);
++            Place(world, f, 0);
++        }
++
++        public static void OnEnd(ref StackDataReader p)
++        {
++            uint id = p.ReadUInt32BE();
++
++            if (_flights.TryGetValue(id, out Flight f))
++            {
++                f.Ended = true;
++                f.EndedAt = Time.Ticks;
++                f.EndX = p.ReadInt64BE() / (double)Fixed.One;
++                f.EndY = p.ReadInt64BE() / (double)Fixed.One;
++            }
++        }
++
++        // As the server integrates: each tick it moves by its velocity, then takes gravity off vz;
++        // reaching the ground with bounces left and speed to rise again, vz flips and shrinks and the
++        // horizontal speed loses friction; otherwise it rests until the server says it stopped.
++        private static void Simulate(Flight f, double t, out double x, out double y, out double h)
++        {
++            int n = Math.Max(0, (int)Math.Floor(t));
++            double frac = t - n;
++            double sx = f.X, sy = f.Y, sh = f.H, vx = f.VX, vy = f.VY, vz = f.VZ;
++            int bounces = f.Bounces;
++
++            void Step()
++            {
++                sx += vx;
++                sy += vy;
++                sh += vz;
++                vz -= f.G;
++
++                if (sh > 0)
++                {
++                    return;
++                }
++
++                if (bounces > 0 && -vz > 2 * f.G)
++                {
++                    sh = 0;
++                    vz = -vz * f.Restitution;
++                    vx *= f.Friction;
++                    vy *= f.Friction;
++                    bounces--;
++                }
++                else
++                {
++                    sh = 0;
++                    vx = vy = vz = 0;
++                }
++            }
++
++            for (int i = 0; i < n; i++)
++            {
++                Step();
++            }
++
++            double px = sx, py = sy, ph = sh;
++            Step();
++
++            x = px + (sx - px) * frac;
++            y = py + (sy - py) * frac;
++            h = Math.Max(0, ph + (sh - ph) * frac);
++        }
++
++        public static void Update(World world)
++        {
++            if (_flights.Count == 0)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++
++            foreach (var (id, f) in _flights)
++            {
++                // The server's item takes over where it lands; remove a moment after the end.
++                if (f.Ended && now - f.EndedAt > 50 || now - f.Started > MaxFlightMs || f.Item.IsDestroyed)
++                {
++                    f.Item.Destroy();
++                    f.Shadow.Destroy();
++                    _done.Add(id);
++                    continue;
++                }
++
++                Place(world, f, (now - f.Started) / TickMs);
++            }
++
++            foreach (uint id in _done)
++            {
++                _flights.Remove(id);
++            }
++
++            _done.Clear();
++        }
++
++        private static void Place(World world, Flight f, double t)
++        {
++            double x, y, h;
++
++            if (f.Ended)
++            {
++                x = f.EndX;
++                y = f.EndY;
++                h = 0;
++            }
++            else
++            {
++                Simulate(f, t, out x, out y, out h);
++            }
++
++            sbyte z = world.Player?.Z ?? 0;
++
++            f.Item.Place(x, y, z, h);
++            f.Shadow.Place(x, y, z, 0);
++        }
++    }
++
++    /// <summary>An item's art drawn upright at a continuous position and height (MordhuoProjectiles).</summary>
++    internal sealed class MordhuoProjectileEffect : GameEffect
++    {
++        private const float HalfTilePixels = 22f;
++
++        // Screen lift per tile of height: about 11 Z per tile, 4 px per Z.
++        private const float PixelsPerTileHeight = 44f;
++
++        public MordhuoProjectileEffect(World world, ushort graphic, ushort hue)
++            : base(world, world.Effects, graphic, hue, 0, 0)
++        {
++            AnimationGraphic = graphic;
++            IsEnabled = false;
++        }
++
++        public void Place(double x, double y, sbyte z, double heightTiles)
++        {
++            int tileX = (int)Math.Floor(x);
++            int tileY = (int)Math.Floor(y);
++
++            if (X != tileX || Y != tileY || Z != z)
++            {
++                SetSource((ushort)tileX, (ushort)tileY, z);
++            }
++
++            float fx = (float)(x - tileX - 0.5);
++            float fy = (float)(y - tileY - 0.5);
++
++            // As moving effects are drawn: +22 across, then the position in the tile, lifted by height.
++            Offset.X = 22 + (fx - fy) * HalfTilePixels;
++            Offset.Y = (fx + fy) * HalfTilePixels - (float)heightTiles * PixelsPerTileHeight;
++            AngleToTarget = 0;
++        }
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
+new file mode 100644
+index 000000000..6e02900c2
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
+@@ -0,0 +1,260 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO continuous movement for other players (MORDHUO.md Phase 2, 2.5).
++//
++// The server sends every MORDHUO-moved mobile's exact position, velocity and facing to nearby
++// MORDHUO clients every tick. Each mobile is drawn a fixed delay behind the newest data,
++// interpolating between the two snapshots around that moment, so motion stays smooth even though
++// snapshots arrive at 30 Hz with jitter. While a mobile is tracked its classic tile steps (0x77)
++// are ignored. A mobile whose snapshots stop (out of range, or no longer MORDHUO-moved) is handed
++// back to ClassicUO.
++
++using System;
++using System.Collections.Generic;
++using ClassicUO.Game.Data;
++using ClassicUO.Game.GameObjects;
++using Mordhuo.Sim;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoRemoteMovement
++    {
++        private const double TickMs = 1000.0 / Fixed.TicksPerSecond;
++
++        // Behind the newest snapshot by two of them at 30 Hz: absorbs one late packet.
++        private const double InterpolationDelayMs = 70;
++
++        // When data runs out, keep moving on the last velocity this long, then hold.
++        private const double MaxExtrapolationTicks = 3;
++
++        private const uint DropAfterMs = 1500;
++        private const int BufferSize = 16;
++        private const float HalfTilePixels = 22f;
++
++        private struct Snap
++        {
++            public uint Tick;
++            public long X;
++            public long Y;
++            public int Z;
++            public int VX;
++            public int VY;
++            public int Facing;
++            public byte Flags;
++        }
++
++        private sealed class Track
++        {
++            public readonly Snap[] Snaps = new Snap[BufferSize];
++            public int Count;
++            public uint LastReceived;
++
++            // Where it was last drawn: what the local player sees, so what local prediction collides with.
++            public long DrawnX;
++            public long DrawnY;
++            public bool Drawn;
++        }
++
++        private static readonly Dictionary<uint, Track> _tracks = new Dictionary<uint, Track>();
++        private static readonly List<uint> _dropped = new List<uint>();
++
++        // Local time minus server time, from the least-delayed snapshot seen, drifting slowly up.
++        private static double _clockOffsetMs;
++        private static bool _clockKnown;
++
++        public static bool IsTracked(uint serial) => _tracks.ContainsKey(serial);
++
++        public static bool TryGetDrawnPosition(uint serial, out long x, out long y)
++        {
++            if (_tracks.TryGetValue(serial, out Track track) && track.Drawn)
++            {
++                x = track.DrawnX;
++                y = track.DrawnY;
++                return true;
++            }
++
++            x = 0;
++            y = 0;
++            return false;
++        }
++
++        public static void Reset()
++        {
++            _tracks.Clear();
++            _clockKnown = false;
++        }
++
++        public static void OnSnapshot(World world, uint serial, byte flags, uint tick, long x, long y, int z, int vx, int vy, int facing)
++        {
++            uint now = Time.Ticks;
++            double offset = now - tick * TickMs;
++
++            if (!_clockKnown || offset < _clockOffsetMs)
++            {
++                _clockOffsetMs = offset;
++                _clockKnown = true;
++            }
++            else
++            {
++                _clockOffsetMs += (offset - _clockOffsetMs) * 0.002;
++            }
++
++            if (!_tracks.TryGetValue(serial, out Track track))
++            {
++                Mobile mobile = world.Mobiles.Get(serial);
++
++                if (mobile == null)
++                {
++                    return;
++                }
++
++                track = new Track();
++                _tracks[serial] = track;
++                mobile.ClearSteps();
++            }
++
++            if ((flags & Protocol.FlagTeleport) != 0)
++            {
++                track.Count = 0;
++            }
++
++            track.LastReceived = now;
++            var snap = new Snap { Tick = tick, X = x, Y = y, Z = z, VX = vx, VY = vy, Facing = facing, Flags = flags };
++
++            // Snapshots arrive in order over TCP; anything older than the newest is a stale duplicate.
++            if (track.Count > 0 && (int)(tick - track.Snaps[track.Count - 1].Tick) <= 0)
++            {
++                return;
++            }
++
++            if (track.Count == BufferSize)
++            {
++                Array.Copy(track.Snaps, 1, track.Snaps, 0, BufferSize - 1);
++                track.Count--;
++            }
++
++            track.Snaps[track.Count++] = snap;
++        }
++
++        public static void Present(World world, double walkTilesPerSecond, double runPoseFactor)
++        {
++            if (_tracks.Count == 0)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++            double renderTick = (now - _clockOffsetMs - InterpolationDelayMs) / TickMs;
++
++            foreach (var (serial, track) in _tracks)
++            {
++                Mobile mobile = world.Mobiles.Get(serial);
++
++                if (mobile == null || mobile.IsDestroyed)
++                {
++                    _dropped.Add(serial);
++                    continue;
++                }
++
++                if (now - track.LastReceived > DropAfterMs || track.Count == 0)
++                {
++                    mobile.SetMordhuoMotion(0f, false, false, false);
++                    mobile.SetMordhuoCrouch(false);
++                    mobile.Offset.X = 0;
++                    mobile.Offset.Y = 0;
++                    _dropped.Add(serial);
++                    continue;
++                }
++
++                Sample(track, renderTick, out long x, out long y, out Snap at);
++                Apply(world, mobile, x, y, at, walkTilesPerSecond, runPoseFactor);
++                track.DrawnX = x;
++                track.DrawnY = y;
++                track.Drawn = true;
++            }
++
++            foreach (uint serial in _dropped)
++            {
++                _tracks.Remove(serial);
++            }
++
++            _dropped.Clear();
++        }
++
++        // Position at renderTick; "at" is the snapshot whose velocity, facing and flags apply.
++        private static void Sample(Track track, double renderTick, out long x, out long y, out Snap at)
++        {
++            Snap[] s = track.Snaps;
++            int last = track.Count - 1;
++            double newest = s[last].Tick;
++
++            if (renderTick >= newest)
++            {
++                at = s[last];
++                double ahead = Math.Min(renderTick - newest, MaxExtrapolationTicks);
++                x = at.X + (long)(at.VX * ahead);
++                y = at.Y + (long)(at.VY * ahead);
++                return;
++            }
++
++            for (int i = last - 1; i >= 0; i--)
++            {
++                if (s[i].Tick <= renderTick)
++                {
++                    Snap a = s[i];
++                    Snap b = s[i + 1];
++                    double t = (renderTick - a.Tick) / (double)(b.Tick - a.Tick);
++                    x = a.X + (long)((b.X - a.X) * t);
++                    y = a.Y + (long)((b.Y - a.Y) * t);
++                    at = t < 0.5 ? a : b;
++                    return;
++                }
++            }
++
++            at = s[0];
++            x = at.X;
++            y = at.Y;
++        }
++
++        private static void Apply(World world, Mobile mobile, long x, long y, in Snap at, double walkTilesPerSecond, double runPoseFactor)
++        {
++            int tileX = Fixed.Tile(x);
++            int tileY = Fixed.Tile(y);
++
++            if (mobile.X != tileX || mobile.Y != tileY || mobile.Z != at.Z)
++            {
++                mobile.SetInWorldTile((ushort)tileX, (ushort)tileY, (sbyte)at.Z);
++            }
++
++            float ox = (float)((x - Fixed.TileCenter(tileX)) / (double)Fixed.One);
++            float oy = (float)((y - Fixed.TileCenter(tileY)) / (double)Fixed.One);
++            mobile.Offset.X = (ox - oy) * HalfTilePixels;
++            mobile.Offset.Y = (ox + oy) * HalfTilePixels;
++            mobile.Offset.Z = 0;
++            mobile.Direction = (Direction)at.Facing;
++
++            long speed = Fixed.Length(at.VX, at.VY);
++            double tilesPerSecond = speed * (double)Fixed.TicksPerSecond / Fixed.One;
++
++            if (tilesPerSecond > 0.05)
++            {
++                int fx = Direction8.Dx(at.Facing);
++                int fy = Direction8.Dy(at.Facing);
++                double cos = (at.VX * (long)fx + at.VY * (long)fy) / (speed * Math.Sqrt(fx * fx + fy * fy));
++
++                mobile.SetMordhuoMotion(
++                    (float)tilesPerSecond,
++                    tilesPerSecond > walkTilesPerSecond * runPoseFactor,
++                    cos < -0.3,
++                    (at.Flags & Protocol.FlagMoving) == 0
++                );
++            }
++            else
++            {
++                mobile.SetMordhuoMotion(0f, false, false, false);
++            }
++
++            mobile.SetMordhuoCrouch((at.Flags & Protocol.FlagCrouching) != 0);
++        }
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Scenes/GameScene.cs b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
+index 0f6fe42c7..c62abfaa8 100644
+--- a/src/ClassicUO.Client/Game/Scenes/GameScene.cs
++++ b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
+@@ -755,7 +755,11 @@ namespace ClassicUO.Game.Scenes
+             _world.Player.Pathfinder.ProcessAutoWalk();
+             _world.DelayedObjectClickManager.Update();
+ 
+-            if (!MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
++            if (MordhuoMovement.Active)
++            {
++                MordhuoMovement.Update(_world, SampleMordhuoInput());
++            }
++            else if (!MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
+             {
+                 Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
+                     _flags[0],
+diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
+index 20953e874..e6aa73b11 100644
+--- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
++++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
+@@ -87,6 +87,184 @@ namespace ClassicUO.Game.Scenes
+             return false;
+         }
+ 
++        // MORDHUO: below this many pixels from the player, a held right mouse gives no direction.
++        private const int MORDHUO_MOUSE_DEADZONE = 8;
++
++        // MORDHUO: last cursor offset from the player, in screen pixels. The aim (facing at rest,
++        // and "forward" for WASD) holds it while the cursor is over a gump or on the player.
++        private int _mordhuoAimX,
++            _mordhuoAimY;
++
++        // MORDHUO combat input state: the strike button is down; Q was down last frame; when the
++        // right button went down (a quick release parries).
++        private bool _mordhuoAttackHeld,
++            _mordhuoFeintWasDown,
++            _mordhuoShieldWasDown,
++            _mordhuoPickupWasDown,
++            _mordhuoDropWasDown;
++        private uint _mordhuoRightDownTime;
++
++        // MORDHUO: the longest right-button hold that still parries on release (open question 5).
++        private const uint MORDHUO_PARRY_TAP_MS = 200;
++
++        // War mode turns left click and the wheel into attacks, except while a target cursor is up
++        // or an item is being dragged (MORDHUO.md §8.2).
++        private bool MordhuoCombatInput()
++        {
++            return MordhuoMovement.Active
++                && _world.Player != null
++                && _world.Player.InWarMode
++                && !_world.TargetManager.IsTargeting
++                && !Client.Game.UO.GameCursor.ItemHold.Enabled;
++        }
++
++        // MORDHUO continuous movement input, sampled every client tick. Right mouse held moves toward
++        // the cursor at any angle. W A S D move screen-up, left, down and right, combinable with the
++        // mouse; while any is held, facing stays on the cursor, so moving away from it backpedals.
++        // Shift sprints; Ctrl crouches while standing.
++        private Mordhuo.Sim.MovementInput SampleMordhuoInput()
++        {
++            if (!_world.InGame)
++            {
++                return default;
++            }
++
++            int sx = Mouse.Position.X - (Camera.Bounds.X + (Camera.Bounds.Width >> 1));
++            int sy = Mouse.Position.Y - (Camera.Bounds.Y + (Camera.Bounds.Height >> 1));
++            double mouseRange = MathHelper.Hypotenuse(sx, sy);
++            bool mouseMove = (_rightMousePressed || _continueRunning) && mouseRange >= MORDHUO_MOUSE_DEADZONE;
++            bool overWorld = UIManager.MouseOverControl == null && Camera.Bounds.Contains(Mouse.Position.X, Mouse.Position.Y);
++
++            if (mouseRange >= MORDHUO_MOUSE_DEADZONE && (mouseMove || overWorld))
++            {
++                _mordhuoAimX = sx;
++                _mordhuoAimY = sy;
++            }
++
++            bool keys = MordhuoMovementKeysEnabled();
++            MordhuoMovement.CrouchHeld = keys
++                && (MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_LCTRL) || MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_RCTRL));
++            bool w = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_W);
++            bool a = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_A);
++            bool s = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_S);
++            bool d = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_D);
++
++            // Raw state for the monitoring panel, whatever the chat line is doing.
++            MordhuoInputFeed.W = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_W);
++            MordhuoInputFeed.A = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_A);
++            MordhuoInputFeed.S = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_S);
++            MordhuoInputFeed.D = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_D);
++            MordhuoInputFeed.Q = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_Q);
++            MordhuoInputFeed.E = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_E);
++            MordhuoInputFeed.Shift = Keyboard.Shift;
++            MordhuoInputFeed.Ctrl = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_LCTRL) || MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_RCTRL);
++            MordhuoInputFeed.Lmb = Mouse.LButtonPressed;
++            MordhuoInputFeed.Rmb = Mouse.RButtonPressed;
++            MordhuoInputFeed.War = _world.Player.InWarMode;
++            MordhuoInputFeed.Chat = UIManager.SystemChat.IsActive;
++
++            // Q feints, on the press.
++            bool q = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_Q);
++
++            if (q && !_mordhuoFeintWasDown && MordhuoCombatInput())
++            {
++                MordhuoMovement.SendFeint();
++            }
++
++            _mordhuoFeintWasDown = q;
++
++            // R: held block (hold to raise, press again to lower) or throw; the server decides which.
++            bool r = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_R) && MordhuoCombatInput();
++            MordhuoInputFeed.R = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_R);
++
++            if (r != _mordhuoShieldWasDown)
++            {
++                MordhuoMovement.SendShieldKey(r);
++            }
++
++            _mordhuoShieldWasDown = r;
++
++            // E picks up the item under the cursor into the backpack (UO's own pickup, its reach and
++            // precision); G drops the item in hand. Both in war and peace mode.
++            bool e = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_E);
++
++            if (e && !_mordhuoPickupWasDown && SelectedObject.Object is Item hovered && hovered.OnGround)
++            {
++                GameActions.GrabItem(_world, hovered.Serial, hovered.Amount);
++            }
++
++            _mordhuoPickupWasDown = e;
++
++            bool g = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_G);
++            MordhuoInputFeed.G = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_G);
++
++            if (g && !_mordhuoDropWasDown)
++            {
++                MordhuoMovement.SendDropHeld();
++            }
++
++            _mordhuoDropWasDown = g;
++
++            // Screen space, y down. Keys and mouse each add a unit vector.
++            double mx = (d ? 1 : 0) - (a ? 1 : 0);
++            double my = (s ? 1 : 0) - (w ? 1 : 0);
++            bool keyMove = mx != 0 || my != 0;
++
++            if (keyMove)
++            {
++                double klen = Math.Sqrt(mx * mx + my * my);
++                mx /= klen;
++                my /= klen;
++            }
++
++            if (mouseMove)
++            {
++                mx += sx / mouseRange;
++                my += sy / mouseRange;
++            }
++
++            // Mouse and an opposing key cancel out; what's left is noise, not a direction.
++            if (mx * mx + my * my < 0.01)
++            {
++                mx = 0;
++                my = 0;
++            }
++
++            // Cursor far from the player runs, as in UO; Shift runs with the cursor close or with the keys.
++            bool run = ProfileManager.CurrentProfile.AlwaysRun
++                || mouseMove && mouseRange >= 190
++                || (mouseMove || keyMove) && Keyboard.Shift;
++
++            // UO's grid is screen space turned 45°: screen right is tile (1, -1), screen down is tile (1, 1).
++            var input = Mordhuo.Sim.MovementInput
++                .FromVector((long)((mx + my) * 4096), (long)((my - mx) * 4096), run)
++                .WithAim(_mordhuoAimX + _mordhuoAimY, _mordhuoAimY - _mordhuoAimX, keyMove);
++            input.Crouch = MordhuoMovement.CrouchHeld;
++
++            // How far the cursor is, in tiles: a tile step moves 22 px across and 22 px down.
++            double aimTilesX = (_mordhuoAimX + _mordhuoAimY) / 44.0;
++            double aimTilesY = (_mordhuoAimY - _mordhuoAimX) / 44.0;
++            input.AimDistance = (ushort)Math.Min(ushort.MaxValue, Math.Sqrt(aimTilesX * aimTilesX + aimTilesY * aimTilesY) * 256);
++            return input;
++        }
++
++        // WASD and Ctrl (crouch) work only while the chat line is closed (Enter opens it) and no
++        // other text field has focus.
++        private static bool MordhuoMovementKeysEnabled()
++        {
++            return ProfileManager.CurrentProfile.ActivateChatAfterEnter
++                && !UIManager.SystemChat.IsActive
++                && UIManager.KeyboardFocusControl == UIManager.SystemChat.TextBoxControl
++                && !Keyboard.Alt;
++        }
++
++        // Physical key positions, so WASD stays put on AZERTY and other layouts.
++        private static bool MordhuoKeyDown(SDL.SDL_Scancode key)
++        {
++            IntPtr state = SDL.SDL_GetKeyboardState(out int count);
++            return (int)key < count && System.Runtime.InteropServices.Marshal.ReadByte(state, (int)key) != 0;
++        }
++
+         private bool CanDragSelectOnObject(GameObject obj)
+         {
+             return obj is null
+@@ -337,6 +515,13 @@ namespace ClassicUO.Game.Scenes
+                 return false;
+             }
+ 
++            if (MordhuoCombatInput())
++            {
++                _mordhuoAttackHeld = true;
++                MordhuoMovement.SendAttackPress(Mordhuo.Sim.Protocol.AttackStrike);
++                return true;
++            }
++
+             if (_world.CustomHouseManager != null)
+             {
+                 _isMouseLeftDown = true;
+@@ -389,6 +574,13 @@ namespace ClassicUO.Game.Scenes
+                 UIManager.ShowGamePopup(null);
+             }
+ 
++            if (_mordhuoAttackHeld)
++            {
++                _mordhuoAttackHeld = false;
++                MordhuoMovement.SendAttackRelease();
++                return true;
++            }
++
+             if (_isMouseLeftDown)
+             {
+                 _isMouseLeftDown = false;
+@@ -419,7 +611,8 @@ namespace ClassicUO.Game.Scenes
+                 UIManager.SystemChat.SetFocus();
+             }
+ 
+-            if (!ProfileManager.CurrentProfile.DisableAutoMove && _rightMousePressed)
++            // MORDHUO: left click is the attack button, so it doesn't lock in autorun while moving.
++            if (!ProfileManager.CurrentProfile.DisableAutoMove && _rightMousePressed && !MordhuoMovement.Active)
+             {
+                 _continueRunning = true;
+             }
+@@ -745,6 +938,12 @@ namespace ClassicUO.Game.Scenes
+ 
+         private bool OnLeftMouseDoubleClick()
+         {
++            // A war-mode double click would ask the server to autoswing at whatever is under the cursor.
++            if (MordhuoCombatInput())
++            {
++                return true;
++            }
++
+             bool result = false;
+ 
+             if (!UIManager.IsMouseOverWorld)
+@@ -826,6 +1025,7 @@ namespace ClassicUO.Game.Scenes
+ 
+             _rightMousePressed = true;
+             _continueRunning = false;
++            _mordhuoRightDownTime = Time.Ticks;
+             StopFollowing();
+ 
+             return true;
+@@ -841,6 +1041,12 @@ namespace ClassicUO.Game.Scenes
+                 UIManager.ShowGamePopup(null);
+             }
+ 
++            // MORDHUO: a quick right-button tap in war mode parries; a longer hold was just movement.
++            if (_rightMousePressed && Time.Ticks - _mordhuoRightDownTime <= MORDHUO_PARRY_TAP_MS && MordhuoCombatInput())
++            {
++                MordhuoMovement.SendParry();
++            }
++
+             _rightMousePressed = false;
+ 
+             if (_boatIsMoving)
+@@ -972,6 +1178,15 @@ namespace ClassicUO.Game.Scenes
+ 
+         internal override bool OnMouseWheel(bool up)
+         {
++            if (up)
++            {
++                MordhuoInputFeed.WheelUp++;
++            }
++            else
++            {
++                MordhuoInputFeed.WheelDown++;
++            }
++
+             if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
+             {
+                 if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
+@@ -988,6 +1203,12 @@ namespace ClassicUO.Game.Scenes
+                 }
+             }
+ 
++            if (!Keyboard.Ctrl && UIManager.IsMouseOverWorld && MordhuoCombatInput())
++            {
++                MordhuoMovement.SendAttackPress(up ? Mordhuo.Sim.Protocol.AttackStab : Mordhuo.Sim.Protocol.AttackOverhead);
++                return true;
++            }
++
+             if (CanExecuteMacro())
+             {
+                 Macro macro = _world.Macros.FindMacro(up, Keyboard.Alt, Keyboard.Ctrl, Keyboard.Shift);
+diff --git a/src/ClassicUO.Client/Game/World.cs b/src/ClassicUO.Client/Game/World.cs
+index 9d78640b2..7fe9cdfc9 100644
+--- a/src/ClassicUO.Client/Game/World.cs
++++ b/src/ClassicUO.Client/Game/World.cs
+@@ -22,6 +22,9 @@ namespace ClassicUO.Game
+     internal sealed class World
+     {
+         private readonly EffectManager _effectManager;
++
++        // MORDHUO: thrown items are drawn as effects (MordhuoProjectiles).
++        internal EffectManager Effects => _effectManager;
+         private readonly List<uint> _toRemove = new List<uint>();
+         private uint _timeToDelete;
+ 
+diff --git a/src/ClassicUO.Client/Network/PacketHandlers.cs b/src/ClassicUO.Client/Network/PacketHandlers.cs
+index aa27630c8..3b4ab2774 100644
+--- a/src/ClassicUO.Client/Network/PacketHandlers.cs
++++ b/src/ClassicUO.Client/Network/PacketHandlers.cs
+@@ -294,6 +294,7 @@ namespace ClassicUO.Network
+             Handler.Add(0xE6, RemoveWaypoint);
+             Handler.Add(0xF0, KrriosClientSpecial);
+             Handler.Add(0xF1, FreeshardListR);
++            Handler.Add(Mordhuo.Sim.Protocol.PacketId, MordhuoMovement.OnPacket);
+             Handler.Add(0xF3, UpdateItemSA);
+             Handler.Add(0xF5, DisplayMap);
+             Handler.Add(0xF6, BoatMoving);
+@@ -1177,7 +1178,8 @@ namespace ClassicUO.Network
+ 
+         private static void DenyWalk(World world, ref StackDataReader p)
+         {
+-            if (world.Player == null)
++            // MORDHUO movement takes its corrections from snapshots, not tile walk replies.
++            if (world.Player == null || MordhuoMovement.Active)
+             {
+                 return;
+             }
+@@ -1197,7 +1199,8 @@ namespace ClassicUO.Network
+ 
+         private static void ConfirmWalk(World world, ref StackDataReader p)
+         {
+-            if (world.Player == null)
++            // The server's Mobile.Move acks every tile MORDHUO movement crosses; nothing to confirm here.
++            if (world.Player == null || MordhuoMovement.Active)
+             {
+                 return;
+             }
+@@ -2239,6 +2242,10 @@ namespace ClassicUO.Network
+                 var scene = new GameScene(world);
+                 Client.Game.SetScene(scene);
+ 
++                // Ask a MORDHUO server for continuous movement; it answers Welcome on 0xFC.
++                MordhuoMovement.Reset();
++                MordhuoMovement.SendHello();
++
+                 //GameActions.OpenPaperdoll(world.Player);
+                 GameActions.RequestMobileStatus(world, world.Player);
+                 NetClient.Socket.Send_OpenChat("");
+@@ -6324,7 +6331,8 @@ namespace ClassicUO.Network
+             {
+                 graphic += graphic_inc;
+ 
+-                if (serial != world.Player)
++                // MORDHUO: a mobile moved by snapshots keeps its own position; skip its tile steps.
++                if (serial != world.Player && !MordhuoRemoteMovement.IsTracked(serial))
+                 {
+                     Direction cleaned_dir = direction & Direction.Up;
+                     bool isrun = (direction & Direction.Running) != 0;
+@@ -6431,6 +6439,31 @@ namespace ClassicUO.Network
+         {
+             if (serial == world.Player)
+             {
++                // MORDHUO: the server sends 0x20 on every facing change. Position and facing come from
++                // movement snapshots, so take only appearance and status from it.
++                if (MordhuoMovement.Active)
++                {
++                    bool wasDead = world.Player.IsDead;
++                    world.Player.Graphic = graphic;
++                    world.Player.FixHue(hue);
++                    world.Player.Flags = flags;
++
++                    if (wasDead != world.Player.IsDead)
++                    {
++                        if (world.Player.IsDead)
++                        {
++                            world.ChangeSeason(Game.Managers.Season.Desolation, 42);
++                        }
++                        else
++                        {
++                            world.ChangeSeason(world.OldSeason, world.OldMusicIndex);
++                        }
++                    }
++
++                    world.Player.UpdateAbilities();
++                    return;
++                }
++
+                 world.RangeSize.X = x;
+                 world.RangeSize.Y = y;
+ 

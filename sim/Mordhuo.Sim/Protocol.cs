@@ -1,0 +1,109 @@
+namespace Mordhuo.Sim;
+
+/// <summary>
+///     The MORDHUO wire protocol: one variable-length packet, 0xFC, unused by ClassicUO and ModernUO,
+///     with a sub-opcode byte. Layout after the standard [id][u16 length] header is
+///     [u8 sub][payload], all integers big-endian like the rest of the UO protocol. MORDHUO.md
+///     Phase 1, 1.5.
+/// </summary>
+public static class Protocol
+{
+    public const byte PacketId = 0xFC;
+    public const ushort Version = 5;
+
+    /// <summary>Client → server: [u16 version]. Asks for the new movement model.</summary>
+    public const byte Hello = 0x00;
+
+    /// <summary>
+    ///     Client → server: [u16 seq][i16 dirX][i16 dirY][u8 flags: bit0 run, bit1 face aim, bit2 crouch,
+    ///     bit3 attacking]
+    ///     [i16 aimX][i16 aimY][u16 aim distance, 1/256 tile]. One per client tick. The distance is
+    ///     a later addition: a server reads it only when present.
+    /// </summary>
+    public const byte MoveInput = 0x01;
+
+    /// <summary>Client → server: [u8 attack type]. War mode only; see AttackStrike etc.</summary>
+    public const byte AttackPress = 0x02;
+
+    /// <summary>Client → server: no payload. The attack button went up: fires a charging strike.</summary>
+    public const byte AttackRelease = 0x03;
+
+    /// <summary>
+    ///     Client → server: no payload (Q). Aborts an attack still winding up or charging: the windup
+    ///     plays back to stance, and no new attack starts until it has.
+    /// </summary>
+    public const byte AttackFeint = 0x04;
+
+    /// <summary>
+    ///     Client → server: no payload (a right-button tap in war mode). Opens a parry window toward
+    ///     the aim; a windup or charge in progress is feinted into it.
+    /// </summary>
+    public const byte AttackParry = 0x05;
+
+    /// <summary>
+    ///     Client → server: [u8 1 R pressed, 0 R let go] (war mode). With a shield that can hold a
+    ///     block, holding R raises it; once locked up it stays until R is pressed again. Otherwise
+    ///     a press throws: a buckler first, then the weapon.
+    /// </summary>
+    public const byte ShieldBlock = 0x06;
+
+    /// <summary>Client → server: no payload (G). Drops the item in hand, weapon first, then shield.</summary>
+    public const byte DropHeld = 0x07;
+
+    public const byte AttackStrike = 0;
+    public const byte AttackStab = 1;
+    public const byte AttackOverhead = 2;
+
+    /// <summary>
+    ///     Server → client: [u32 serial][u8 group, 0xFF = end][u8 first frame][u8 last frame]
+    ///     [u16 duration ms][u8 flags: bit0 slows movement, bit1 end-aligned, bit2 holds facing on
+    ///     the aim]. Plays the frames of an animation group over the duration (backwards when
+    ///     first > last), then holds the last until the next Action for that mobile. Evenly spread
+    ///     by default; end-aligned puts the first frame at the start and the last exactly at the end
+    ///     (a windup arriving at its pose). Each phase of an attack, parry or flinch is one Action.
+    /// </summary>
+    public const byte Action = 0x82;
+
+    /// <summary>
+    ///     Server → client: [u32 id][u16 item graphic][u16 hue][i64 x][i64 y][i32 height][i32 vx]
+    ///     [i32 vy][i32 vz][i32 gravity][u8 bounces][u16 restitution ‰][u16 friction ‰]. A thrown
+    ///     or dropped item: all in 1/2^20 tile, velocities per tick, gravity per tick². Each tick
+    ///     the server moves it by its velocity, then takes gravity off vz; reaching the ground with
+    ///     bounces left and enough speed, vz flips to -vz × restitution and the horizontal velocity
+    ///     keeps friction of itself. The client draws the same path until ProjectileEnd.
+    /// </summary>
+    public const byte Projectile = 0x83;
+
+    /// <summary>Server → client: [u32 id][i64 x][i64 y][u8 reason: 0 ground, 1 wall, 2 body, 3 blocked].</summary>
+    public const byte ProjectileEnd = 0x84;
+
+    public const byte ActionEnd = 0xFF;
+    public const byte ActionSlows = 0x01;
+    public const byte ActionEndAligned = 0x02;
+    public const byte ActionFacesAim = 0x04;
+
+    /// <summary>
+    ///     Server → client: [u16 version][u8 ticks/s][u8 n][n × i32 MovementParams]
+    ///     [i64 x][i64 y][i8 z][u8 facing][u32 server tick]. Movement model is on for this client.
+    /// </summary>
+    public const byte Welcome = 0x80;
+
+    /// <summary>
+    ///     Server → client: [u32 serial][u8 flags: bit0 teleport, bit1 moving (has movement input),
+    ///     bit2 crouch][u16 ack seq][u32 server tick]
+    ///     [i64 x][i64 y][i8 z][i32 vx][i32 vy][u8 facing]. Ack seq is the last input applied
+    ///     (owner only; 0 for other mobiles).
+    /// </summary>
+    public const byte Snapshot = 0x81;
+
+    // MoveInput flags.
+    public const byte FlagRun = 0x01;
+    public const byte FlagFaceAim = 0x02;
+    public const byte FlagCrouch = 0x04;
+    public const byte FlagAttacking = 0x08;
+
+    // Snapshot flags.
+    public const byte FlagTeleport = 0x01;
+    public const byte FlagMoving = 0x02;
+    public const byte FlagCrouching = 0x04;
+}
