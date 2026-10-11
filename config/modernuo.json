@@ -15,6 +15,7 @@
     "clientData.clientVersion": "{{CLIENT_VERSION}}",
     "accountHandler.maxAccountsPerIP": "10",
     "clientVerification.enable": "False",
-    "crashGuard.restartServer": "False"
+    "crashGuard.restartServer": "False",
+    "stamina.enableMountStamina": "False"
   }
 }
