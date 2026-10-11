@@ -1,10 +1,10 @@
-From 68d901e5b7167f84a7f5b59ada833928cc54d70d Mon Sep 17 00:00:00 2001
+From f1ae0c61c92b2d693fdb5ad1fa269a44ca2e0cc0 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 22:47:49 -0700
+Date: Sat, 10 Oct 2026 23:21:54 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 22 commits on the mordhuo branch.
+Squashed from 23 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 250 +++++++++
@@ -15,10 +15,10 @@ Squashed from 22 commits on the mordhuo branch.
  .../Game/Managers/MordhuoProjectiles.cs       | 241 +++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 242 ++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 260 ++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1664 insertions(+), 5 deletions(-)
+ 12 files changed, 1682 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -1531,10 +1531,10 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..b01b7af57 100644
+index 20953e874..879e6371f 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,203 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,221 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -1558,6 +1558,24 @@ index 20953e874..b01b7af57 100644
 +
 +        // MORDHUO: the longest right-button hold that still parries on release (open question 5).
 +        private const uint MORDHUO_PARRY_TAP_MS = 200;
++
++        // Melee inputs (left click, double click, wheel, parry tap): not with a bow or crossbow in
++        // hand, which keeps classic UO archery for now (double click a target in war mode).
++        private bool MordhuoMeleeInput()
++        {
++            if (!MordhuoCombatInput())
++            {
++                return false;
++            }
++
++            Item hands = _world.Player.FindItemByLayer(Layer.TwoHanded);
++
++            return hands == null || hands.Graphic switch
++            {
++                0x13B1 or 0x13B2 or 0x0F4F or 0x0F50 or 0x13FC or 0x13FD => false,
++                _ => true
++            };
++        }
 +
 +        // War mode turns left click and the wheel into attacks, except while a target cursor is up
 +        // or an item is being dragged (MORDHUO.md §8.2).
@@ -1738,11 +1756,11 @@ index 20953e874..b01b7af57 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +534,13 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +552,13 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
-+            if (MordhuoCombatInput())
++            if (MordhuoMeleeInput())
 +            {
 +                _mordhuoAttackHeld = true;
 +                MordhuoMovement.SendAttackPress(Mordhuo.Sim.Protocol.AttackStrike);
@@ -1752,7 +1770,7 @@ index 20953e874..b01b7af57 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +593,13 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +611,13 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1766,7 +1784,7 @@ index 20953e874..b01b7af57 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +630,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +648,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -1776,12 +1794,12 @@ index 20953e874..b01b7af57 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +957,12 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +975,12 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
 +            // A war-mode double click would ask the server to autoswing at whatever is under the cursor.
-+            if (MordhuoCombatInput())
++            if (MordhuoMeleeInput())
 +            {
 +                return true;
 +            }
@@ -1789,7 +1807,7 @@ index 20953e874..b01b7af57 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1044,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1062,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -1797,12 +1815,12 @@ index 20953e874..b01b7af57 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1060,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1078,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
 +            // MORDHUO: a quick right-button tap in war mode parries; a longer hold was just movement.
-+            if (_rightMousePressed && Time.Ticks - _mordhuoRightDownTime <= MORDHUO_PARRY_TAP_MS && MordhuoCombatInput())
++            if (_rightMousePressed && Time.Ticks - _mordhuoRightDownTime <= MORDHUO_PARRY_TAP_MS && MordhuoMeleeInput())
 +            {
 +                MordhuoMovement.SendParry();
 +            }
@@ -1810,7 +1828,7 @@ index 20953e874..b01b7af57 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1197,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1215,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -1826,11 +1844,11 @@ index 20953e874..b01b7af57 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1222,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1240,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
-+            if (!Keyboard.Ctrl && UIManager.IsMouseOverWorld && MordhuoCombatInput())
++            if (!Keyboard.Ctrl && UIManager.IsMouseOverWorld && MordhuoMeleeInput())
 +            {
 +                MordhuoMovement.SendAttackPress(up ? Mordhuo.Sim.Protocol.AttackStab : Mordhuo.Sim.Protocol.AttackOverhead);
 +                return true;

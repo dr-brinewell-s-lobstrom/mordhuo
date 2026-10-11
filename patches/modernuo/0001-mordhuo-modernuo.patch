@@ -1,32 +1,34 @@
-From 626842519ce0618e7cd3be6778b8c67f650b9a0f Mon Sep 17 00:00:00 2001
+From a432e843c5555344e558ec9d8856a7d6957ba0eb Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 22:47:48 -0700
+Date: Sat, 10 Oct 2026 23:21:53 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 39 commits on the mordhuo branch.
+Squashed from 40 commits on the mordhuo branch.
 ---
+ Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../UOContent/Items/Containers/Container.cs   |    5 +-
  .../UOContent/Items/Shields/BaseShield.cs     |    6 +
- .../UOContent/Items/Weapons/BaseWeapon.cs     |   27 +-
+ .../UOContent/Items/Weapons/BaseWeapon.cs     |   29 +-
+ .../Items/Weapons/PoleArms/BasePoleArm.cs     |    3 +-
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |   11 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |   14 +
  Projects/UOContent/Misc/Notoriety.cs          |   18 +
- Projects/UOContent/Mobiles/PlayerMobile.cs    |   38 +
- .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  288 +++
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  570 +++++
+ Projects/UOContent/Mobiles/PlayerMobile.cs    |   41 +-
+ .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 +++
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  576 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 1983 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2078 +++++++++++++++++
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  363 +++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |  166 ++
- .../Mordhuo/Movement/MordhuoMovement.cs       |  254 +++
+ .../Mordhuo/Movement/MordhuoMovement.cs       |  254 ++
  .../Mordhuo/Movement/MovementController.cs    |  344 +++
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
  Projects/UOContent/UOContent.csproj           |    2 +
- 20 files changed, 4870 insertions(+), 2 deletions(-)
+ 22 files changed, 4980 insertions(+), 5 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -41,6 +43,20 @@ Squashed from 39 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MovementController.cs
  create mode 100644 Projects/UOContent/Mordhuo/TrainingDummy.cs
 
+diff --git a/Projects/UOContent/Accounting/Account.cs b/Projects/UOContent/Accounting/Account.cs
+index b583585ee..0cdae41f5 100644
+--- a/Projects/UOContent/Accounting/Account.cs
++++ b/Projects/UOContent/Accounting/Account.cs
+@@ -251,7 +251,8 @@ public bool Banned
+     /// </summary>
+     public bool Young
+     {
+-        get => ContentFeatureFlags.YoungPlayerSystem && !GetFlag(1);
++        // MORDHUO: young players came with UO:R; a pre-UOR shard has none, whatever the feature flag says.
++        get => Core.UOR && ContentFeatureFlags.YoungPlayerSystem && !GetFlag(1);
+         set
+         {
+             SetFlag(1, !value);
 diff --git a/Projects/UOContent/Items/Containers/Container.cs b/Projects/UOContent/Items/Containers/Container.cs
 index 77620db3c..c2d963dfb 100644
 --- a/Projects/UOContent/Items/Containers/Container.cs
@@ -75,22 +91,23 @@ index 1f9a229ce..5edd241ab 100644
          var chance = (owner.Skills.Parry.Value - ar * 2.0) / 100.0;
  
 diff --git a/Projects/UOContent/Items/Weapons/BaseWeapon.cs b/Projects/UOContent/Items/Weapons/BaseWeapon.cs
-index e4f0d4def..9fe9620b3 100644
+index e4f0d4def..6805d797f 100644
 --- a/Projects/UOContent/Items/Weapons/BaseWeapon.cs
 +++ b/Projects/UOContent/Items/Weapons/BaseWeapon.cs
-@@ -833,6 +833,24 @@ public virtual void GetStatusDamage(Mobile from, out int min, out int max)
+@@ -833,6 +833,25 @@ public virtual void GetStatusDamage(Mobile from, out int min, out int max)
  
      public virtual TimeSpan OnSwing(Mobile attacker, Mobile defender, double damageBonus = 1.0)
      {
-+        // MORDHUO: realtime players attack by input (Mordhuo/Combat); no autoswing.
-+        if (Mordhuo.Combat.MordhuoCombat.IsRealtime(attacker))
++        // MORDHUO: realtime players attack by input (Mordhuo/Combat); no autoswing. Bows and
++        // crossbows keep classic archery for now.
++        if (this is not BaseRanged && Mordhuo.Combat.MordhuoCombat.IsRealtime(attacker))
 +        {
 +            return TimeSpan.FromSeconds(0.5);
 +        }
 +
 +        // MORDHUO: a swing at a realtime player becomes a realtime attack: telegraphed by a windup,
 +        // and parried, chambered or dodged like any other.
-+        if (Mordhuo.Combat.MordhuoCombat.IsRealtime(defender))
++        if (this is not BaseRanged && Mordhuo.Combat.MordhuoCombat.IsRealtime(defender))
 +        {
 +            Mordhuo.Combat.MordhuoCombat.StartScriptedAttack(
 +                attacker,
@@ -103,7 +120,7 @@ index e4f0d4def..9fe9620b3 100644
          var canSwing = true;
  
          if (Core.AOS)
-@@ -2696,7 +2714,8 @@ public virtual int ComputeDamage(Mobile attacker, Mobile defender)
+@@ -2696,7 +2715,8 @@ public virtual int ComputeDamage(Mobile attacker, Mobile defender)
  
      public virtual void PlayHurtAnimation(Mobile from)
      {
@@ -113,12 +130,13 @@ index e4f0d4def..9fe9620b3 100644
          {
              return;
          }
-@@ -2736,6 +2755,12 @@ public virtual void PlayHurtAnimation(Mobile from)
+@@ -2736,6 +2756,13 @@ public virtual void PlayHurtAnimation(Mobile from)
  
      public virtual void PlaySwingAnimation(Mobile from)
      {
 +        // MORDHUO: a realtime attack already shows its swing; a second, classic one would replay it.
-+        if (Mordhuo.Combat.MordhuoCombat.ControlsAnimation(from))
++        // A classic bow shot has no realtime swing, so it keeps its own.
++        if (this is not BaseRanged && Mordhuo.Combat.MordhuoCombat.ControlsAnimation(from))
 +        {
 +            return;
 +        }
@@ -126,6 +144,20 @@ index e4f0d4def..9fe9620b3 100644
          int action;
  
          switch (from.Body.Type)
+diff --git a/Projects/UOContent/Items/Weapons/PoleArms/BasePoleArm.cs b/Projects/UOContent/Items/Weapons/PoleArms/BasePoleArm.cs
+index 6ee681593..ca8954c23 100644
+--- a/Projects/UOContent/Items/Weapons/PoleArms/BasePoleArm.cs
++++ b/Projects/UOContent/Items/Weapons/PoleArms/BasePoleArm.cs
+@@ -62,7 +62,8 @@ public override void OnHit(Mobile attacker, Mobile defender, double damageBonus
+         {
+             base.OnHit(attacker, defender, damageBonus);
+ 
+-            if (!Core.AOS && (attacker.Player || attacker.Body.IsHuman) && Layer == Layer.TwoHanded &&
++            // MORDHUO: gated on UOR like the axe, mace and spear special moves, so a pre-T2A shard has none.
++            if (!Core.AOS && Core.UOR && (attacker.Player || attacker.Body.IsHuman) && Layer == Layer.TwoHanded &&
+                 attacker.Skills.Anatomy.Value >= 80 &&
+                 attacker.Skills.Anatomy.Value / 400.0 >= Utility.RandomDouble() &&
+                 DuelContext.AllowSpecialAbility(attacker, "Concussion Blow", false))
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
 new file mode 100644
 index 000000000..8cba306d7
@@ -208,7 +240,7 @@ index f31ad3450..37e8309a2 100644
          }
  
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index a138371ba..4f0d132b2 100644
+index a138371ba..16b4651c7 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
 @@ -573,6 +573,42 @@ public override int HitsMax
@@ -254,7 +286,17 @@ index a138371ba..4f0d132b2 100644
          [CommandProperty(AccessLevel.GameMaster)]
          public override int ManaMax => base.ManaMax + AosAttributes.GetValue(this, AosAttribute.BonusMana) +
                                         (Core.ML && Race == Race.Elf ? 20 : 0);
-@@ -2304,8 +2340,10 @@ m is BaseCreature creature && !creature.Controlled
+@@ -677,7 +713,8 @@ public Type EnemyOfOneType
+         [CommandProperty(AccessLevel.GameMaster)]
+         public bool Young
+         {
+-            get => ContentFeatureFlags.YoungPlayerSystem && GetFlag(PlayerFlag.Young);
++            // MORDHUO: young players came with UO:R (see Account.Young).
++            get => Core.UOR && ContentFeatureFlags.YoungPlayerSystem && GetFlag(PlayerFlag.Young);
+             set
+             {
+                 SetFlag(PlayerFlag.Young, value);
+@@ -2304,8 +2341,10 @@ m is BaseCreature creature && !creature.Controlled
                  (pm.DuelContext == null || pm.DuelPlayer == null || !pm.DuelContext.Started || pm.DuelContext.Finished ||
                   pm.DuelPlayer.Eliminated) || base.OnMoveOver(m);
  
@@ -267,10 +309,10 @@ index a138371ba..4f0d132b2 100644
  
 diff --git a/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
 new file mode 100644
-index 000000000..ed5358d1a
+index 000000000..8d412ac18
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,289 @@
 +using System;
 +using System.Collections.Generic;
 +using ModernUO.Serialization;
@@ -519,7 +561,8 @@ index 000000000..ed5358d1a
 +            E(() => new BlackPearl(), Reagents), E(() => new Bloodmoss(), Reagents),
 +            E(() => new Garlic(), Reagents), E(() => new Ginseng(), Reagents),
 +            E(() => new MandrakeRoot(), Reagents), E(() => new Nightshade(), Reagents),
-+            E(() => new SulfurousAsh(), Reagents), E(() => new SpidersSilk(), Reagents)
++            E(() => new SulfurousAsh(), Reagents), E(() => new SpidersSilk(), Reagents),
++            E(() => new Spellbook(ulong.MaxValue))
 +        ],
 +        // BandagesAndPotions
 +        [
@@ -561,10 +604,10 @@ index 000000000..ed5358d1a
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..5b46f57b8
+index 000000000..e593a89f7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,570 @@
+@@ -0,0 +1,576 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -810,8 +853,14 @@ index 000000000..5b46f57b8
 +    /// <summary>Sound of a punch stopped by a fist block (hit10.wav).</summary>
 +    public int FistBlockSound { get; set; } = 0x13E;
 +
-+    /// <summary>Sound of a blade stopped by a wall, tree or other solid obstacle (sword7.wav).</summary>
++    /// <summary>Sound of a blade stopped by a wall, pillar or other solid obstacle (sword7.wav).</summary>
 +    public int WorldHitSound { get; set; } = 0x23C;
++
++    /// <summary>
++    ///     Sound of a blade stopped by a tree: Lumberjacking's own chop (0x13E). Manual swings at trees
++    ///     may later become the realtime form of Lumberjacking.
++    /// </summary>
++    public int TreeHitSound { get; set; } = 0x13E;
 +
 +    /// <summary>
 +    ///     Throw (R with a buckler, or with no shield: the weapon). A windup, then the item leaves
@@ -1380,10 +1429,10 @@ index 000000000..39c93cb3e
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..1437fc3bc
+index 000000000..225ce4faa
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,1983 @@
+@@ -0,0 +1,2078 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -1472,7 +1521,8 @@ index 000000000..1437fc3bc
 +
 +    public static void OnAttackPress(Mobile m, int type)
 +    {
-+        if (type is < Protocol.AttackStrike or > Protocol.AttackOverhead || !CanAct(m))
++        // Bows and crossbows keep classic archery for now (realtime archery is undecided).
++        if (type is < Protocol.AttackStrike or > Protocol.AttackOverhead || !CanAct(m) || m.Weapon is BaseRanged)
 +        {
 +            return;
 +        }
@@ -1776,7 +1826,7 @@ index 000000000..1437fc3bc
 +    /// </summary>
 +    public static void OnParry(Mobile m)
 +    {
-+        if (!CanAct(m) || EmptyHanded(m))
++        if (!CanAct(m) || EmptyHanded(m) || m.Weapon is BaseRanged)
 +        {
 +            return;
 +        }
@@ -2233,9 +2283,14 @@ index 000000000..1437fc3bc
 +                    }
 +
 +                    // A blade that meets a wall or tree stops there, as in Mordhau.
-+                    if (!s.Hit && SweepBlocked(m, s, tick, out var ox, out var oy))
++                    if (!s.Hit && SweepBlocked(m, s, tick, out var ox, out var oy, out var tree, out var what, out var where))
 +                    {
-+                        OnStruckWorld(m, s, tick, ox, oy);
++                        if (Config.DebugHits)
++                        {
++                            logger.Information("{Attacker}'s swing struck an obstacle at {Where}: {What}", m, where, what);
++                        }
++
++                        OnStruckWorld(m, s, tick, ox, oy, tree);
 +                        return;
 +                    }
 +
@@ -2290,6 +2345,7 @@ index 000000000..1437fc3bc
 +                    {
 +                        s.Phase = Phase.ShieldHeld;
 +                        s.PhaseStarted = tick;
++                        s.PoseRefreshed = tick;
 +                    }
 +
 +                    return;
@@ -2303,6 +2359,17 @@ index 000000000..1437fc3bc
 +                    if (s.FistBlock ? !EmptyHanded(m) : Config.ShieldFor(m)?.CanHoldBlock != true)
 +                    {
 +                        LowerShield(m, s, tick);
++                        return;
++                    }
++
++                    // Clients drop a pose a few seconds after its action ends (a lost end mustn't freeze
++                    // anyone); a held block re-sends its held frame so it stays up, and keeps slowing.
++                    if (tick - s.PoseRefreshed >= Ticks(HeldPoseRefreshMs))
++                    {
++                        s.PoseRefreshed = tick;
++                        var group = s.FistBlock ? Config.FistBlockGroup : Config.ShieldBlockGroup;
++                        var frame = s.FistBlock ? Config.FistBlockLastFrame : Config.ShieldBlockLastFrame;
++                        SendAction(m, group, frame, frame, 1, true, false, true);
 +                    }
 +
 +                    return;
@@ -2645,6 +2712,13 @@ index 000000000..1437fc3bc
 +        attacker.PlaySound(fist ? Config.FistBlockSound : Config.BlockSound);
 +        BeginRecovery(attacker, attack, tick, attack.Timing.RecoveryMs);
 +        Knockback(attacker, defender, Config.KnockbackBlockCmPerSecond);
++
++        // A punch knocks a held shield aside, as a kick breaks a block in Mordhau.
++        if (!fist && attack.Weapon is Fists or null && _states.TryGetValue(defender, out var d) && d.Phase == Phase.ShieldHeld)
++        {
++            defender.SendMessage("The punch knocks your shield aside!");
++            LowerShield(defender, d, tick);
++        }
 +    }
 +
 +    // A raised parry stops a blow from anywhere but the rear blind cone, if the defender can pay
@@ -2894,6 +2968,13 @@ index 000000000..1437fc3bc
 +        {
 +            interrupted = v.Phase.ToString();
 +
++            // A held block stays up through a blow that gets past it (from behind): only a punch,
++            // a shove or R lowers it.
++            if (v.Phase == Phase.ShieldHeld)
++            {
++                return;
++            }
++
 +            // Committed: a release isn't interrupted, so both blows land.
 +            if (v.Phase == Phase.Release)
 +            {
@@ -3041,16 +3122,22 @@ index 000000000..1437fc3bc
 +    private static bool ComboLocked(CombatState s) =>
 +        s.Combo && ElapsedMs(s, MordhuoMovement.CurrentTick) > Config.ComboFeintWindowMs;
 +
-+    // Does the blade meet a wall, tree or other solid obstacle on this tick? Line of sight at chest
-+    // height from the attacker to points across the attack's arc at this frame's reach (the whole
-+    // arc for now; per-frame blade paths come with blade traces). Out: the blocked direction.
-+    private static bool SweepBlocked(Mobile m, CombatState s, uint tick, out double ox, out double oy)
++    // Does the blade meet anything that would block a walker (a wall, pillar, tree, impassable
++    // item) on this tick? Points along rays across the attack's arc out to this frame's reach (the
++    // whole arc for now; per-frame blade paths come with blade traces). Out: the direction, and
++    // whether it was a tree.
++    private static bool SweepBlocked(
++        Mobile m, CombatState s, uint tick, out double ox, out double oy, out bool tree, out string what, out Point2D where
++    )
 +    {
 +        ox = 0;
 +        oy = 0;
++        tree = false;
++        what = null;
++        where = default;
 +        var share = Config.ReachShare(s.Group, CurrentFrame(s, tick));
 +
-+        if (share <= 0 || m.Map == null || !Unit(s.AimX, s.AimY, out var ux, out var uy))
++        if (share <= 0 || m.Map == null || m.Map == Map.Internal || !Unit(s.AimX, s.AimY, out var ux, out var uy))
 +        {
 +            return false;
 +        }
@@ -3061,23 +3148,74 @@ index 000000000..1437fc3bc
 +        var reach = (Config.ArmReachCm + s.Timing.LengthCm) * share / Config.TileCm;
 +        var half = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
 +        var samples = half > 0.6 ? 5 : 3;
-+        var from = new Point3D(m.X, m.Y, m.Z + 10);
++        var steps = Math.Max(1, (int)Math.Ceiling(reach / 0.35));
 +
 +        for (var i = 0; i < samples; i++)
 +        {
 +            var a = -half + 2 * half * i / (samples - 1);
 +            var dx = ux * Math.Cos(a) - uy * Math.Sin(a);
 +            var dy = ux * Math.Sin(a) + uy * Math.Cos(a);
-+            var tx = (int)Math.Floor(ax + dx * reach);
-+            var ty = (int)Math.Floor(ay + dy * reach);
 +
-+            if (tx == m.X && ty == m.Y || m.Map.LineOfSight(from, new Point3D(tx, ty, m.Z + 10)))
++            for (var k = 1; k <= steps; k++)
 +            {
-+                continue;
-+            }
++                var r = reach * k / steps;
++                var tx = (int)Math.Floor(ax + dx * r);
++                var ty = (int)Math.Floor(ay + dy * r);
 +
-+            ox = dx;
-+            oy = dy;
++                if (tx == m.X && ty == m.Y || !ObstacleAt(m.Map, tx, ty, m.Z, out tree, out what))
++                {
++                    continue;
++                }
++
++                ox = dx;
++                oy = dy;
++                where = new Point2D(tx, ty);
++                return true;
++            }
++        }
++
++        return false;
++    }
++
++    // Anything impassable on the tile at body height (2 to 16 above the feet): statics and multis,
++    // items, or the land itself. A static tree trunk is reported as a tree (Lumberjacking's tiles).
++    private static bool ObstacleAt(Map map, int x, int y, int z, out bool tree, out string what)
++    {
++        tree = false;
++        what = null;
++        var low = z + 2;
++        var high = z + 16;
++
++        foreach (var t in map.Tiles.GetStaticAndMultiTiles(x, y))
++        {
++            var id = t.ID & TileData.MaxItemValue;
++            var data = TileData.ItemTable[id];
++
++            if (data.Impassable && t.Z < high && t.Z + Math.Max(1, data.CalcHeight) > low)
++            {
++                tree = Server.Engines.Harvest.Lumberjacking.System.Definitions[0].Validate(id, false);
++                what = $"static 0x{id:X4} {data.Name}";
++                return true;
++            }
++        }
++
++        foreach (var item in map.GetItemsAt(x, y))
++        {
++            var data = item.ItemData;
++
++            if (item.Visible && data.Impassable && item.Z < high && item.Z + Math.Max(1, data.CalcHeight) > low)
++            {
++                what = $"item {item.GetType().Name} 0x{item.ItemID:X4}";
++                return true;
++            }
++        }
++
++        var land = map.Tiles.GetLandTile(x, y);
++        var landData = TileData.LandTable[land.ID & TileData.MaxLandValue];
++
++        if (!land.Ignored && (landData.Flags & TileFlag.Impassable) != 0 && land.Z + 2 > low)
++        {
++            what = $"land 0x{land.ID:X4} {landData.Name}";
 +            return true;
 +        }
 +
@@ -3086,14 +3224,14 @@ index 000000000..1437fc3bc
 +
 +    // The blade struck an obstacle: the swing stops and recoils into recovery (with the miss
 +    // recovery), costing the wall share of the miss cost; a queued combo is lost.
-+    private static void OnStruckWorld(Mobile m, CombatState s, uint tick, double ox, double oy)
++    private static void OnStruckWorld(Mobile m, CombatState s, uint tick, double ox, double oy, bool tree)
 +    {
 +        if (!s.Scripted)
 +        {
 +            SpendStamina(m, Math.Min(m.Stam, (int)Math.Round(Cost(s.Timing.StaminaCost) * Config.WorldMissStaminaFactor)));
 +        }
 +
-+        m.PlaySound(Config.WorldHitSound);
++        m.PlaySound(tree ? Config.TreeHitSound : Config.WorldHitSound);
 +        s.QueuedType = -1;
 +        BeginRecovery(m, s, tick, s.Timing.RecoveryMs + Config.MissRecoveryMs(s.Type));
 +
@@ -3106,6 +3244,7 @@ index 000000000..1437fc3bc
 +        {
 +            var w = MordhuoTelemetry.Begin("wall", tick, m, null);
 +            w.WriteNumber("frame", CurrentFrame(s, tick));
++            w.WriteBoolean("tree", tree);
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -3282,6 +3421,8 @@ index 000000000..1437fc3bc
 +        }
 +    }
 +
++    private const int HeldPoseRefreshMs = 1000;
++
 +    private enum Phase
 +    {
 +        Windup,
@@ -3332,6 +3473,9 @@ index 000000000..1437fc3bc
 +
 +        // A held block made with bare fists: stops punches only, held while R is down.
 +        public bool FistBlock;
++
++        // When a held pose was last re-sent.
++        public uint PoseRefreshed;
 +
 +        // Where the attack or parry points, tile space, length Fixed.DirUnit.
 +        public short AimX;
