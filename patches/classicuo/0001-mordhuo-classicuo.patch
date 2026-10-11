@@ -1,10 +1,10 @@
-From 48788dd7c65253bb7f29ed41a93701180a196a75 Mon Sep 17 00:00:00 2001
+From ff3813c71b25c52e758dc876573f0c27cca5b410 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 07:34:48 -0700
+Date: Sun, 11 Oct 2026 07:46:45 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 27 commits on the mordhuo branch.
+Squashed from 28 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
@@ -12,13 +12,13 @@ Squashed from 27 commits on the mordhuo branch.
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
  .../Game/Managers/MordhuoMovement.cs          | 519 ++++++++++++++++++
- .../Game/Managers/MordhuoProjectiles.cs       | 256 +++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 312 +++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 269 ++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1719 insertions(+), 5 deletions(-)
+ 12 files changed, 1775 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -1015,10 +1015,10 @@ index 000000000..10068a356
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..cf0c5cb07
+index 000000000..ff844ed47
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,312 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
@@ -1029,9 +1029,13 @@ index 000000000..cf0c5cb07
 +
 +using System;
 +using System.Collections.Generic;
++using ClassicUO.Assets;
 +using ClassicUO.Game.Data;
 +using ClassicUO.Game.GameObjects;
 +using ClassicUO.IO;
++using ClassicUO.Renderer;
++using Microsoft.Xna.Framework;
++using Microsoft.Xna.Framework.Graphics;
 +using Mordhuo.Sim;
 +
 +namespace ClassicUO.Game.Managers
@@ -1268,10 +1272,62 @@ index 000000000..cf0c5cb07
 +            float fx = (float)(x - tileX - 0.5);
 +            float fy = (float)(y - tileY - 0.5);
 +
-+            // As moving effects are drawn: +22 across, then the position in the tile, lifted by height.
-+            Offset.X = 22 + (fx - fy) * HalfTilePixels;
++            // From the tile centre: the position in the tile, lifted by height (see Draw).
++            Offset.X = (fx - fy) * HalfTilePixels;
 +            Offset.Y = (fx + fy) * HalfTilePixels - (float)heightTiles * PixelsPerTileHeight;
 +            AngleToTarget = angle;
++        }
++
++        private static readonly Lazy<BlendState> _multiply = new Lazy<BlendState>(() => new BlendState
++        {
++            ColorSourceBlend = Microsoft.Xna.Framework.Graphics.Blend.Zero,
++            ColorDestinationBlend = Microsoft.Xna.Framework.Graphics.Blend.SourceColor
++        });
++
++        // Drawn here rather than as a stock effect: those turn about the art's top-left corner, so a
++        // turned arrow wandered around its true position. The art's centre goes on the flight point
++        // (the tile centre, 22 px in and down from the tile's corner, plus Offset), turned about it.
++        public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
++        {
++            if (IsDestroyed || !AllowedToDraw || AnimationGraphic == 0xFFFF)
++            {
++                return false;
++            }
++
++            ref readonly var art = ref Client.Game.UO.Arts.GetArt(AnimationGraphic);
++
++            if (art.Texture == null)
++            {
++                return false;
++            }
++
++            ref StaticTiles data = ref Client.Game.UO.FileManager.TileData.StaticData[AnimationGraphic];
++            Vector3 hue = ShaderHueTranslator.GetHueVector(Hue, data.IsPartialHue, 1f, effect: true);
++            bool multiply = Blend == GraphicEffectBlendMode.Multiply;
++
++            if (multiply)
++            {
++                batcher.SetBlendState(_multiply.Value);
++            }
++
++            batcher.Draw(
++                art.Texture,
++                new Vector2(posX + 22 + Offset.X, posY + 22 + Offset.Y),
++                art.UV,
++                hue,
++                AngleToTarget,
++                new Vector2(art.UV.Width / 2f, art.UV.Height / 2f),
++                1f,
++                SpriteEffects.None,
++                depth + 0.5f
++            );
++
++            if (multiply)
++            {
++                batcher.SetBlendState(null);
++            }
++
++            return true;
 +        }
 +    }
 +}

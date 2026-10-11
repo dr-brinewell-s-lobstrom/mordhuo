@@ -1,10 +1,10 @@
-From c9b41325a36acd87b2aa9db211061a5b8f156d46 Mon Sep 17 00:00:00 2001
+From 46675799b6c504ae44b2ec26bea4d8236876adcf Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 07:34:48 -0700
+Date: Sun, 11 Oct 2026 07:46:44 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 45 commits on the mordhuo branch.
+Squashed from 46 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |    9 +-
@@ -13,14 +13,15 @@ Squashed from 45 commits on the mordhuo branch.
  .../UOContent/Items/Shields/BaseShield.cs     |    6 +
  .../UOContent/Items/Weapons/BaseWeapon.cs     |   28 +-
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |    3 +-
+ .../Items/Weapons/Ranged/BaseRanged.cs        |    7 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |   11 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |   14 +
  Projects/UOContent/Misc/Notoriety.cs          |   18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |   41 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 ++
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  653 +++++
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  660 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2360 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2443 +++++++++++++++++
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  480 ++++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
@@ -30,7 +31,7 @@ Squashed from 45 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
  Projects/UOContent/UOContent.csproj           |    2 +
- 24 files changed, 5464 insertions(+), 8 deletions(-)
+ 25 files changed, 5561 insertions(+), 8 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -193,6 +194,24 @@ index 6ee681593..ca8954c23 100644
                  attacker.Skills.Anatomy.Value >= 80 &&
                  attacker.Skills.Anatomy.Value / 400.0 >= Utility.RandomDouble() &&
                  DuelContext.AllowSpecialAbility(attacker, "Concussion Blow", false))
+diff --git a/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs b/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs
+index 4fd786809..336e37268 100644
+--- a/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs
++++ b/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs
+@@ -39,6 +39,13 @@ public BaseRanged(int itemID) : base(itemID)
+ 
+         public override TimeSpan OnSwing(Mobile attacker, Mobile defender, double damageBonus = 1.0)
+         {
++            // MORDHUO: realtime players shoot by input only (aimed archery); a classic shot here would
++            // autofire at the combatant on the swing timer.
++            if (Mordhuo.Combat.MordhuoCombat.IsRealtime(attacker))
++            {
++                return TimeSpan.FromSeconds(0.5);
++            }
++
+             // WeaponAbility a = WeaponAbility.GetCurrentAbility( attacker );
+ 
+             // Make sure we've been standing still for .25/.5/1 second depending on Era
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
 new file mode 100644
 index 000000000..8cba306d7
@@ -639,10 +658,10 @@ index 000000000..8d412ac18
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..0bf1d152d
+index 000000000..50bb32d77
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,653 @@
+@@ -0,0 +1,660 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -1157,6 +1176,13 @@ index 000000000..0bf1d152d
 +    /// </summary>
 +    public double DisarmSpeedTilesPerSecond { get; set; } = 1.0;
 +
++    /// <summary>
++    ///     A fumble: an attack tried with no stamina, or a bow clicked before it's ready, plays two frames
++    ///     and back over this long and ties the fighter up; with no stamina it also restarts the regen
++    ///     delay, as a whiff would.
++    /// </summary>
++    public int FumbleMs { get; set; } = 600;
++
 +    /// <summary>A punch landing on someone with no stamina left stuns them this long: no moving, no acting.</summary>
 +    public int StunMs { get; set; } = 2500;
 +
@@ -1541,10 +1567,10 @@ index 000000000..39c93cb3e
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..3bbb5e62f
+index 000000000..c5db3cbe1
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2360 @@
+@@ -0,0 +1,2443 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -1646,6 +1672,13 @@ index 000000000..3bbb5e62f
 +        }
 +
 +        _states.TryGetValue(m, out var s);
++
++        // No stamina, no weapon use: the attempt fumbles.
++        if (m.Stam <= 0)
++        {
++            Fumble(m, s, AnimationGroup(m.Weapon as BaseWeapon, type), MordhuoMovement.CurrentTick);
++            return;
++        }
 +
 +        // During a release, an attack input is queued: when the release ends, it starts at once as a
 +        // combo. Early in recovery it starts right away. Inputs in a windup are dropped (or morph),
@@ -2218,6 +2251,7 @@ index 000000000..3bbb5e62f
 +                    break;
 +                }
 +            case Phase.Flinch:
++            case Phase.Fumble:
 +                {
 +                    input.Attacking = true;
 +                    break;
@@ -2576,6 +2610,21 @@ index 000000000..3bbb5e62f
 +                    SendAction(m, s.Group, 4, LastFrame, Config.ThrowRecoveryMs, false);
 +                    return;
 +                }
++            case Phase.Fumble:
++                {
++                    if (!s.Rewinding && tick - s.PhaseStarted >= Ticks(Config.FumbleMs / 2))
++                    {
++                        s.Rewinding = true;
++                        SendAction(m, s.Group, 1, 0, Config.FumbleMs / 2, true);
++                    }
++
++                    if (due)
++                    {
++                        s.Phase = Phase.Done;
++                    }
++
++                    return;
++                }
 +            case Phase.ShieldRecovery:
 +            case Phase.Recovery:
 +            case Phase.Feint:
@@ -2858,6 +2907,14 @@ index 000000000..3bbb5e62f
 +
 +        _states.TryGetValue(m, out var s);
 +
++        // Clicked before the last shot's recovery ends, or with no stamina: a fumble. Each shot takes
++        // its own click once the bow is ready.
++        if (s?.Phase == Phase.Recovery || m.Stam <= 0)
++        {
++            Fumble(m, s, p.Group, tick);
++            return;
++        }
++
 +        if (s != null && s.Phase is not (Phase.Done or Phase.Parried))
 +        {
 +            return;
@@ -2894,6 +2951,53 @@ index 000000000..3bbb5e62f
 +            var w = MordhuoTelemetry.Begin("draw", tick, m, null);
 +            w.WriteString("weapon", bow.GetType().Name);
 +            w.WriteNumber("ms", p.DrawMs);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // Trying an attack before the weapon's ready, or with no stamina: two frames and back, tying the
++    // fighter up (at least until the recovery it cut into would have ended). With no stamina it also
++    // restarts the regen delay, as a whiff does. Only from idle, a recovery, or a guard.
++    private static void Fumble(Mobile m, CombatState s, int group, uint tick)
++    {
++        if (s != null && s.Phase is not (Phase.Done or Phase.Recovery or Phase.Parried or Phase.ShieldHeld))
++        {
++            return;
++        }
++
++        var ends = tick + Ticks(Config.FumbleMs);
++
++        if (s != null)
++        {
++            if (s.Phase == Phase.Recovery && (int)(s.PhaseEnds - ends) > 0)
++            {
++                ends = s.PhaseEnds;
++            }
++
++            s.Reset();
++        }
++        else
++        {
++            s = new CombatState();
++            _states[m] = s;
++        }
++
++        if (m.Stam <= 0)
++        {
++            SpendStamina(m, 0);
++            m.SendMessage("You are too exhausted to use your weapon.");
++        }
++
++        s.Phase = Phase.Fumble;
++        s.PhaseStarted = tick;
++        s.PhaseEnds = ends;
++        s.Group = group;
++        SendAction(m, group, 0, 1, Config.FumbleMs / 2, true, true);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("fumble", tick, m, null);
++            w.WriteBoolean("exhausted", m.Stam <= 0);
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -3825,6 +3929,7 @@ index 000000000..3bbb5e62f
 +        Draw,
 +        DrawHeld,
 +        Flinch,
++        Fumble,
 +        Stunned,
 +        Done
 +    }
@@ -3865,6 +3970,9 @@ index 000000000..3bbb5e62f
 +        // When a held pose was last re-sent.
 +        public uint PoseRefreshed;
 +
++        // A fumble on its way back.
++        public bool Rewinding;
++
 +        // A draw: the bow or crossbow and its profile.
 +        public RangedProfile Ranged;
 +        public BaseRanged RangedWeapon;
@@ -3898,6 +4006,7 @@ index 000000000..3bbb5e62f
 +            FistBlock = false;
 +            Ranged = null;
 +            RangedWeapon = null;
++            Rewinding = false;
 +            WindupMs = 0;
 +            AimX = 0;
 +            AimY = 0;
