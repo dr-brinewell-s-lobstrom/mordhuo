@@ -1,10 +1,10 @@
-From 356b85242cffa7c9848fa72c0850f88aa9e15fab Mon Sep 17 00:00:00 2001
+From c3f48106f481f8d8b9c9c01e98fc70f9e2be0dd4 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 09:14:31 -0700
+Date: Sun, 11 Oct 2026 09:45:56 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 51 commits on the mordhuo branch.
+Squashed from 52 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |    9 +-
@@ -22,8 +22,8 @@ Squashed from 51 commits on the mordhuo branch.
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  712 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2564 +++++++++++++++++
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |  341 +++
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  544 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |  344 +++
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  549 ++++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |  166 ++
@@ -34,10 +34,10 @@ Squashed from 51 commits on the mordhuo branch.
  Projects/UOContent/Spells/Base/Spell.cs       |   22 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |   11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |   11 +-
- .../UOContent/Spells/Targeting/SpellTarget.cs |   24 +-
+ .../UOContent/Spells/Targeting/SpellTarget.cs |   32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |   11 +-
  Projects/UOContent/UOContent.csproj           |    2 +
- 31 files changed, 6205 insertions(+), 22 deletions(-)
+ 31 files changed, 6221 insertions(+), 22 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -4196,10 +4196,10 @@ index 000000000..083e82e4a
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..9b519c783
+index 000000000..03685734f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,344 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -4276,6 +4276,9 @@ index 000000000..9b519c783
 +        [typeof(FireballSpell)] = new Missile(0x36D4, 0, 0x44B),
 +        [typeof(EnergyBoltSpell)] = new Missile(0x379F, 0, 0x20A)
 +    };
++
++    /// <summary>A spell that flies (aimed at a direction; its own reach limits it).</summary>
++    public static bool IsMissile(Spell spell) => _missiles.ContainsKey(spell.GetType());
 +
 +    /// <summary>A realtime caster clicked for a spell that targets a mobile: a character, a tile or nothing.</summary>
 +    public static void OnTarget(Spell spell, ITargetingSpell<Mobile> targeting, Mobile caster, object o, bool harmful)
@@ -4543,10 +4546,10 @@ index 000000000..9b519c783
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..602d71978
+index 000000000..2f9018b04
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,544 @@
+@@ -0,0 +1,549 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -4963,9 +4966,14 @@ index 000000000..602d71978
 +            return;
 +        }
 +
-+        if (f.H <= 0 || f.Ticks >= f.MaxTicks)
++        if (f.H <= 0)
 +        {
-+            Land(f, f.X, f.Y, 0);
++            Land(f, f.X, f.Y, Protocol.EndGround);
++        }
++        else if (f.Ticks >= f.MaxTicks)
++        {
++            // Out of reach in the air: clients fade it out along its path.
++            Land(f, f.X, f.Y, Protocol.EndExpired);
 +        }
 +    }
 +
@@ -4980,7 +4988,7 @@ index 000000000..602d71978
 +            var w = MordhuoTelemetry.Begin("land", MordhuoMovement.CurrentTick, f.Thrower, null);
 +            w.WriteNumber("id", f.Id);
 +            w.WriteString("item", Name(f));
-+            w.WriteString("reason", reason switch { 1 => "wall", 2 => "body", 3 => "blocked", _ => "ground" });
++            w.WriteString("reason", reason switch { 1 => "wall", 2 => "body", 3 => "blocked", 4 => "expired", _ => "ground" });
 +            w.WriteNumber("ms", f.Ticks * 1000 / Fixed.TicksPerSecond);
 +            MordhuoTelemetry.End();
 +        }
@@ -6555,7 +6563,7 @@ index d72aaf55f..dae1eb17f 100644
                  SpellHelper.Damage(this, m, damage, 0, 0, 0, 0, 100);
              }
 diff --git a/Projects/UOContent/Spells/Targeting/SpellTarget.cs b/Projects/UOContent/Spells/Targeting/SpellTarget.cs
-index 74a12d8c1..575423cc8 100644
+index 74a12d8c1..79f5e30b8 100644
 --- a/Projects/UOContent/Spells/Targeting/SpellTarget.cs
 +++ b/Projects/UOContent/Spells/Targeting/SpellTarget.cs
 @@ -11,6 +11,9 @@ public class SpellTarget<T> : Target, ISpellTarget<T> where T : class, IPoint3D
@@ -6568,7 +6576,7 @@ index 74a12d8c1..575423cc8 100644
      public SpellTarget(
          ITargetingSpell<T> spell,
          TargetFlags flags,
-@@ -28,25 +31,40 @@ public SpellTarget(
+@@ -28,25 +31,48 @@ public SpellTarget(
      {
          _spell = spell;
          _retryOnLos = retryOnLos;
@@ -6577,6 +6585,14 @@ index 74a12d8c1..575423cc8 100644
 +        if (_aimed)
 +        {
 +            AllowGround = true;
++
++            // A missile goes where it's pointed and its own reach limits it: no range or sight check on
++            // the click (other spells keep UO's).
++            if (_spell is Spell s && Mordhuo.Combat.MordhuoMagic.IsMissile(s))
++            {
++                Range = -1;
++                CheckLOS = false;
++            }
 +        }
      }
  

@@ -77,6 +77,17 @@ public static class Protocol
     /// <summary>Server → client: [u32 id][i64 x][i64 y][u8 reason: 0 ground, 1 wall, 2 body, 3 blocked].</summary>
     public const byte ProjectileEnd = 0x84;
 
+    /// <summary>ProjectileEnd reasons: it reached the ground, a wall, a body, a block, or ran out of reach (fades out).</summary>
+    public const byte EndGround = 0;
+
+    public const byte EndWall = 1;
+
+    public const byte EndBody = 2;
+
+    public const byte EndBlocked = 3;
+
+    public const byte EndExpired = 4;
+
     /// <summary>
     ///     An animated effect at an exact point (S→C): u16 graphic, u16 hue, i64 x, i64 y (1/2^20 tile),
     ///     i8 z, u8 duration (UO effect frames of 50 ms), u8 speed. Drawn centred on the point, unlike

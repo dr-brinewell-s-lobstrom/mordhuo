@@ -1,10 +1,10 @@
-From bd7ab5532b084a1af6fe1c214511281954263b7a Mon Sep 17 00:00:00 2001
+From 69b8ce5d7df6c7c08403b8606466b5c20ae1439c Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 09:37:03 -0700
+Date: Sun, 11 Oct 2026 09:45:57 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 34 commits on the mordhuo branch.
+Squashed from 35 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -15,13 +15,13 @@ Squashed from 34 commits on the mordhuo branch.
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
  .../Game/Managers/MordhuoMovement.cs          | 527 ++++++++++++++++++
- .../Game/Managers/MordhuoProjectiles.cs       | 421 ++++++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 15 files changed, 1987 insertions(+), 7 deletions(-)
+ 15 files changed, 1998 insertions(+), 7 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -1142,10 +1142,10 @@ index 000000000..eb8c14c2c
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..49996b163
+index 000000000..d1e68b397
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,421 @@
+@@ -0,0 +1,432 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
@@ -1177,6 +1177,9 @@ index 000000000..49996b163
 +        // Without an end (the item left range), give up after this long.
 +        private const uint MaxFlightMs = 10000;
 +
++        // Out of reach in the air: it carries on along its path, fading out over this long.
++        private const uint FadeMs = 500;
++
 +        private sealed class Flight
 +        {
 +            public MordhuoProjectileEffect Item;
@@ -1186,6 +1189,7 @@ index 000000000..49996b163
 +            public int Bounces;
 +            public double Restitution, Friction;
 +            public bool Ended;
++            public bool Fading;
 +            public bool Oriented;
 +            public float Angle, ShadowAngle;
 +            public double EndX, EndY;
@@ -1270,6 +1274,7 @@ index 000000000..49996b163
 +                f.EndedAt = Time.Ticks;
 +                f.EndX = p.ReadInt64BE() / (double)Fixed.One;
 +                f.EndY = p.ReadInt64BE() / (double)Fixed.One;
++                f.Fading = p.Remaining >= 1 && p.ReadUInt8() == Protocol.EndExpired;
 +            }
 +        }
 +
@@ -1334,8 +1339,8 @@ index 000000000..49996b163
 +
 +            foreach (var (id, f) in _flights)
 +            {
-+                // The server's item takes over where it lands; remove a moment after the end.
-+                if (f.Ended && now - f.EndedAt > 50 || now - f.Started > MaxFlightMs || f.Item.IsDestroyed)
++                // The server's item takes over where it lands; remove a moment after the end, or once faded.
++                if (f.Ended && now - f.EndedAt > (f.Fading ? FadeMs : 50) || now - f.Started > MaxFlightMs || f.Item.IsDestroyed)
 +                {
 +                    f.Item.Destroy();
 +                    f.Shadow.Destroy();
@@ -1358,7 +1363,7 @@ index 000000000..49996b163
 +        {
 +            double x, y, h;
 +
-+            if (f.Ended)
++            if (f.Ended && !f.Fading)
 +            {
 +                x = f.EndX;
 +                y = f.EndY;
@@ -1382,7 +1387,10 @@ index 000000000..49996b163
 +            }
 +
 +            sbyte z = world.Player?.Z ?? 0;
++            float alpha = f.Fading ? Math.Clamp(1f - (Time.Ticks - f.EndedAt) / (float)FadeMs, 0f, 1f) : 1f;
 +
++            f.Item.Alpha = alpha;
++            f.Shadow.Alpha = alpha;
 +            f.Item.Place(x, y, z, h, f.Angle);
 +            f.Shadow.Place(x, y, z, 0, f.ShadowAngle);
 +        }
@@ -1485,6 +1493,9 @@ index 000000000..49996b163
 +
 +        private readonly bool _anchored;
 +
++        // Faded out as a missile runs out of reach (1: fully drawn).
++        public float Alpha = 1f;
++
 +        public void Place(double x, double y, sbyte z, double heightTiles, float angle = 0)
 +        {
 +            int tileX = (int)Math.Floor(x);
@@ -1528,7 +1539,7 @@ index 000000000..49996b163
 +            }
 +
 +            ref StaticTiles data = ref Client.Game.UO.FileManager.TileData.StaticData[AnimationGraphic];
-+            Vector3 hue = ShaderHueTranslator.GetHueVector(Hue, data.IsPartialHue, 1f, effect: true);
++            Vector3 hue = ShaderHueTranslator.GetHueVector(Hue, data.IsPartialHue, Alpha, effect: true);
 +            bool multiply = Blend == GraphicEffectBlendMode.Multiply;
 +
 +            if (multiply)
