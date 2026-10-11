@@ -1,7 +1,7 @@
 # MORDHUO
 
-Classic, pre-T2A Ultima Online with **free 360° movement** and **realtime, skill-based melee**
-in the spirit of Mordhau, drawn with UO's original sprites.
+Classic, pre-T2A Ultima Online with **free 360° movement**, **realtime, skill-based melee** in
+the spirit of Mordhau and **aimed archery**, drawn with UO's original sprites.
 
 - **Movement:** pixel-precise in any direction, with momentum: you ease into a run and skid
   to a stop. Bodies are solid. WASD or the mouse, strafing and backpedalling, sprint and crouch.
@@ -9,6 +9,11 @@ in the spirit of Mordhau, drawn with UO's original sprites.
   yourself, and you can charge, feint, morph one attack into another, combo, parry, riposte,
   chamber, clash, hold up a shield, and throw or drop what's in your hand. Timing, spacing and
   stamina decide fights. Skill and gear only adjust the margins.
+- **Archery:** no target to click and no hit roll. You draw, hold at full draw while you aim and
+  loose at the cursor; the arrow or bolt really flies, on an arc that drops with distance, and
+  hits only whoever it actually reaches. Lead your moving targets, use cover, and raise a shield
+  or parry when you see one coming.
+- **Magery** is next: harmful spells aimed the same way, missiles that must connect.
 - **Faithful look:** UO's own animations, timed by the server so every client sees the same
   swing.
 
