@@ -1,10 +1,10 @@
-From e39a8b13b810ca00000e8991c1c73c1da7758b4c Mon Sep 17 00:00:00 2001
+From c9b41325a36acd87b2aa9db211061a5b8f156d46 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 06:48:21 -0700
+Date: Sun, 11 Oct 2026 07:34:48 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 44 commits on the mordhuo branch.
+Squashed from 45 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |    9 +-
@@ -18,7 +18,7 @@ Squashed from 44 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |   18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |   41 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 ++
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  652 +++++
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  653 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2360 +++++++++++++++++
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  480 ++++
@@ -30,7 +30,7 @@ Squashed from 44 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
  Projects/UOContent/UOContent.csproj           |    2 +
- 24 files changed, 5463 insertions(+), 8 deletions(-)
+ 24 files changed, 5464 insertions(+), 8 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -639,10 +639,10 @@ index 000000000..8d412ac18
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..5f5e2f512
+index 000000000..0bf1d152d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,652 @@
+@@ -0,0 +1,653 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -999,10 +999,11 @@ index 000000000..5f5e2f512
 +    public Dictionary<string, RangedProfile> Ranged { get; set; }
 +
 +    /// <summary>
-+    ///     A shot leaves at this height and is aimed to cross this height (chest) at the cursor, no
-+    ///     further than ShotMaxRangeTiles; it flies on past and falls if it meets nothing.
++    ///     A shot leaves at head height and is aimed to cross this height (chest) at the cursor, no
++    ///     further than ShotMaxRangeTiles; it flies on past and falls if it meets nothing. The client
++    ///     reads the cursor as pointing at chest height with a bow, so clicking a body aims at it.
 +    /// </summary>
-+    public int ShotLaunchHeightCm { get; set; } = 150;
++    public int ShotLaunchHeightCm { get; set; } = 165;
 +
 +    public int ShotAimHeightCm { get; set; } = 110;
 +
@@ -3906,7 +3907,7 @@ index 000000000..3bbb5e62f
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..d2d345912
+index 000000000..910196546
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 @@ -0,0 +1,480 @@
@@ -4295,7 +4296,7 @@ index 000000000..d2d345912
 +            f.Item.MoveToWorld(at, f.Map);
 +        }
 +        else if (f.Bow != null && reason is 0 or 1 && Utility.RandomDouble() < Config.ShotRecoverChance &&
-+                 Activator.CreateInstance(f.Bow.AmmoType) is Item ammo)
++                 f.Bow.Ammo is { } ammo)
 +        {
 +            // A shot that found only the ground or a wall can sometimes be picked up again.
 +            ammo.MoveToWorld(at, f.Map);
