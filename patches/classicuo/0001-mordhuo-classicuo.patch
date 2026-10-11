@@ -1,10 +1,10 @@
-From e139ac973ce9e61e24063d0bd416be72a5acd5fc Mon Sep 17 00:00:00 2001
+From afc5d7e280d926032c6a70166af7072b90e960cc Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 06:25:03 -0700
+Date: Sun, 11 Oct 2026 06:48:21 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 25 commits on the mordhuo branch.
+Squashed from 26 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
@@ -12,13 +12,13 @@ Squashed from 25 commits on the mordhuo branch.
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
  .../Game/Managers/MordhuoMovement.cs          | 519 ++++++++++++++++++
- .../Game/Managers/MordhuoProjectiles.cs       | 241 ++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 256 +++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 262 ++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1697 insertions(+), 5 deletions(-)
+ 12 files changed, 1712 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -1015,10 +1015,10 @@ index 000000000..10068a356
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..bf7e76af6
+index 000000000..cf0c5cb07
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,256 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
@@ -1055,6 +1055,8 @@ index 000000000..bf7e76af6
 +            public int Bounces;
 +            public double Restitution, Friction;
 +            public bool Ended;
++            public bool Oriented;
++            public float Angle, ShadowAngle;
 +            public double EndX, EndY;
 +            public uint EndedAt;
 +        }
@@ -1093,6 +1095,7 @@ index 000000000..bf7e76af6
 +                Bounces = p.Remaining >= 5 ? p.ReadUInt8() : 0,
 +                Restitution = p.Remaining >= 4 ? p.ReadUInt16BE() / 1000.0 : 0,
 +                Friction = p.Remaining >= 2 ? p.ReadUInt16BE() / 1000.0 : 0,
++                Oriented = p.Remaining >= 1 && (p.ReadUInt8() & 1) != 0,
 +                Item = new MordhuoProjectileEffect(world, graphic, hue),
 +                Shadow = new MordhuoProjectileEffect(world, graphic, ShadowHue) { Blend = GraphicEffectBlendMode.Multiply }
 +            };
@@ -1216,12 +1219,24 @@ index 000000000..bf7e76af6
 +            else
 +            {
 +                Simulate(f, t, out x, out y, out h);
++
++                // An arrow points along its flight on screen: across and down by the ground motion,
++                // lifted by the climb (falling as gravity takes over). As ClassicUO's moving effects
++                // do, the angle is that of the reversed motion. The shadow follows the ground motion.
++                if (f.Oriented)
++                {
++                    double vz = f.VZ - f.G * t;
++                    double sx = (f.VX - f.VY) * 22;
++                    double gy = (f.VX + f.VY) * 22;
++                    f.Angle = (float)Math.Atan2(-(gy - vz * 44), -sx);
++                    f.ShadowAngle = (float)Math.Atan2(-gy, -sx);
++                }
 +            }
 +
 +            sbyte z = world.Player?.Z ?? 0;
 +
-+            f.Item.Place(x, y, z, h);
-+            f.Shadow.Place(x, y, z, 0);
++            f.Item.Place(x, y, z, h, f.Angle);
++            f.Shadow.Place(x, y, z, 0, f.ShadowAngle);
 +        }
 +    }
 +
@@ -1240,7 +1255,7 @@ index 000000000..bf7e76af6
 +            IsEnabled = false;
 +        }
 +
-+        public void Place(double x, double y, sbyte z, double heightTiles)
++        public void Place(double x, double y, sbyte z, double heightTiles, float angle = 0)
 +        {
 +            int tileX = (int)Math.Floor(x);
 +            int tileY = (int)Math.Floor(y);
@@ -1256,7 +1271,7 @@ index 000000000..bf7e76af6
 +            // As moving effects are drawn: +22 across, then the position in the tile, lifted by height.
 +            Offset.X = 22 + (fx - fy) * HalfTilePixels;
 +            Offset.Y = (fx + fy) * HalfTilePixels - (float)heightTiles * PixelsPerTileHeight;
-+            AngleToTarget = 0;
++            AngleToTarget = angle;
 +        }
 +    }
 +}
@@ -1544,7 +1559,7 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..564058ebf 100644
+index 20953e874..c5e06fb53 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 @@ -87,6 +87,221 @@ namespace ClassicUO.Game.Scenes
@@ -1572,8 +1587,8 @@ index 20953e874..564058ebf 100644
 +        // MORDHUO: the longest right-button hold that still parries on release (open question 5).
 +        private const uint MORDHUO_PARRY_TAP_MS = 200;
 +
-+        // Melee inputs (left click, double click, wheel, parry tap): not with a bow or crossbow in
-+        // hand, which keeps classic UO archery for now (double click a target in war mode).
++        // The parry tap: not with a bow or crossbow in hand (a bow can't parry). Left click and the
++        // wheel draw a bow like any attack (aimed archery, MORDHUO.md 4.7).
 +        private bool MordhuoMeleeInput()
 +        {
 +            if (!MordhuoCombatInput())
@@ -1773,7 +1788,7 @@ index 20953e874..564058ebf 100644
                  return false;
              }
  
-+            if (MordhuoMeleeInput())
++            if (MordhuoCombatInput())
 +            {
 +                _mordhuoAttackHeld = true;
 +                MordhuoMovement.SendAttackPress(Mordhuo.Sim.Protocol.AttackStrike);
@@ -1814,7 +1829,7 @@ index 20953e874..564058ebf 100644
 +            // A war-mode double click on the world would ask the server to autoswing at whatever is under
 +            // the cursor. Only there: the scene sees double clicks before gumps do, so swallowing them
 +            // everywhere broke spell icons, backpacks and the paperdoll in war mode.
-+            if (UIManager.IsMouseOverWorld && MordhuoMeleeInput())
++            if (UIManager.IsMouseOverWorld && MordhuoCombatInput())
 +            {
 +                return true;
 +            }
@@ -1863,7 +1878,7 @@ index 20953e874..564058ebf 100644
                  }
              }
  
-+            if (!Keyboard.Ctrl && UIManager.IsMouseOverWorld && MordhuoMeleeInput())
++            if (!Keyboard.Ctrl && UIManager.IsMouseOverWorld && MordhuoCombatInput())
 +            {
 +                MordhuoMovement.SendAttackPress(up ? Mordhuo.Sim.Protocol.AttackStab : Mordhuo.Sim.Protocol.AttackOverhead);
 +                return true;

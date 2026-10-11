@@ -29,7 +29,7 @@ BODY_RADIUS = 0.36  # tiles, movement.json BodyRadius
 COLOURS = {"Windup": "#4a7bd0", "Charge": "#9a4ad0", "Release": "#d04a4a", "Recovery": "#808080",
            "Feint": "#d0a04a", "Parry": "#3fbf6f", "ParryRecovery": "#2f6f4f", "Parried": "#7fff9f",
            "Flinch": "#e0e040", "ShieldRaise": "#5f9fdf", "ShieldHeld": "#2f6fbf", "ShieldRecovery": "#3f5f7f",
-           "ThrowWindup": "#c08040"}
+           "ThrowWindup": "#c08040", "Draw": "#c0a060", "DrawHeld": "#e0c080", "Stunned": "#ff40ff"}
 EVENT_MARK = {"hit": "#ffffff", "parry": "#7fff9f", "miss": "#ff9f3f", "trade": "#ff40ff",
               "guardbreak": "#ff4040", "chamber": "#ffd040", "morph": "#40d0ff", "clash": "#c0c0ff",
               "block": "#5f9fdf", "wall": "#a08060", "disarm": "#ff4040", "stun": "#ff40ff"}
@@ -186,7 +186,7 @@ class Panel:
         actor = e.get("a")
 
         # A new attack, parry or flinch starts a fresh timeline for its actor.
-        starter = actor if kind in ("attack", "parryup", "throwstart", "shieldup") else e.get("a") if kind == "flinch" else None
+        starter = actor if kind in ("attack", "parryup", "throwstart", "shieldup", "draw") else e.get("a") if kind == "flinch" else None
 
         if starter is not None:
             self.activities[starter] = Activity(e["t"])
@@ -206,7 +206,8 @@ class Panel:
                  "wall": (lambda: "STRUCK WALL", "#a08060"),
                  "dodge": (lambda: "DODGE", "#40d0ff"),
                  "disarm": (lambda: "DISARMED", "#ff4040"), "stun": (lambda: "STUN", "#ff40ff"),
-                 "throwstart": (lambda: "THROW", "#c08040"), "drop": (lambda: "DROP", "#a0a0a0")}
+                 "throwstart": (lambda: "THROW", "#c08040"), "drop": (lambda: "DROP", "#a0a0a0"),
+                 "draw": (lambda: "DRAW", "#c0a060"), "shoot": (lambda: "LOOSE", "#e0c080")}
 
         if actor == me and kind in flash:
             text, colour = flash[kind]
@@ -250,6 +251,8 @@ class Panel:
             "throwstart": lambda: f"{a} winds up a throw ({e['item']})",
             "throw": lambda: f"{a} throws {e['item']} ({e['weight']} st) at {e['speed']:.1f} tiles/s",
             "drop": lambda: f"{a} drops {e['item']}",
+            "draw": lambda: f"{a} draws a {e['weapon']} ({e['ms']} ms to full draw)",
+            "shoot": lambda: f"{a} looses a {e['item']} at {e['speed']:.1f} tiles/s",
             "land": lambda: f"{e['item']} comes down ({e['reason']}) after {e['ms']} ms",
         }.get(k, lambda: json.dumps(e))()
         self.log.insert("end", f"{ms:10.0f} ms  {detail}\n")

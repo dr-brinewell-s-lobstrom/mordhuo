@@ -92,7 +92,7 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 | **Shift** | Sprint when you'd otherwise walk |
 | **Ctrl** | Crouch (standing still) |
 | **Tab** | War mode on and off |
-| **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go. With a bow or crossbow, archery works as in classic UO for now: double-click a target |
+| **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go. With a bow or crossbow: draw, hold to aim at full draw, release to shoot at the cursor |
 | **Wheel up / down** | Stab / overhead |
 | **Right click, quick tap** | Parry toward the cursor. Blocks blows from the front and sides, not from right behind you. Needs a weapon or shield in hand |
 | **Q** | Feint: cancel the attack you're winding up |
@@ -121,6 +121,8 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   from behind.
 - **Fists.** Bare-handed, left click throws a swinging punch, wheel down an overhand and wheel up
   a straight punch.
+- **Archery is aimed.** There's no target to click: an arrow flies where you point and hits only
+  whoever it actually reaches, so lead moving targets. A raised shield or a parry stops it.
 - **Weapons.** Each UO weapon takes the timings, reach and costs of its closest Mordhau weapon.
   NPCs attack realtime players with the same timing, so you can parry and dodge them too.
 
