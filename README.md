@@ -7,8 +7,9 @@ the spirit of Mordhau, and **aimed archery and magery**, drawn with UO's origina
   to a stop. Bodies are solid. WASD or the mouse, strafing and backpedalling, sprint and crouch.
 - **Melee:** no more click-and-wait autoswing. You strike, stab and make overhead attacks
   yourself, and you can charge, feint, morph one attack into another, combo, parry, riposte,
-  chamber, clash, hold up a shield, and throw or drop what's in your hand. Timing, spacing and
-  stamina decide fights. Skill and gear only adjust the margins.
+  chamber, clash, hold up a shield, and throw or drop what's in your hand. There is no chance to
+  miss any more: whether a blow lands is down to you (reach, range, timing, movement). Skill and
+  gear still set how hard it hits, just as they always did in UO.
 - **Archery:** no target to click and no hit roll. You draw, hold at full draw while you aim and
   loose at the cursor; the arrow or bolt really flies, on an arc that drops with distance, and
   hits only whoever it actually reaches. Lead your moving targets, use cover, and raise a shield
