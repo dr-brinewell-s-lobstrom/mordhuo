@@ -1,15 +1,16 @@
-From 3f660a014540969ad099e5cebc9056aa495a7747 Mon Sep 17 00:00:00 2001
+From 1f401f894a2c78b279712193d963cc116511d9a6 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 09:14:32 -0700
+Date: Sun, 11 Oct 2026 09:16:34 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 31 commits on the mordhuo branch.
+Squashed from 32 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
+ .../Game/GameObjects/Views/GameEffectView.cs  |  13 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
  .../Game/Managers/MordhuoMovement.cs          | 527 ++++++++++++++++++
  .../Game/Managers/MordhuoProjectiles.cs       | 336 +++++++++++
@@ -18,7 +19,7 @@ Squashed from 31 commits on the mordhuo branch.
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1860 insertions(+), 5 deletions(-)
+ 13 files changed, 1873 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -377,6 +378,37 @@ index ad8a8514d..8fdec4cf4 100644
              if (Walker.WalkingFailed || Walker.LastStepRequestTime > Time.Ticks || Walker.StepsCount >= Constants.MAX_STEP_COUNT || Client.Game.UO.Version >= ClientVersion.CV_60142 && IsParalyzed)
              {
                  return false;
+diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs
+index 4b3508540..873807ecd 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs
+@@ -87,6 +87,9 @@ namespace ClassicUO.Game.GameObjects
+         );
+ 
+ 
++        // MORDHUO: how far above the feet a body's centre of mass is drawn, in pixels (about 9 Z).
++        private const int MORDHUO_CENTRE_MASS_PX = 34;
++
+         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
+         {
+             if (IsDestroyed || !AllowedToDraw)
+@@ -104,6 +107,16 @@ namespace ClassicUO.Game.GameObjects
+             posX += (int)Offset.X;
+             posY += (int)(Offset.Z + Offset.Y);
+ 
++            // MORDHUO: an effect on a mobile (a spell on someone) is centred on their centre of mass,
++            // MORDHUO_CENTRE_MASS_PX above their drawn feet, instead of standing on their tile (which put
++            // its centre about the head). The art's centre falls at y + 44 - height / 2 (DrawStaticAnimated);
++            // the feet at posY + 22 + Offset.Y - Offset.Z - 3, as MobileView draws a mobile.
++            if (this is FixedEffect && Source is Mobile && Managers.MordhuoMovement.Active)
++            {
++                ref readonly var centred = ref Client.Game.UO.Arts.GetArt(AnimationGraphic);
++                posY += centred.UV.Height / 2 - 25 - MORDHUO_CENTRE_MASS_PX - 2 * (int)Offset.Z;
++            }
++
+             ushort hue = Hue;
+ 
+             if (ProfileManager.CurrentProfile.NoColorObjectsOutOfRange && Distance > World.ClientViewRange)
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
 new file mode 100644
 index 000000000..d020a75c9
