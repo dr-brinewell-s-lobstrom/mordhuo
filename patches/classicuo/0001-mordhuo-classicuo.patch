@@ -1,24 +1,24 @@
-From f1ae0c61c92b2d693fdb5ad1fa269a44ca2e0cc0 Mon Sep 17 00:00:00 2001
+From 4182faa371dcdd6dcfb61e8b5050fe8cd098d68e Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 23:21:54 -0700
+Date: Sat, 10 Oct 2026 23:25:48 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 23 commits on the mordhuo branch.
+Squashed from 24 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
- .../Game/GameObjects/Mobile.cs                | 250 +++++++++
+ .../Game/GameObjects/Mobile.cs                | 253 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 509 ++++++++++++++++++
- .../Game/Managers/MordhuoProjectiles.cs       | 241 +++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 519 ++++++++++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 241 ++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 260 ++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1682 insertions(+), 5 deletions(-)
+ 12 files changed, 1695 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -38,10 +38,10 @@ index c2de090aa..4a02cc1a8 100644
  
    <ItemGroup>
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-index f6dda530d..94a7c3451 100644
+index f6dda530d..0c0cb7d52 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-@@ -200,6 +200,41 @@ namespace ClassicUO.Game.GameObjects
+@@ -200,6 +200,42 @@ namespace ClassicUO.Game.GameObjects
          public bool IsFemale;
          public bool IsRenamable;
          public bool IsRunning;
@@ -64,6 +64,7 @@ index f6dda530d..94a7c3451 100644
 +        // MORDHUO: the server-timed action (an attack phase), 0xFF when none.
 +        public bool MordhuoActionSlows;
 +        public bool MordhuoActionFacesAim;
++        public bool MordhuoActionRoots;
 +        private byte _mordhuoActionGroup = 0xFF;
 +        private byte _mordhuoActionFirst;
 +        private byte _mordhuoActionLast;
@@ -83,7 +84,7 @@ index f6dda530d..94a7c3451 100644
          public long LastStepSoundTime;
          public NotorietyFlag NotorietyFlag;
          public RaceType Race;
-@@ -262,6 +297,185 @@ namespace ClassicUO.Game.GameObjects
+@@ -262,6 +298,187 @@ namespace ClassicUO.Game.GameObjects
              ProcessAnimation(true);
          }
  
@@ -110,9 +111,10 @@ index f6dda530d..94a7c3451 100644
 +
 +        // MORDHUO: the server's Action packet. Plays first..last of a group evenly over the duration
 +        // (backwards when first > last) and holds the last frame until the next one; group 0xFF ends.
-+        public void PlayMordhuoAction(byte group, byte first, byte last, int durationMs, bool slows, bool endAligned = false, bool facesAim = false)
++        public void PlayMordhuoAction(byte group, byte first, byte last, int durationMs, bool slows, bool endAligned = false, bool facesAim = false, bool roots = false)
 +        {
 +            MordhuoActionFacesAim = group != 0xFF && facesAim;
++            MordhuoActionRoots = group != 0xFF && roots;
 +
 +            if (group == 0xFF)
 +            {
@@ -153,6 +155,7 @@ index f6dda530d..94a7c3451 100644
 +                    _mordhuoActionGroup = 0xFF;
 +                    MordhuoActionSlows = false;
 +                    MordhuoActionFacesAim = false;
++                    MordhuoActionRoots = false;
 +                }
 +                else
 +                {
@@ -269,7 +272,7 @@ index f6dda530d..94a7c3451 100644
          public void ClearSteps()
          {
              Steps.Clear();
-@@ -520,6 +734,13 @@ namespace ClassicUO.Game.GameObjects
+@@ -520,6 +737,13 @@ namespace ClassicUO.Game.GameObjects
  
          private bool NoIterateAnimIndex()
          {
@@ -283,7 +286,7 @@ index f6dda530d..94a7c3451 100644
              return !ExecuteAnimation
                  || (LastStepTime > Time.Ticks - Constants.WALKING_DELAY && Steps.Count == 0);
          }
-@@ -573,6 +794,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -573,6 +797,15 @@ namespace ClassicUO.Game.GameObjects
              ProcessSteps(out var dir, evalutate);
              ProcessFootstepsSound();
  
@@ -299,7 +302,7 @@ index f6dda530d..94a7c3451 100644
              if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
              {
                  return;
-@@ -587,6 +817,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -587,6 +820,15 @@ namespace ClassicUO.Game.GameObjects
              animations.GetAnimDirection(ref dir, ref mirror);
              int currentDelay = Constants.CHARACTER_ANIMATION_DELAY;
  
@@ -315,7 +318,7 @@ index f6dda530d..94a7c3451 100644
              if (id < animations.MaxAnimationCount && dir < 5)
              {
                  var frames = animations.GetAnimationFrames(
-@@ -605,6 +844,11 @@ namespace ClassicUO.Game.GameObjects
+@@ -605,6 +847,11 @@ namespace ClassicUO.Game.GameObjects
                          AnimIndex
                          + (AnimationFromServer && !_isAnimationForwardDirection ? -1 : 1);
  
@@ -327,7 +330,7 @@ index f6dda530d..94a7c3451 100644
                      if (AnimationFromServer)
                      {
                          currentDelay += currentDelay * (_animationInterval + 1);
-@@ -677,6 +921,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -677,6 +924,12 @@ namespace ClassicUO.Game.GameObjects
                      }
  
                      AnimIndex = (byte)(frameIndex % frames.Length);
@@ -487,10 +490,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..025fbbe17
+index 000000000..10068a356
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,509 @@
+@@ -0,0 +1,519 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -749,7 +752,8 @@ index 000000000..025fbbe17
 +                duration,
 +                (flags & Protocol.ActionSlows) != 0,
 +                (flags & Protocol.ActionEndAligned) != 0,
-+                (flags & Protocol.ActionFacesAim) != 0
++                (flags & Protocol.ActionFacesAim) != 0,
++                (flags & Protocol.ActionRoots) != 0
 +            );
 +        }
 +
@@ -819,6 +823,15 @@ index 000000000..025fbbe17
 +            if (world.Player.MordhuoActionFacesAim)
 +            {
 +                input.FaceAim = input.HasAim;
++            }
++
++            // Stunned: no movement at all, as the server enforces.
++            if (world.Player.MordhuoActionRoots)
++            {
++                input.DirX = 0;
++                input.DirY = 0;
++                input.Run = false;
++                input.Dodge = false;
 +            }
 +
 +            // A dodge is asked for on one tick: hold the request until the next tick runs. Predict only

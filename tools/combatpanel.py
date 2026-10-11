@@ -32,7 +32,7 @@ COLOURS = {"Windup": "#4a7bd0", "Charge": "#9a4ad0", "Release": "#d04a4a", "Reco
            "ThrowWindup": "#c08040"}
 EVENT_MARK = {"hit": "#ffffff", "parry": "#7fff9f", "miss": "#ff9f3f", "trade": "#ff40ff",
               "guardbreak": "#ff4040", "chamber": "#ffd040", "morph": "#40d0ff", "clash": "#c0c0ff",
-              "block": "#5f9fdf", "wall": "#a08060"}
+              "block": "#5f9fdf", "wall": "#a08060", "disarm": "#ff4040", "stun": "#ff40ff"}
 DIR_VECTORS = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)]
 
 
@@ -205,6 +205,7 @@ class Panel:
                  "shielddown": (lambda: "BLOCK DOWN", "#3f5f7f"),
                  "wall": (lambda: "STRUCK WALL", "#a08060"),
                  "dodge": (lambda: "DODGE", "#40d0ff"),
+                 "disarm": (lambda: "DISARMED", "#ff4040"), "stun": (lambda: "STUN", "#ff40ff"),
                  "throwstart": (lambda: "THROW", "#c08040"), "drop": (lambda: "DROP", "#a0a0a0")}
 
         if actor == me and kind in flash:
@@ -244,6 +245,8 @@ class Panel:
                              f"frame {e['frame']}, {e['relms']} ms into release",
             "wall": lambda: f"{a}'s blade struck an obstacle (frame {e['frame']}) and recoiled",
             "dodge": lambda: f"{a} dodges",
+            "disarm": lambda: f"{a} is DISARMED ({e['item']}): hit with no stamina",
+            "stun": lambda: f"{a} STUNS {b} for {e['ms']} ms: a punch with no stamina left",
             "throwstart": lambda: f"{a} winds up a throw ({e['item']})",
             "throw": lambda: f"{a} throws {e['item']} ({e['weight']} st) at {e['speed']:.1f} tiles/s",
             "drop": lambda: f"{a} drops {e['item']}",

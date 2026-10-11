@@ -82,6 +82,9 @@ public static class Protocol
     public const byte ActionEndAligned = 0x02;
     public const byte ActionFacesAim = 0x04;
 
+    /// <summary>While the action shows, the mobile can't move (a stun): clients don't predict movement.</summary>
+    public const byte ActionRoots = 0x08;
+
     /// <summary>
     ///     Server → client: [u16 version][u8 ticks/s][u8 n][n × i32 MovementParams]
     ///     [i64 x][i64 y][i8 z][u8 facing][u32 server tick]. Movement model is on for this client.

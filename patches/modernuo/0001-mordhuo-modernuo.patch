@@ -1,10 +1,10 @@
-From a432e843c5555344e558ec9d8856a7d6957ba0eb Mon Sep 17 00:00:00 2001
+From 62f121b78d977e4b0c3976f568a7ebc0549b6cdf Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 23:21:53 -0700
+Date: Sat, 10 Oct 2026 23:25:47 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 40 commits on the mordhuo branch.
+Squashed from 41 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../UOContent/Items/Containers/Container.cs   |    5 +-
@@ -16,10 +16,10 @@ Squashed from 40 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |   18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |   41 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 +++
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  576 +++++
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  586 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2078 +++++++++++++++++
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  363 +++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2159 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  381 +++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |  166 ++
@@ -28,7 +28,7 @@ Squashed from 40 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
  Projects/UOContent/UOContent.csproj           |    2 +
- 22 files changed, 4980 insertions(+), 5 deletions(-)
+ 22 files changed, 5089 insertions(+), 5 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -604,10 +604,10 @@ index 000000000..8d412ac18
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..e593a89f7
+index 000000000..a07b791c7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,576 @@
+@@ -0,0 +1,586 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -1049,6 +1049,16 @@ index 000000000..e593a89f7
 +    /// </summary>
 +    public int KnockbackBlockCmPerSecond { get; set; } = 650;
 +
++    /// <summary>
++    ///     Mordhau's disarm: a blow landing on a realtime player with no stamina left knocks the weapon
++    ///     out of their hand. It flies off in a random direction at about this speed and settles
++    ///     about a tile away (the drop's bounces and friction).
++    /// </summary>
++    public double DisarmSpeedTilesPerSecond { get; set; } = 1.0;
++
++    /// <summary>A punch landing on someone with no stamina left stuns them this long: no moving, no acting.</summary>
++    public int StunMs { get; set; } = 2500;
++
 +    /// <summary>A blade stopped by a wall or tree recoils the attacker this hard, away from the obstacle.</summary>
 +    public int KnockbackWorldCmPerSecond { get; set; } = 250;
 +
@@ -1429,10 +1439,10 @@ index 000000000..39c93cb3e
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..225ce4faa
+index 000000000..7a4d76ad2
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2078 @@
+@@ -0,0 +1,2159 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -2092,6 +2102,14 @@ index 000000000..225ce4faa
 +                    input.Attacking = true;
 +                    break;
 +                }
++            case Phase.Stunned:
++                {
++                    input.DirX = 0;
++                    input.DirY = 0;
++                    input.Run = false;
++                    input.Dodge = false;
++                    break;
++                }
 +            case Phase.ShieldRaise:
 +            case Phase.ShieldHeld:
 +            case Phase.ThrowWindup:
@@ -2402,6 +2420,7 @@ index 000000000..225ce4faa
 +            case Phase.ParryRecovery:
 +            case Phase.Parried:
 +            case Phase.Flinch:
++            case Phase.Stunned:
 +                {
 +                    if (due)
 +                    {
@@ -2646,7 +2665,70 @@ index 000000000..225ce4faa
 +            MordhuoTelemetry.End();
 +        }
 +
++        // Out of stamina (Mordhau): a blow disarms, and a punch also stuns.
++        if (Exhausted(best))
++        {
++            Disarm(best, tick);
++
++            if (s.Weapon is Fists or null)
++            {
++                Stun(best, m, tick);
++                return;
++            }
++        }
++
 +        Flinch(best, m, s.Type, tick);
++    }
++
++    private static bool Exhausted(Mobile m) => IsRealtime(m) && m.Alive && m.Stam <= 0;
++
++    // The weapon in hand (never the shield) is knocked out and falls about a tile away.
++    private static void Disarm(Mobile m, uint tick)
++    {
++        if ((m.FindItemOnLayer(Layer.OneHanded) ?? m.FindItemOnLayer(Layer.TwoHanded)) is not BaseWeapon weapon)
++        {
++            return;
++        }
++
++        MordhuoThrow.Disarm(m, weapon);
++        m.SendMessage("You are disarmed!");
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("disarm", tick, m, null);
++            w.WriteString("item", weapon.GetType().Name);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // Stunned: a slow hit reaction over StunMs, unable to move or act; further blows don't end it.
++    private static void Stun(Mobile victim, Mobile attacker, uint tick)
++    {
++        Knockback(victim, attacker, Config.KnockbackFlinchCmPerSecond);
++
++        if (_states.TryGetValue(victim, out var v))
++        {
++            v.Reset();
++        }
++        else
++        {
++            v = new CombatState();
++            _added.Add((victim, v));
++        }
++
++        v.Phase = Phase.Stunned;
++        v.PhaseStarted = tick;
++        v.PhaseEnds = tick + Ticks(Config.StunMs);
++        v.Scripted = false;
++        SendAction(victim, Config.FlinchGroup, 0, Config.FlinchLastFrame, Config.StunMs, true, false, false, true);
++        victim.PublicOverheadMessage(MessageType.Emote, 0x3B2, false, "*stunned*");
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("stun", tick, attacker, victim);
++            w.WriteNumber("ms", Config.StunMs);
++            MordhuoTelemetry.End();
++        }
 +    }
 +
 +    // A held shield stops any blow from outside the rear blind cone; a fist block stops punches
@@ -2943,6 +3025,12 @@ index 000000000..225ce4faa
 +            MordhuoTelemetry.End();
 +        }
 +
++        // Out of stamina, a thrown blow disarms too.
++        if (Exhausted(victim))
++        {
++            Disarm(victim, tick);
++        }
++
 +        Flinch(victim, thrower, Protocol.AttackStrike, tick);
 +    }
 +
@@ -2969,8 +3057,8 @@ index 000000000..225ce4faa
 +            interrupted = v.Phase.ToString();
 +
 +            // A held block stays up through a blow that gets past it (from behind): only a punch,
-+            // a shove or R lowers it.
-+            if (v.Phase == Phase.ShieldHeld)
++            // a shove or R lowers it. A stun runs its course.
++            if (v.Phase is Phase.ShieldHeld or Phase.Stunned)
 +            {
 +                return;
 +            }
@@ -3114,7 +3202,8 @@ index 000000000..225ce4faa
 +
 +    private static bool CanAct(Mobile m) =>
 +        IsRealtime(m) && m.Warmode && m.Alive && !m.Frozen && !m.Paralyzed &&
-+        (m.Spell is not Spell spell || !spell.IsCasting);
++        (m.Spell is not Spell spell || !spell.IsCasting) &&
++        !(_states.TryGetValue(m, out var st) && st.Phase == Phase.Stunned);
 +
 +    private static int Cost(int points) => (int)Math.Round(points * Config.StaminaCostScale);
 +
@@ -3387,7 +3476,7 @@ index 000000000..225ce4faa
 +
 +    private static void SendAction(
 +        Mobile m, int group, int firstFrame, int lastFrame, int durationMs, bool slows, bool endAligned = false,
-+        bool facesAim = false
++        bool facesAim = false, bool roots = false
 +    )
 +    {
 +        // Action frames are human animation groups; other bodies keep their classic animations.
@@ -3398,7 +3487,8 @@ index 000000000..225ce4faa
 +
 +        var flags = (slows ? Protocol.ActionSlows : 0) |
 +                    (endAligned ? Protocol.ActionEndAligned : 0) |
-+                    (facesAim ? Protocol.ActionFacesAim : 0);
++                    (facesAim ? Protocol.ActionFacesAim : 0) |
++                    (roots ? Protocol.ActionRoots : 0);
 +
 +        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 1 + 1 + 1 + 2 + 1];
 +        var writer = new SpanWriter(packet);
@@ -3438,6 +3528,7 @@ index 000000000..225ce4faa
 +        ShieldRecovery,
 +        ThrowWindup,
 +        Flinch,
++        Stunned,
 +        Done
 +    }
 +
@@ -3513,10 +3604,10 @@ index 000000000..225ce4faa
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..33c7bf9fb
+index 000000000..00384f387
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,381 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -3625,9 +3716,27 @@ index 000000000..33c7bf9fb
 +        var dx = ux * cos - uy * sin;
 +        var dy = ux * sin + uy * cos;
 +
++        Fall(m, item, dx, dy, Config.DropSpeedTilesPerSecond * (0.7 + Utility.RandomDouble() * 0.6));
++    }
++
++    /// <summary>A weapon knocked out of the hand: it flies off in any direction and settles about a tile away.</summary>
++    public static void Disarm(Mobile m, Item item)
++    {
++        if (m.Map == null || m.Map == Map.Internal)
++        {
++            return;
++        }
++
++        var (dy, dx) = Math.SinCos(Utility.RandomDouble() * 2 * Math.PI);
++        Fall(m, item, dx, dy, Config.DisarmSpeedTilesPerSecond * (0.85 + Utility.RandomDouble() * 0.3));
++    }
++
++    // Out of the hand at waist height, moving along (dx, dy) at a speed in tiles per second; harmless.
++    private static void Fall(Mobile m, Item item, double dx, double dy, double speed)
++    {
++        var map = m.Map;
 +        var perTick = 1.0 / Fixed.TicksPerSecond;
 +        var g = 981.0 / Config.TileCm;
-+        var speed = Config.DropSpeedTilesPerSecond * (0.7 + Utility.RandomDouble() * 0.6);
 +        MordhuoMovement.GetPosition(m, out var px, out var py);
 +
 +        Start(
