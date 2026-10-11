@@ -59,6 +59,9 @@ public struct MovementInput
     /// <summary>How far the cursor is from the player, in 1/256 tile (0: unknown). Throws land there.</summary>
     public ushort AimDistance;
 
+    /// <summary>The aim is a body under the cursor (shots go for centre mass), not a ground point (shots land there).</summary>
+    public bool AimBody;
+
     /// <summary>Crouch key held. Movement ignores it; it travels with the input so observers see it.</summary>
     public bool Crouch;
 

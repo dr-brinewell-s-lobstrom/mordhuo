@@ -106,6 +106,9 @@ public static class Protocol
     public const byte FlagAttacking = 0x08;
     public const byte FlagDodge = 0x10;
 
+    /// <summary>The aim points at a body (the mobile under the cursor), not the ground: shots go for centre mass.</summary>
+    public const byte FlagAimBody = 0x20;
+
     // Snapshot flags.
     public const byte FlagTeleport = 0x01;
     public const byte FlagMoving = 0x02;

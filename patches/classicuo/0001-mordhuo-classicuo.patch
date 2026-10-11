@@ -1,24 +1,24 @@
-From ff3813c71b25c52e758dc876573f0c27cca5b410 Mon Sep 17 00:00:00 2001
+From f5edffa7c40d0cca29dcdd7517cde0434266b9e2 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 07:46:45 -0700
+Date: Sun, 11 Oct 2026 07:55:37 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 28 commits on the mordhuo branch.
+Squashed from 29 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 519 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 524 ++++++++++++++++++
  .../Game/Managers/MordhuoProjectiles.cs       | 312 +++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 269 ++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 286 +++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1775 insertions(+), 5 deletions(-)
+ 12 files changed, 1797 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -490,10 +490,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..10068a356
+index 000000000..456c05f2c
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,524 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -895,6 +895,11 @@ index 000000000..10068a356
 +            if (input.Dodge)
 +            {
 +                flags |= Protocol.FlagDodge;
++            }
++
++            if (input.AimBody)
++            {
++                flags |= Protocol.FlagAimBody;
 +            }
 +
 +            var writer = new StackDataWriter(18);
@@ -1615,10 +1620,10 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..61c403c1f 100644
+index 20953e874..beb865d51 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,228 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,245 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -1661,10 +1666,15 @@ index 20953e874..61c403c1f 100644
 +            };
 +        }
 +
-+        // With a bow, the cursor points at a body, not the ground: clicking someone's chest must aim at
-+        // where they stand. A chest (about 110 cm, 0.9 tile, 11 Z) sits this far above its ground
-+        // point on screen, and screen-up is further away, so the aim is taken this much lower.
-+        private const int MORDHUO_AIM_CHEST_PX = 40;
++        // Where a mobile stands, in tiles, as drawn: its tile centre plus its screen offset turned back
++        // into tile space (an offset of (fx - fy, fx + fy) x 22 px is a step of (fx, fy) in tiles).
++        private static void MordhuoDrawnTile(Mobile m, out double x, out double y)
++        {
++            double sx = m.Offset.X / 22.0;
++            double sy = m.Offset.Y / 22.0;
++            x = m.X + 0.5 + (sx + sy) / 2;
++            y = m.Y + 0.5 + (sy - sx) / 2;
++        }
 +
 +        // War mode turns left click and the wheel into attacks, except while a target cursor is up
 +        // or an item is being dragged (MORDHUO.md §8.2).
@@ -1803,12 +1813,27 @@ index 20953e874..61c403c1f 100644
 +                || mouseMove && mouseRange >= 190
 +                || (mouseMove || keyMove) && Keyboard.Shift;
 +
-+            int aimSy = _mordhuoAimY + (MordhuoHoldingRanged() ? MORDHUO_AIM_CHEST_PX : 0);
++            // The aim, in tiles from the player. The cursor on someone aims at where they stand (shots go
++            // for centre mass); otherwise at the ground point under it, a tile step being 22 px across and
++            // 22 px down (shots land there). UO's grid is screen space turned 45°: screen right is tile
++            // (1, -1), screen down is tile (1, 1).
++            double aimTilesX = (_mordhuoAimX + _mordhuoAimY) / 44.0;
++            double aimTilesY = (_mordhuoAimY - _mordhuoAimX) / 44.0;
++            bool aimBody = false;
 +
-+            // UO's grid is screen space turned 45°: screen right is tile (1, -1), screen down is tile (1, 1).
++            if (overWorld && SelectedObject.Object is Mobile target && target != _world.Player && !target.IsDestroyed)
++            {
++                MordhuoDrawnTile(target, out double tx, out double ty);
++                MordhuoDrawnTile(_world.Player, out double px, out double py);
++                aimTilesX = tx - px;
++                aimTilesY = ty - py;
++                aimBody = aimTilesX * aimTilesX + aimTilesY * aimTilesY > 0.01;
++            }
++
 +            var input = Mordhuo.Sim.MovementInput
 +                .FromVector((long)((mx + my) * 4096), (long)((my - mx) * 4096), run)
-+                .WithAim(_mordhuoAimX + aimSy, aimSy - _mordhuoAimX, keyMove);
++                .WithAim((long)(aimTilesX * 4096), (long)(aimTilesY * 4096), keyMove);
++            input.AimBody = aimBody;
 +            input.Crouch = MordhuoMovement.CrouchHeld;
 +
 +            // A dodge goes where the keys point, whatever the mouse adds.
@@ -1820,9 +1845,6 @@ index 20953e874..61c403c1f 100644
 +                input.Dodge = true;
 +            }
 +
-+            // How far the cursor is, in tiles: a tile step moves 22 px across and 22 px down.
-+            double aimTilesX = (_mordhuoAimX + aimSy) / 44.0;
-+            double aimTilesY = (aimSy - _mordhuoAimX) / 44.0;
 +            input.AimDistance = (ushort)Math.Min(ushort.MaxValue, Math.Sqrt(aimTilesX * aimTilesX + aimTilesY * aimTilesY) * 256);
 +            return input;
 +        }
@@ -1847,7 +1869,7 @@ index 20953e874..61c403c1f 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +559,13 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +576,13 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -1861,7 +1883,7 @@ index 20953e874..61c403c1f 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +618,13 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +635,13 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1875,7 +1897,7 @@ index 20953e874..61c403c1f 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +655,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +672,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -1885,7 +1907,7 @@ index 20953e874..61c403c1f 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +982,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +999,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -1900,7 +1922,7 @@ index 20953e874..61c403c1f 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1071,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1088,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -1908,7 +1930,7 @@ index 20953e874..61c403c1f 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1087,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1104,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1921,7 +1943,7 @@ index 20953e874..61c403c1f 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1224,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1241,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -1937,7 +1959,7 @@ index 20953e874..61c403c1f 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1249,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1266,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  

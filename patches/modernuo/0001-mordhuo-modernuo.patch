@@ -1,10 +1,10 @@
-From 46675799b6c504ae44b2ec26bea4d8236876adcf Mon Sep 17 00:00:00 2001
+From 80cb9d281a9ca00eda0de9b03c71504372eadb2e Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 07:46:44 -0700
+Date: Sun, 11 Oct 2026 07:55:37 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 46 commits on the mordhuo branch.
+Squashed from 47 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |    9 +-
@@ -21,17 +21,17 @@ Squashed from 46 commits on the mordhuo branch.
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 ++
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  660 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2443 +++++++++++++++++
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  480 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2446 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  483 ++++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |  166 ++
- .../Mordhuo/Movement/MordhuoMovement.cs       |  254 ++
+ .../Mordhuo/Movement/MordhuoMovement.cs       |  255 ++
  .../Mordhuo/Movement/MovementController.cs    |  344 +++
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
  Projects/UOContent/UOContent.csproj           |    2 +
- 25 files changed, 5561 insertions(+), 8 deletions(-)
+ 25 files changed, 5568 insertions(+), 8 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -1567,10 +1567,10 @@ index 000000000..39c93cb3e
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..c5db3cbe1
+index 000000000..9f7c130d6
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2443 @@
+@@ -0,0 +1,2446 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -3016,7 +3016,7 @@ index 000000000..c5db3cbe1
 +
 +        m.DisruptiveAction();
 +        m.PlaySound(bow.MissSound);
-+        MordhuoThrow.Shoot(m, bow, s.AimX, s.AimY, s.AimDistance, p.SpeedTilesPerSecond, tick);
++        MordhuoThrow.Shoot(m, bow, s.AimX, s.AimY, s.AimDistance, s.AimBody, p.SpeedTilesPerSecond, tick);
 +
 +        var ms = p.ReleaseMs + p.RecoveryMs;
 +        s.Phase = Phase.Recovery;
@@ -3796,6 +3796,7 @@ index 000000000..c5db3cbe1
 +            s.AimX = c.LastInput.AimX;
 +            s.AimY = c.LastInput.AimY;
 +            s.AimDistance = c.LastInput.AimDistance;
++            s.AimBody = c.LastInput.AimBody;
 +            return;
 +        }
 +
@@ -3981,8 +3982,9 @@ index 000000000..c5db3cbe1
 +        public short AimX;
 +        public short AimY;
 +
-+        // How far the cursor was, in 1/256 tile (a throw lands there).
++        // How far the cursor was, in 1/256 tile (a throw lands there), and whether it was on a body.
 +        public ushort AimDistance;
++        public bool AimBody;
 +
 +        // Clears the attack for a new activity on the same mobile; Scripted is the caller's to set.
 +        public void Reset()
@@ -4011,15 +4013,16 @@ index 000000000..c5db3cbe1
 +            AimX = 0;
 +            AimY = 0;
 +            AimDistance = 0;
++            AimBody = false;
 +        }
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..910196546
+index 000000000..c01501fd5
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,480 @@
+@@ -0,0 +1,483 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -4104,11 +4107,14 @@ index 000000000..910196546
 +    }
 +
 +    /// <summary>
-+    ///     An arrow or bolt (aimed archery, MORDHUO.md 4.7): from eye level toward the aim at the bow's
-+    ///     speed, its angle solved to cross chest height at the cursor (or at the longest range in that
-+    ///     direction), on past it until it meets something or falls. Hits whoever it reaches first.
++    ///     An arrow or bolt (aimed archery, MORDHUO.md 4.7): from head height toward the aim at the bow's
++    ///     speed. Aimed at a body (the mobile under the cursor), its angle is solved to cross chest height
++    ///     there (centre mass); aimed at the ground, to land on that point. Capped at the longest range in
++    ///     that direction; it flies on until it meets something or falls, and hits whoever it reaches first.
 +    /// </summary>
-+    public static void Shoot(Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, double speed, uint tick)
++    public static void Shoot(
++        Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, bool aimBody, double speed, uint tick
++    )
 +    {
 +        var map = shooter.Map;
 +
@@ -4120,8 +4126,8 @@ index 000000000..910196546
 +        const double start = 0.4;
 +        var g = 981.0 / Config.TileCm;
 +        var h0 = Config.ShotLaunchHeightCm / (double)Config.TileCm;
-+        var ha = Config.ShotAimHeightCm / (double)Config.TileCm;
-+        var range = aimDistance == 0 ? Config.ShotMaxRangeTiles : Math.Clamp(aimDistance / 256.0, 1.0, Config.ShotMaxRangeTiles);
++        var ha = aimBody ? Config.ShotAimHeightCm / (double)Config.TileCm : 0;
++        var range = aimDistance == 0 ? Config.ShotMaxRangeTiles : Math.Clamp(aimDistance / 256.0, 0.5, Config.ShotMaxRangeTiles);
 +        var d = Math.Max(0.3, range - start);
 +
 +        // Height at d: h0 + d u - a (1 + u^2) = ha, u = tan(angle), a = g d^2 / (2 v^2); the low root.
@@ -5061,10 +5067,10 @@ index 000000000..ab3ec1fa1
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..3d7fd7b95
+index 000000000..7e056f604
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,255 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -5245,6 +5251,7 @@ index 000000000..3d7fd7b95
 +                    input.Crouch = (flags & Protocol.FlagCrouch) != 0;
 +                    input.Attacking = (flags & Protocol.FlagAttacking) != 0;
 +                    input.Dodge = (flags & Protocol.FlagDodge) != 0;
++                    input.AimBody = (flags & Protocol.FlagAimBody) != 0;
 +                    input.AimDistance = reader.Remaining >= 2 ? reader.ReadUInt16() : (ushort)0;
 +                    controller.EnqueueInput(seq, input);
 +                    break;
