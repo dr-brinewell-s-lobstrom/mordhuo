@@ -45,6 +45,13 @@ WEAPON_MAP = {
 HIT_REWARD_5 = {"Dagger", "Short Sword", "Cleaver", "Quarter Staff", "Training Sword", "Axe", "Rapier",
                 "Short Spear", "War Axe", "Battle Axe"}
 
+# bStopOnHit from each weapon blueprint's primary StrikeAttack / StabAttack (the overhead follows the
+# strike): blunt weapons stop on what they hit, blades slice on through. Alternate grips (Second*
+# attacks, e.g. half-swording) aren't modelled.
+STOP_ON_HIT = {"Eveningstar": (True, False), "Axe": (False, True), "Battle Axe": (False, True),
+               "Mace": (True, True), "Maul": (True, False), "Quarter Staff": (True, True),
+               "War Axe": (False, True), "Warhammer": (True, True)}
+
 # Bare hands: not in the sheet. From Mordhau's BP_FistsWeapon (StrikeAttack, StabAttack: windup,
 # release, ComboWindupIncrease 0.175, MissStaminaCost 9 / 5); recovery 700 as every sheet weapon.
 # Length, drain and negation aren't overridden there: guesses to tune.
@@ -75,10 +82,11 @@ def read_table(rows, header_index):
     return table
 
 
-def attack(a, reward):
+def attack(a, reward, stop=False):
     return (f"new AttackTiming {{ WindupMs = {a['windup']}, ComboMs = {a['combo']}, ReleaseMs = {a['release']}, "
             f"RecoveryMs = {a['recovery']}, LengthCm = {a['length']}, StaminaCost = {a['miss']}, "
-            f"HitStaminaReward = {reward}, StaminaDrain = {a['drain']}, DrainNegation = {a['negation']} }}")
+            f"HitStaminaReward = {reward}, StaminaDrain = {a['drain']}, DrainNegation = {a['negation']}"
+            + (", StopOnHit = true" if stop else "") + " }")
 
 
 def main():
@@ -118,11 +126,12 @@ def main():
 
     for name in swing:
         reward = 5 if name in HIT_REWARD_5 else 10
+        stop_strike, stop_stab = STOP_ON_HIT.get(name, (False, False))
         out.append(f"            [\"{name}\"] = new WeaponProfile")
         out.append("            {")
-        out.append(f"                Strike = {attack(swing[name], reward)},")
-        out.append(f"                Stab = {attack(stab[name], reward)},")
-        out.append(f"                Overhead = {attack(swing[name], reward)}")
+        out.append(f"                Strike = {attack(swing[name], reward, stop_strike)},")
+        out.append(f"                Stab = {attack(stab[name], reward, stop_stab)},")
+        out.append(f"                Overhead = {attack(swing[name], reward, stop_strike)}")
         out.append("            },")
 
     out.append("        };")

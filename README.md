@@ -1,7 +1,7 @@
 # MORDHUO
 
 Classic, pre-T2A Ultima Online with **free 360° movement**, **realtime, skill-based melee** in
-the spirit of Mordhau and **aimed archery**, drawn with UO's original sprites.
+the spirit of Mordhau, and **aimed archery and magery**, drawn with UO's original sprites.
 
 - **Movement:** pixel-precise in any direction, with momentum: you ease into a run and skid
   to a stop. Bodies are solid. WASD or the mouse, strafing and backpedalling, sprint and crouch.
@@ -13,7 +13,10 @@ the spirit of Mordhau and **aimed archery**, drawn with UO's original sprites.
   loose at the cursor; the arrow or bolt really flies, on an arc that drops with distance, and
   hits only whoever it actually reaches. Lead your moving targets, use cover, and raise a shield
   or parry when you see one coming.
-- **Magery** is next: harmful spells aimed the same way, missiles that must connect.
+- **Magery:** cast on the move (slowed), and break a cast off with Q, losing some reagents if you
+  were far into it. Spells land where you click: on the character, on whoever stood on that tile at
+  that moment, or on nobody (the effect still plays and the spell is spent). Magic Arrow, Fireball
+  and Energy Bolt fly level from your hands and hit only whoever they reach.
 - **Faithful look:** UO's own animations, timed by the server so every client sees the same
   swing.
 
@@ -100,10 +103,10 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 | **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go. With a bow or crossbow: draw, hold to aim at full draw, release to shoot at the cursor |
 | **Wheel up / down** | Stab / overhead |
 | **Right click, quick tap** | Parry toward the cursor. Blocks blows from the front and sides, not from right behind you. Needs a weapon or shield in hand |
-| **Q** | Feint: cancel the attack you're winding up |
+| **Q** | Feint: cancel the attack you're winding up, let a bow's draw down, or break off a spell |
 | **R** | With a heater, kite or round shield: **hold** 1.5 s to raise a held block, which stays up while you move until you press R again; blows bounce off it. With **empty hands**, hold R for a quick **fist block** that stops punches. With a buckler, R throws it; with a weapon and no shield, R throws the weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for heavy ones) |
 | **Space + W/A/S/D** | Dodge: a quick 1-tile slide in that direction, for stamina |
-| **E** | Pick up the item under the cursor (within 1.75 tiles) |
+| **E** | Pick up the item under the cursor: on the ground (within 1.75 tiles) or in an open bag, chest or corpse |
 | **G** | Drop what's in your hand |
 | **Enter** | Open and close the chat line, so typing doesn't move you |
 

@@ -209,7 +209,9 @@ class Panel:
                  "disarm": (lambda: "DISARMED", "#ff4040"), "stun": (lambda: "STUN", "#ff40ff"),
                  "throwstart": (lambda: "THROW", "#c08040"), "drop": (lambda: "DROP", "#a0a0a0"),
                  "draw": (lambda: "DRAW", "#c0a060"), "shoot": (lambda: "LOOSE", "#e0c080"),
-                 "fumble": (lambda: "EXHAUSTED" if e.get("exhausted") else "NOT READY", "#ff8040")}
+                 "fumble": (lambda: "EXHAUSTED" if e.get("exhausted") else "NOT READY", "#ff8040"),
+                 "cast": (lambda: "CAST " + e["spell"].upper(), "#a060ff"),
+                 "castfeint": (lambda: f"BREAK OFF ({e['pct']}%)", "#d0a04a")}
 
         if actor == me and kind in flash:
             text, colour = flash[kind]
@@ -255,6 +257,9 @@ class Panel:
             "drop": lambda: f"{a} drops {e['item']}",
             "draw": lambda: f"{a} draws a {e['weapon']} ({e['ms']} ms to full draw)",
             "fumble": lambda: f"{a} fumbles: {'no stamina' if e.get('exhausted') else 'not ready yet'}",
+            "cast": lambda: f"{a} casts {e['spell']} ({e['ms']} ms)",
+            "castfeint": lambda: f"{a} breaks off {e['spell']} at the {e['pct']} % mark: {e['lost']} reagent(s) lost",
+            "missile": lambda: f"{a}'s {e['item']} flies at {e['speed']:.1f} tiles/s",
             "shoot": lambda: f"{a} looses a {e['item']} at {e['speed']:.1f} tiles/s",
             "land": lambda: f"{e['item']} comes down ({e['reason']}) after {e['ms']} ms",
         }.get(k, lambda: json.dumps(e))()

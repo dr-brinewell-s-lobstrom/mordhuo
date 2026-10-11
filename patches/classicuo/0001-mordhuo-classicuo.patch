@@ -1,10 +1,10 @@
-From f5edffa7c40d0cca29dcdd7517cde0434266b9e2 Mon Sep 17 00:00:00 2001
+From 8f9aef2427c9676e2cac9aebeedba2ac95c6641b Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 07:55:37 -0700
+Date: Sun, 11 Oct 2026 08:36:00 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 29 commits on the mordhuo branch.
+Squashed from 30 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
@@ -15,10 +15,10 @@ Squashed from 29 commits on the mordhuo branch.
  .../Game/Managers/MordhuoProjectiles.cs       | 312 +++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 286 +++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1797 insertions(+), 5 deletions(-)
+ 12 files changed, 1833 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -1620,10 +1620,10 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..beb865d51 100644
+index 20953e874..ff11e9141 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,245 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,281 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -1644,6 +1644,27 @@ index 20953e874..beb865d51 100644
 +            _mordhuoDropWasDown,
 +            _mordhuoDodgeWasDown;
 +        private uint _mordhuoRightDownTime;
++
++        // E pickups: the server's lift interval (Mobile.ActionDelay), the last pickup, a press waiting for it.
++        private const uint MORDHUO_PICKUP_INTERVAL_MS = 500;
++        private uint _mordhuoLastPickup;
++        private bool _mordhuoPickupPending;
++
++        private bool MordhuoCanPickUp(Item item)
++        {
++            if (item.IsDestroyed || item.IsMulti)
++            {
++                return false;
++            }
++
++            if (item.OnGround)
++            {
++                return true;
++            }
++
++            // In a container: not one's own pack, and not something a mobile is wearing.
++            return item.RootContainer != _world.Player.Serial && !_world.Mobiles.Contains(item.Container);
++        }
 +
 +        // MORDHUO: the longest right-button hold that still parries on release (open question 5).
 +        private const uint MORDHUO_PARRY_TAP_MS = 200;
@@ -1757,9 +1778,24 @@ index 20953e874..beb865d51 100644
 +            // precision); G drops the item in hand. Both in war and peace mode.
 +            bool e = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_E);
 +
-+            if (e && !_mordhuoPickupWasDown && SelectedObject.Object is Item hovered && hovered.OnGround)
++            // On the ground or in an open container (a bag, chest or corpse), not in one's own pack or worn
++            // by anyone. Paced to the server's lift interval (Mobile.ActionDelay, 500 ms): a press that
++            // comes too soon is held and fires once the interval allows, so E-spam collects at exactly
++            // the server's top speed instead of being refused.
++            if (e && !_mordhuoPickupWasDown)
 +            {
-+                GameActions.GrabItem(_world, hovered.Serial, hovered.Amount);
++                _mordhuoPickupPending = true;
++            }
++
++            if (_mordhuoPickupPending && Time.Ticks - _mordhuoLastPickup >= MORDHUO_PICKUP_INTERVAL_MS)
++            {
++                _mordhuoPickupPending = false;
++
++                if (SelectedObject.Object is Item hovered && MordhuoCanPickUp(hovered))
++                {
++                    _mordhuoLastPickup = Time.Ticks;
++                    GameActions.GrabItem(_world, hovered.Serial, hovered.Amount);
++                }
 +            }
 +
 +            _mordhuoPickupWasDown = e;
@@ -1869,7 +1905,7 @@ index 20953e874..beb865d51 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +576,13 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +612,13 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -1883,7 +1919,7 @@ index 20953e874..beb865d51 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +635,13 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +671,13 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1897,7 +1933,7 @@ index 20953e874..beb865d51 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +672,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +708,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -1907,7 +1943,7 @@ index 20953e874..beb865d51 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +999,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1035,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -1922,7 +1958,7 @@ index 20953e874..beb865d51 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1088,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1124,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -1930,7 +1966,7 @@ index 20953e874..beb865d51 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1104,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1140,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1943,7 +1979,7 @@ index 20953e874..beb865d51 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1241,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1277,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -1959,7 +1995,7 @@ index 20953e874..beb865d51 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1266,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1302,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  

@@ -1,10 +1,10 @@
-From 80cb9d281a9ca00eda0de9b03c71504372eadb2e Mon Sep 17 00:00:00 2001
+From b6ce773c5214c1e697201ad5bf8ad67b766b7ca0 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 07:55:37 -0700
+Date: Sun, 11 Oct 2026 08:35:06 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 47 commits on the mordhuo branch.
+Squashed from 49 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |    9 +-
@@ -19,10 +19,11 @@ Squashed from 47 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |   18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |   41 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 ++
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  660 +++++
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  712 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2446 +++++++++++++++++
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  483 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2559 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |  295 ++
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  544 ++++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |  166 ++
@@ -30,14 +31,20 @@ Squashed from 47 commits on the mordhuo branch.
  .../Mordhuo/Movement/MovementController.cs    |  344 +++
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
+ Projects/UOContent/Spells/Base/Spell.cs       |   22 +-
+ Projects/UOContent/Spells/First/MagicArrow.cs |   11 +-
+ Projects/UOContent/Spells/Sixth/EnergyBolt.cs |   11 +-
+ .../UOContent/Spells/Targeting/SpellTarget.cs |   24 +-
+ Projects/UOContent/Spells/Third/Fireball.cs   |   11 +-
  Projects/UOContent/UOContent.csproj           |    2 +
- 25 files changed, 5568 insertions(+), 8 deletions(-)
+ 31 files changed, 6154 insertions(+), 22 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenArenaCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
@@ -658,10 +665,10 @@ index 000000000..8d412ac18
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..50bb32d77
+index 000000000..9a9eab1b7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,660 @@
+@@ -0,0 +1,712 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -697,6 +704,12 @@ index 000000000..50bb32d77
 +    public int StaminaDrain { get; set; }
 +
 +    public int DrainNegation { get; set; }
++
++    /// <summary>
++    ///     Mordhau bStopOnHit: the weapon stops on what it hits (blunt weapons) instead of slicing on
++    ///     through (blades); the swing rewinds from the moment of contact, within the same timings.
++    /// </summary>
++    public bool StopOnHit { get; set; }
 +}
 +
 +/// <summary>
@@ -779,7 +792,28 @@ index 000000000..50bb32d77
 +    ///     The dangerous outer share of the blade (the top half). A target hits
 +    ///     only where its body overlaps that band, from arm + length × (1 − this) to arm + length.
 +    /// </summary>
-+    public double BladeDangerFraction { get; set; } = 0.5;
++    public double BladeDangerFraction { get; set; } = 1.0 / 3;
++
++    /// <summary>
++    ///     ReleaseSweep: the weapon moves through the release instead of hitting by animation frame. A
++    ///     stab's tip reaches out from StabStartShare of full reach to all of it by StabExtendFraction
++    ///     of the release, so a near target is struck early and a far one late; a strike's blade sweeps
++    ///     its arc from the attacker's right to left over StrikeSweepFraction of the release, striking
++    ///     each target as it passes them; an overhead comes down in front between OverheadHitStart and
++    ///     OverheadHitEnd. Contact in the release is full damage. False goes back to the per-frame
++    ///     reach shares (ReleaseReach).
++    /// </summary>
++    public bool ReleaseSweep { get; set; } = true;
++
++    public double StabStartShare { get; set; } = 0.35;
++
++    public double StabExtendFraction { get; set; } = 0.6;
++
++    public double StrikeSweepFraction { get; set; } = 0.8;
++
++    public double OverheadHitStart { get; set; } = 0.25;
++
++    public double OverheadHitEnd { get; set; } = 0.75;
 +
 +    /// <summary>
 +    ///     Per swing animation group, per frame 0-6, the share of full reach the weapon has on that
@@ -1034,6 +1068,22 @@ index 000000000..50bb32d77
 +    /// <summary>Chance that an arrow or bolt landing on the ground (or at a wall) can be picked up again.</summary>
 +    public double ShotRecoverChance { get; set; } = 0.35;
 +
++    /// <summary>
++    ///     Aimed magery: the casting pose (an animation group and its last frame, played over the cast
++    ///     time), and the missile spells' speed, height and reach: a missile flies level at chest height
++    ///     toward the click, without dropping, and vanishes at UO's spell range (12 tiles), so a mage
++    ///     can aim with the cursor close by (unlike an arrow, which would go into the ground).
++    /// </summary>
++    public int CastGroup { get; set; } = 16;
++
++    public int CastLastFrame { get; set; } = 6;
++
++    public Dictionary<string, double> SpellMissileSpeeds { get; set; }
++
++    public int SpellFlightHeightCm { get; set; } = 110;
++
++    public double SpellMissileRangeTiles { get; set; } = 12;
++
 +    public RangedProfile RangedFor(Item weapon) =>
 +        weapon != null && Ranged != null && Ranged.TryGetValue(weapon.GetType().Name, out var p) ? p : null;
 +
@@ -1223,7 +1273,7 @@ index 000000000..50bb32d77
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 2;
++    private const int CurrentProfileVersion = 3;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -1300,8 +1350,12 @@ index 000000000..50bb32d77
 +        config.ReleaseReach ??= DefaultReleaseReach();
 +        config.Shields ??= DefaultShields();
 +        config.Ranged ??= DefaultRanged();
++        config.SpellMissileSpeeds ??= new Dictionary<string, double>
++        {
++            ["MagicArrowSpell"] = 11, ["FireballSpell"] = 9, ["EnergyBoltSpell"] = 14
++        };
 +
-+        // Version 2 added HitStaminaReward: take the generated values, keep everything else as tuned.
++        // Versions 2 and 3 added HitStaminaReward and StopOnHit: take the generated values, keep everything else as tuned.
 +        if (config.ProfileVersion < CurrentProfileVersion)
 +        {
 +            foreach (var (name, defaults) in MordhauDefaults.Profiles())
@@ -1311,6 +1365,11 @@ index 000000000..50bb32d77
 +                    p.Strike.HitStaminaReward = defaults.Strike.HitStaminaReward;
 +                    p.Stab.HitStaminaReward = defaults.Stab.HitStaminaReward;
 +                    p.Overhead.HitStaminaReward = defaults.Overhead.HitStaminaReward;
++
++                    // Version 3 added StopOnHit.
++                    p.Strike.StopOnHit = defaults.Strike.StopOnHit;
++                    p.Stab.StopOnHit = defaults.Stab.StopOnHit;
++                    p.Overhead.StopOnHit = defaults.Overhead.StopOnHit;
 +                }
 +            }
 +
@@ -1324,7 +1383,7 @@ index 000000000..50bb32d77
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs b/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
 new file mode 100644
-index 000000000..39c93cb3e
+index 000000000..0bebd731b
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
 @@ -0,0 +1,237 @@
@@ -1360,9 +1419,9 @@ index 000000000..39c93cb3e
 +            },
 +            ["Quarter Staff"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10 },
-+                Stab = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10 },
-+                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10 }
++                Strike = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, StopOnHit = true }
 +            },
 +            ["Training Sword"] = new WeaponProfile
 +            {
@@ -1379,14 +1438,14 @@ index 000000000..39c93cb3e
 +            ["Axe"] = new WeaponProfile
 +            {
 +                Strike = new AttackTiming { WindupMs = 500, ComboMs = 550, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 11 },
-+                Stab = new AttackTiming { WindupMs = 450, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 11 },
++                Stab = new AttackTiming { WindupMs = 450, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 11, StopOnHit = true },
 +                Overhead = new AttackTiming { WindupMs = 500, ComboMs = 550, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 11 }
 +            },
 +            ["Warhammer"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11 },
-+                Stab = new AttackTiming { WindupMs = 500, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 11 },
-+                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11 }
++                Strike = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 500, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 11, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11, StopOnHit = true }
 +            },
 +            ["Falchion"] = new WeaponProfile
 +            {
@@ -1402,9 +1461,9 @@ index 000000000..39c93cb3e
 +            },
 +            ["Mace"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 475, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 475, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, StopOnHit = true }
 +            },
 +            ["Rapier"] = new WeaponProfile
 +            {
@@ -1445,7 +1504,7 @@ index 000000000..39c93cb3e
 +            ["War Axe"] = new WeaponProfile
 +            {
 +                Strike = new AttackTiming { WindupMs = 625, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 65, StaminaCost = 12, HitStaminaReward = 5, StaminaDrain = 20, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 575, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 65, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13 },
++                Stab = new AttackTiming { WindupMs = 575, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 65, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13, StopOnHit = true },
 +                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 65, StaminaCost = 12, HitStaminaReward = 5, StaminaDrain = 20, DrainNegation = 13 }
 +            },
 +            ["Estoc"] = new WeaponProfile
@@ -1457,7 +1516,7 @@ index 000000000..39c93cb3e
 +            ["Battle Axe"] = new WeaponProfile
 +            {
 +                Strike = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 9, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 550, ComboMs = 800, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 90, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13 },
++                Stab = new AttackTiming { WindupMs = 550, ComboMs = 800, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 90, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13, StopOnHit = true },
 +                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 9, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 13 }
 +            },
 +            ["Pole Axe"] = new WeaponProfile
@@ -1480,9 +1539,9 @@ index 000000000..39c93cb3e
 +            },
 +            ["Maul"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13 },
++                Strike = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13, StopOnHit = true },
 +                Stab = new AttackTiming { WindupMs = 650, ComboMs = 925, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 11, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13 }
++                Overhead = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13, StopOnHit = true }
 +            },
 +            ["Bardiche"] = new WeaponProfile
 +            {
@@ -1492,9 +1551,9 @@ index 000000000..39c93cb3e
 +            },
 +            ["Eveningstar"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13 },
++                Strike = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13, StopOnHit = true },
 +                Stab = new AttackTiming { WindupMs = 625, ComboMs = 900, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 90, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13 }
++                Overhead = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13, StopOnHit = true }
 +            },
 +            ["Spear"] = new WeaponProfile
 +            {
@@ -1567,10 +1626,10 @@ index 000000000..39c93cb3e
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..9f7c130d6
+index 000000000..e42c6e5a4
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2446 @@
+@@ -0,0 +1,2559 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -1856,6 +1915,7 @@ index 000000000..9f7c130d6
 +            : timing.WindupMs;
 +        var tick = MordhuoMovement.CurrentTick;
 +
++        s.Stopped = false;
 +        s.Phase = Phase.Windup;
 +        s.PhaseStarted = tick;
 +        s.PhaseEnds = tick + Ticks(windupMs);
@@ -1935,6 +1995,13 @@ index 000000000..9f7c130d6
 +    /// </summary>
 +    public static void OnFeint(Mobile m)
 +    {
++        // A cast breaks off (reagents lost by how far it got, MordhuoMagic.Feint).
++        if (m.Spell is Spell { IsCasting: true } casting && IsRealtime(m))
++        {
++            MordhuoMagic.Feint(m, casting);
++            return;
++        }
++
 +        // A draw is let down for free, the way it came up.
 +        if (_states.TryGetValue(m, out var drawing) && drawing.Phase is Phase.Draw or Phase.DrawHeld && drawing.Ranged != null)
 +        {
@@ -2228,6 +2295,12 @@ index 000000000..9f7c130d6
 +    /// </summary>
 +    public static void ShapeInput(Mobile m, ref MovementInput input)
 +    {
++        // Casting slows like a swing (aimed magery).
++        if (m.Spell is Spell { IsCasting: true })
++        {
++            input.Attacking = true;
++        }
++
 +        if (!_states.TryGetValue(m, out var s))
 +        {
 +            return;
@@ -2244,6 +2317,11 @@ index 000000000..9f7c130d6
 +                }
 +            case Phase.Release:
 +                {
++                    if (s.Stopped)
++                    {
++                        break;
++                    }
++
 +                    input.Attacking = true;
 +                    input.AimX = s.AimX;
 +                    input.AimY = s.AimY;
@@ -2672,7 +2750,12 @@ index 000000000..9f7c130d6
 +        s.Phase = Phase.Recovery;
 +        s.PhaseEnds = tick + Ticks(ms);
 +        s.PhaseStarted = tick;
-+        SendAction(m, s.Group, s.ReleaseEnd + 1, LastFrame, ms, false);
++
++        // After a stop on hit the swing is already rewinding through the recovery.
++        if (!s.Stopped)
++        {
++            SendAction(m, s.Group, s.ReleaseEnd + 1, LastFrame, ms, false);
++        }
 +    }
 +
 +    // ------------------------------------------------------------------ hits
@@ -2682,7 +2765,8 @@ index 000000000..9f7c130d6
 +        // Which release frame is showing, and how far the weapon reaches on it: nothing while it's
 +        // still high or behind, a shorter glancing reach while partly extended, full at extension.
 +        var frame = CurrentFrame(s, tick);
-+        var share = Config.ReachShare(s.Group, frame);
++        var blade = Blade(s, tick);
++        var share = blade.Extent;
 +        var full = Config.ArmReachCm + s.Timing.LengthCm;
 +        var reach = (full * share + Config.BodyRadiusCm) / Config.TileCm;
 +
@@ -2728,10 +2812,13 @@ index 000000000..9f7c130d6
 +            var distance = Math.Sqrt(dx * dx + dy * dy);
 +            var cos = distance > 0 ? (dx * ux + dy * uy) / distance : 1.0;
 +            var angle = Math.Acos(Math.Clamp(cos, -1.0, 1.0)) * 180 / Math.PI;
-+            var reason = share <= 0 ? "weapon not out yet"
++            var side = distance > 0 ? (-dx * uy + dy * ux) / distance : 0.0;
++            var phi = Math.Atan2(side, cos);
++            var halfWidth = distance > 0 ? Math.Asin(Math.Min(1.0, bodyRadius / distance)) : Math.PI;
++            var reason = !blade.Out ? "weapon not out yet"
 +                : distance > reach ? "out of reach"
 +                : distance < inner ? "inside the blade's reach"
-+                : distance > bodyRadius && cos < cosHalfArc ? "outside the arc"
++                : distance > bodyRadius && !blade.Covers(phi, halfWidth) ? (Config.ReleaseSweep ? "not where the blade is now" : "outside the arc")
 +                : !m.InLOS(target) ? "no line of sight"
 +                : !m.CanBeHarmful(target, false) ? "can't be harmed"
 +                : null;
@@ -2848,7 +2935,7 @@ index 000000000..9f7c130d6
 +            return;
 +        }
 +
-+        var glance = share < 1.0;
++        var glance = !Config.ReleaseSweep && share < 1.0;
 +        var bonus = s.Bonus * (glance ? Config.GlanceDamageModifier : 1.0);
 +        var hitsBefore = best.Hits;
 +
@@ -2889,6 +2976,84 @@ index 000000000..9f7c130d6
 +        }
 +
 +        Flinch(best, m, s.Type, tick);
++
++        if (s.Timing.StopOnHit && s.Phase == Phase.Release)
++        {
++            StopOnHit(m, s, frame, tick);
++        }
++    }
++
++    // Mordhau's stop on hit: a blunt weapon doesn't carry on through what it struck. The swing rewinds
++    // from the contact frame over what was left of the release plus the recovery, so the timings are
++    // the same as a swing that carried on; the attacker isn't slowed for the rest of the release.
++    private static void StopOnHit(Mobile m, CombatState s, int frame, uint tick)
++    {
++        s.Stopped = true;
++        var remaining = Math.Max(0, (int)(s.PhaseEnds - tick)) * 1000 / Fixed.TicksPerSecond + s.Timing.RecoveryMs;
++        SendAction(m, s.Group, Math.Max(0, frame), 0, Math.Max(1, remaining), false);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("stoponhit", tick, m, null);
++            w.WriteNumber("frame", frame);
++            w.WriteNumber("ms", remaining);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // Where the blade is on this tick: how far out (a share of full reach; 0 when it can't hit) and the
++    // angles it covers, relative to the aim, positive to the attacker's right (ReleaseSweep), or the
++    // frame's reach share across the whole arc (ReleaseReach) when ReleaseSweep is off.
++    private readonly record struct BladeSpan(double Extent, double Lo, double Hi)
++    {
++        public bool Out => Extent > 0 && Hi >= Lo;
++
++        public bool Covers(double angle, double halfWidth) => angle + halfWidth >= Lo && angle - halfWidth <= Hi;
++    }
++
++    private static BladeSpan Blade(CombatState s, uint tick)
++    {
++        var half = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
++
++        if (!Config.ReleaseSweep)
++        {
++            return new BladeSpan(Config.ReachShare(s.Group, CurrentFrame(s, tick)), -half, half);
++        }
++
++        var releaseMs = Math.Max(1.0, s.Timing.ReleaseMs);
++        var elapsed = ElapsedMs(s, tick);
++        var f = Math.Clamp(elapsed / releaseMs, 0, 1);
++        var fPrev = Math.Clamp((elapsed - 1000.0 / Fixed.TicksPerSecond) / releaseMs, 0, 1);
++
++        switch (s.Type)
++        {
++            case Protocol.AttackStab:
++                {
++                    var reach = Config.StabStartShare +
++                                (1 - Config.StabStartShare) * Math.Min(1, f / Math.Max(0.01, Config.StabExtendFraction));
++                    return new BladeSpan(reach, -half, half);
++                }
++            case Protocol.AttackOverhead:
++                {
++                    return f >= Config.OverheadHitStart && f <= Config.OverheadHitEnd
++                        ? new BladeSpan(1, -half, half)
++                        : new BladeSpan(0, 0, -1);
++                }
++            default:
++                {
++                    // From the right edge of the arc to the left; this tick covers the stretch since the last.
++                    var sweep = Math.Max(0.01, Config.StrikeSweepFraction);
++
++                    if (fPrev > sweep)
++                    {
++                        return new BladeSpan(0, 0, -1);
++                    }
++
++                    var now = half - 2 * half * Math.Min(1, f / sweep);
++                    var before = half - 2 * half * Math.Min(1, fPrev / sweep);
++                    return new BladeSpan(1, now, before);
++                }
++        }
 +    }
 +
 +    private static bool Exhausted(Mobile m) => IsRealtime(m) && m.Alive && m.Stam <= 0;
@@ -3350,9 +3515,10 @@ index 000000000..9f7c130d6
 +    }
 +
 +    /// <summary>A thrown item reaching a body: a parry or held shield facing it stops it (for stamina); else it hits.</summary>
-+    public static bool BlocksThrown(Mobile defender, Mobile thrower, uint tick)
++    public static bool BlocksThrown(Mobile defender, Mobile thrower, uint tick, bool parry = true)
 +    {
 +        if (!_states.TryGetValue(defender, out var d) || d.Phase is not (Phase.Parry or Phase.ShieldHeld) || d.FistBlock ||
++            !parry && d.Phase == Phase.Parry ||
 +            !Unit(d.AimX, d.AimY, out var px, out var py))
 +        {
 +            return false;
@@ -3584,7 +3750,7 @@ index 000000000..9f7c130d6
 +                    w.WriteNumber("windupEnd", st.WindupEnd);
 +                    w.WriteNumber("releaseEnd", st.ReleaseEnd);
 +                    w.WriteNumber("reachFull", Math.Round((Config.ArmReachCm + st.Timing.LengthCm + Config.BodyRadiusCm) / (double)Config.TileCm, 3));
-+                    w.WriteNumber("share", st.Phase == Phase.Release ? Config.ReachShare(st.Group, frame) : 0);
++                    w.WriteNumber("share", st.Phase == Phase.Release ? Blade(st, tick).Extent : 0);
 +                    w.WriteNumber("arc", Config.ArcDegrees(st.Type));
 +                    w.WriteBoolean("riposte", st.Riposte);
 +                    w.WriteBoolean("held", st.Held);
@@ -3621,9 +3787,9 @@ index 000000000..9f7c130d6
 +        tree = false;
 +        what = null;
 +        where = default;
-+        var share = Config.ReachShare(s.Group, CurrentFrame(s, tick));
++        var blade = Blade(s, tick);
 +
-+        if (share <= 0 || m.Map == null || m.Map == Map.Internal || !Unit(s.AimX, s.AimY, out var ux, out var uy))
++        if (!blade.Out || m.Map == null || m.Map == Map.Internal || !Unit(s.AimX, s.AimY, out var ux, out var uy))
 +        {
 +            return false;
 +        }
@@ -3631,14 +3797,16 @@ index 000000000..9f7c130d6
 +        MordhuoMovement.GetPosition(m, out var ax0, out var ay0);
 +        var ax = ax0 / (double)Fixed.One;
 +        var ay = ay0 / (double)Fixed.One;
-+        var reach = (Config.ArmReachCm + s.Timing.LengthCm) * share / Config.TileCm;
-+        var half = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
-+        var samples = half > 0.6 ? 5 : 3;
++        var reach = (Config.ArmReachCm + s.Timing.LengthCm) * blade.Extent / Config.TileCm;
++        var span = blade.Hi - blade.Lo;
++        var samples = span > 1.2 ? 5 : span > 0.05 ? 3 : 1;
 +        var steps = Math.Max(1, (int)Math.Ceiling(reach / 0.35));
 +
 +        for (var i = 0; i < samples; i++)
 +        {
-+            var a = -half + 2 * half * i / (samples - 1);
++            // Angles are measured toward the attacker's right, which in tile space (y south) is a
++            // positive turn of the aim.
++            var a = samples == 1 ? blade.Lo : blade.Lo + span * i / (samples - 1);
 +            var dx = ux * Math.Cos(a) - uy * Math.Sin(a);
 +            var dy = ux * Math.Sin(a) + uy * Math.Cos(a);
 +
@@ -3874,7 +4042,7 @@ index 000000000..9f7c130d6
 +
 +    private static uint Ticks(int ms) => (uint)Math.Max(1, (ms * Fixed.TicksPerSecond + 500) / 1000);
 +
-+    private static void SendAction(
++    internal static void SendAction(
 +        Mobile m, int group, int firstFrame, int lastFrame, int durationMs, bool slows, bool endAligned = false,
 +        bool facesAim = false, bool roots = false
 +    )
@@ -3974,6 +4142,9 @@ index 000000000..9f7c130d6
 +        // A fumble on its way back.
 +        public bool Rewinding;
 +
++        // A stop on hit: the swing is rewinding from the contact (Mordhau bStopOnHit).
++        public bool Stopped;
++
 +        // A draw: the bow or crossbow and its profile.
 +        public RangedProfile Ranged;
 +        public BaseRanged RangedWeapon;
@@ -4009,6 +4180,7 @@ index 000000000..9f7c130d6
 +            Ranged = null;
 +            RangedWeapon = null;
 +            Rewinding = false;
++            Stopped = false;
 +            WindupMs = 0;
 +            AimX = 0;
 +            AimY = 0;
@@ -4017,12 +4189,313 @@ index 000000000..9f7c130d6
 +        }
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
+new file mode 100644
+index 000000000..1b0cedc2e
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
+@@ -0,0 +1,295 @@
++using System;
++using System.Collections.Generic;
++using Mordhuo.Sim;
++using Server.Items;
++using Server.Spells;
++using Server.Spells.Eighth;
++using Server.Spells.Fifth;
++using Server.Spells.First;
++using Server.Spells.Fourth;
++using Server.Spells.Second;
++using Server.Spells.Seventh;
++using Server.Spells.Sixth;
++using Server.Spells.Third;
++
++namespace Server.Mordhuo.Combat;
++
++/// <summary>
++///     Aimed magery for realtime casters (MORDHUO.md 4.7). Casting slows like a swing and Q feints it,
++///     losing reagents by how far it got. A spell aimed at a mobile resolves where it's clicked: on the
++///     character clicked, on whoever stood on the clicked tile at that moment, or on nobody: the effect
++///     plays there and the cost is paid. Magic Arrow, Fireball and Energy Bolt fly instead, and strike
++///     the first body they reach. Area, field, travel and summoning spells keep UO's targeting.
++/// </summary>
++public static class MordhuoMagic
++{
++    private static CombatConfig Config => MordhuoCombat.Config;
++
++    // How a spell shows on its target (from each spell's own code), to show at an empty tile instead.
++    private readonly record struct Visual(
++        int ItemID, int Speed, int Duration, int Effect, int Sound, int ZOffset, bool Fixed = false, bool Bolt = false
++    );
++
++    private const int Head = 16;
++    private const int Waist = 8;
++
++    private static readonly Dictionary<Type, Visual> _visuals = new()
++    {
++        [typeof(ClumsySpell)] = new Visual(0x3779, 10, 15, 5002, 0x1DF, Head),
++        [typeof(FeeblemindSpell)] = new Visual(0x3779, 10, 15, 5004, 0x1E4, Head),
++        [typeof(WeakenSpell)] = new Visual(0x3779, 10, 15, 5009, 0x1E6, Waist),
++        [typeof(HealSpell)] = new Visual(0x376A, 9, 32, 5005, 0x1F2, Waist),
++        [typeof(NightSightSpell)] = new Visual(0x376A, 9, 32, 5007, 0x1E3, Waist),
++        [typeof(AgilitySpell)] = new Visual(0x375A, 10, 15, 5010, 0x1E7, Waist),
++        [typeof(CunningSpell)] = new Visual(0x375A, 10, 15, 5011, 0x1EB, Head),
++        [typeof(CureSpell)] = new Visual(0x373A, 10, 15, 5012, 0x1E0, Waist),
++        [typeof(HarmSpell)] = new Visual(0x374A, 10, 15, 5013, 0x1F1, Waist),
++        [typeof(StrengthSpell)] = new Visual(0x375A, 10, 15, 5017, 0x1EE, Waist),
++        [typeof(BlessSpell)] = new Visual(0x373A, 10, 15, 5018, 0x1EA, Waist),
++        [typeof(PoisonSpell)] = new Visual(0x374A, 10, 15, 5021, 0x205, Waist),
++        [typeof(CurseSpell)] = new Visual(0x374A, 10, 15, 5028, 0x1E1, Waist),
++        [typeof(GreaterHealSpell)] = new Visual(0x376A, 9, 32, 5030, 0x202, Waist),
++        [typeof(LightningSpell)] = new Visual(0, 0, 0, 0, 0, 0, Bolt: true),
++        [typeof(ManaDrainSpell)] = new Visual(0x374A, 10, 15, 5032, 0x1F8, Head),
++        [typeof(MindBlastSpell)] = new Visual(0x374A, 10, 15, 5038, 0x213, Head),
++        [typeof(ParalyzeSpell)] = new Visual(0x376A, 6, 1, 0, 0x204, Waist, Fixed: true),
++        [typeof(DispelSpell)] = new Visual(0x3779, 10, 20, 0, 0x201, Waist, Fixed: true),
++        [typeof(ExplosionSpell)] = new Visual(0x36BD, 20, 10, 5044, 0x307, Head),
++        [typeof(InvisibilitySpell)] = new Visual(0x376A, 10, 15, 5045, 0x3C4, Head),
++        [typeof(FlameStrikeSpell)] = new Visual(0x3709, 10, 30, 5052, 0x208, 0),
++        [typeof(ManaVampireSpell)] = new Visual(0x374A, 10, 15, 5054, 0x1F9, Head),
++        [typeof(ResurrectionSpell)] = new Visual(0x376A, 10, 16, 0, 0x214, Waist, Fixed: true)
++    };
++
++    // The spells that fly: their missile art, hue and launch sound (from each spell's own code).
++    private readonly record struct Missile(int ItemID, int Hue, int Sound);
++
++    private static readonly Dictionary<Type, Missile> _missiles = new()
++    {
++        [typeof(MagicArrowSpell)] = new Missile(0x36E4, 0, 0x1E5),
++        [typeof(FireballSpell)] = new Missile(0x36D4, 0, 0x44B),
++        [typeof(EnergyBoltSpell)] = new Missile(0x379F, 0, 0x20A)
++    };
++
++    /// <summary>A realtime caster clicked for a spell that targets a mobile: a character, a tile or nothing.</summary>
++    public static void OnTarget(Spell spell, ITargetingSpell<Mobile> targeting, Mobile caster, object o, bool harmful)
++    {
++        var clicked = o as Mobile;
++        Point3D point = o switch
++        {
++            Item item => item.GetWorldLocation(),
++            IPoint3D p => new Point3D(p),
++            _ => caster.Location
++        };
++
++        if (_missiles.TryGetValue(spell.GetType(), out var missile))
++        {
++            Launch(spell, caster, clicked, point, missile);
++            return;
++        }
++
++        var target = clicked ?? StandingOn(caster, point, harmful);
++
++        if (target != null)
++        {
++            targeting.Target(target);
++            return;
++        }
++
++        Empty(spell, caster, point);
++    }
++
++    // Whoever stands on the clicked tile right now (nearest its centre); a harmful spell never picks
++    // the caster this way.
++    private static Mobile StandingOn(Mobile caster, Point3D p, bool harmful)
++    {
++        Mobile best = null;
++        var bestDistance = double.MaxValue;
++
++        foreach (var m in caster.Map.GetMobilesInRange(p, 0))
++        {
++            if (m.X != p.X || m.Y != p.Y || !caster.CanSee(m) || harmful && (m == caster || !m.Alive))
++            {
++                continue;
++            }
++
++            MordhuoMovement.GetPosition(m, out var x, out var y);
++            var dx = x / (double)Fixed.One - (p.X + 0.5);
++            var dy = y / (double)Fixed.One - (p.Y + 0.5);
++            var d = dx * dx + dy * dy;
++
++            if (d < bestDistance)
++            {
++                best = m;
++                bestDistance = d;
++            }
++        }
++
++        return best;
++    }
++
++    // Nobody there: the spell is spent (or fizzles) and its effect plays on the empty tile.
++    private static void Empty(Spell spell, Mobile caster, Point3D p)
++    {
++        if (spell.CheckSequence())
++        {
++            SpellHelper.Turn(caster, p);
++
++            if (_visuals.TryGetValue(spell.GetType(), out var v))
++            {
++                var map = caster.Map;
++
++                if (spell is ExplosionSpell)
++                {
++                    // It still waits before it goes off, as it would on a target.
++                    Timer.StartTimer(TimeSpan.FromSeconds(Core.AOS ? 3.0 : 2.5), () => Show(map, p, v));
++                }
++                else
++                {
++                    Show(map, p, v);
++                }
++            }
++        }
++
++        spell.FinishSequence();
++    }
++
++    private static void Show(Map map, Point3D p, Visual v)
++    {
++        if (map == null || map == Map.Internal)
++        {
++            return;
++        }
++
++        var at = new Point3D(p.X, p.Y, p.Z + v.ZOffset);
++
++        if (v.Bolt)
++        {
++            Effects.SendBoltEffect(EffectItem.Create(at, map, EffectItem.DefaultDuration));
++            return;
++        }
++
++        if (v.Fixed)
++        {
++            Effects.SendLocationEffect(at, map, v.ItemID, v.Duration, v.Speed);
++        }
++        else
++        {
++            Effects.SendLocationParticles(EffectItem.Create(at, map, EffectItem.DefaultDuration), v.ItemID, v.Speed, v.Duration, v.Effect);
++        }
++
++        Effects.PlaySound(at, map, v.Sound);
++    }
++
++    // A missile spell: paid (or fizzled) now, then it flies; whoever it reaches takes the spell.
++    private static void Launch(Spell spell, Mobile caster, Mobile clicked, Point3D point, Missile missile)
++    {
++        if (!spell.CheckSequence())
++        {
++            spell.FinishSequence();
++            return;
++        }
++
++        double tx, ty;
++
++        if (clicked != null && clicked != caster)
++        {
++            MordhuoMovement.GetPosition(clicked, out var cx, out var cy);
++            tx = cx / (double)Fixed.One;
++            ty = cy / (double)Fixed.One;
++        }
++        else
++        {
++            tx = point.X + 0.5;
++            ty = point.Y + 0.5;
++        }
++
++        spell.MordhuoAimed = true;
++        SpellHelper.Turn(caster, point);
++        caster.PlaySound(missile.Sound);
++        spell.FinishSequence();
++
++        var speed = Config.SpellMissileSpeeds != null && Config.SpellMissileSpeeds.TryGetValue(spell.GetType().Name, out var s) ? s : 10;
++        MordhuoThrow.CastMissile(caster, spell, missile.ItemID, missile.Hue, tx, ty, clicked != null && clicked != caster, speed);
++    }
++
++    /// <summary>A missile spell reached a body: the spell lands on it, already paid for.</summary>
++    public static void MissileHit(Spell spell, Mobile victim)
++    {
++        if (spell is not ITargetingSpell<Mobile> targeting)
++        {
++            return;
++        }
++
++        spell.MordhuoPrepaid = true;
++
++        try
++        {
++            targeting.Target(victim);
++        }
++        finally
++        {
++            spell.MordhuoPrepaid = false;
++        }
++    }
++
++    /// <summary>
++    ///     Q during a cast: it stops. Past 25 %, 50 % or 75 % of the cast time, each reagent is lost with
++    ///     that chance (nothing in between); a cast that has finished is locked in.
++    /// </summary>
++    public static void Feint(Mobile m, Spell spell)
++    {
++        var castMs = Math.Max(1.0, spell.GetCastDelay().TotalMilliseconds);
++        var elapsed = Core.TickCount - spell.StartCastTime;
++        var progress = elapsed / castMs;
++        var share = progress >= 0.75 ? 0.75 : progress >= 0.5 ? 0.5 : progress >= 0.25 ? 0.25 : 0.0;
++        var lost = 0;
++
++        if (share > 0 && spell.Scroll == null && m.Backpack != null && spell.Info.Reagents != null)
++        {
++            for (var i = 0; i < spell.Info.Reagents.Length; i++)
++            {
++                if (Utility.RandomDouble() < share &&
++                    m.Backpack.ConsumeTotal(spell.Info.Reagents[i], i < spell.Info.Amounts.Length ? spell.Info.Amounts[i] : 1))
++                {
++                    lost++;
++                }
++            }
++        }
++
++        spell.Disturb(DisturbType.Unspecified);
++        m.SendMessage(lost > 0 ? $"You break off the spell; {lost} reagent{(lost == 1 ? " is" : "s are")} spent." : "You break off the spell.");
++
++        var frame = (int)Math.Clamp(progress * Config.CastLastFrame, 0, Config.CastLastFrame);
++        MordhuoCombat.SendAction(m, Config.CastGroup, frame, 0, (int)Math.Clamp(elapsed, Config.FeintMinMs, 600), false);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("castfeint", MordhuoMovement.CurrentTick, m, null);
++            w.WriteString("spell", spell.Name);
++            w.WriteNumber("pct", (int)(share * 100));
++            w.WriteNumber("lost", lost);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    /// <summary>A realtime caster starts casting: the casting pose over the cast time, slowing (as a swing does).</summary>
++    public static void OnCastStart(Mobile m, Spell spell, TimeSpan castDelay)
++    {
++        if (!MordhuoCombat.IsRealtime(m))
++        {
++            return;
++        }
++
++        var ms = (int)Math.Max(1, castDelay.TotalMilliseconds);
++        MordhuoCombat.SendAction(m, Config.CastGroup, 0, Config.CastLastFrame, ms, true, true);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("cast", MordhuoMovement.CurrentTick, m, null);
++            w.WriteString("spell", spell.Name);
++            w.WriteNumber("ms", ms);
++            MordhuoTelemetry.End();
++        }
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..c01501fd5
+index 000000000..602d71978
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,483 @@
+@@ -0,0 +1,544 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -4163,6 +4636,59 @@ index 000000000..c01501fd5
 +    }
 +
 +    /// <summary>
++    ///     A missile spell (aimed magery): level at chest height toward the click, never dropping, until
++    ///     it meets something or reaches UO's spell range and vanishes. Whoever it reaches first takes
++    ///     the spell; a held shield stops it.
++    /// </summary>
++    public static void CastMissile(
++        Mobile caster, Spells.Spell spell, int graphic, int hue, double tx, double ty, bool aimBody, double speed
++    )
++    {
++        var map = caster.Map;
++
++        if (map == null || map == Map.Internal)
++        {
++            return;
++        }
++
++        MordhuoMovement.GetPosition(caster, out var px0, out var py0);
++        var px = px0 / (double)Fixed.One;
++        var py = py0 / (double)Fixed.One;
++
++        if (!Unit(tx - px, ty - py, out var ux, out var uy))
++        {
++            var dir = (int)(caster.Direction & Direction.Mask);
++            Unit(Direction8.Dx(dir), Direction8.Dy(dir), out ux, out uy);
++        }
++
++        const double start = 0.4;
++        var height = Config.SpellFlightHeightCm / (double)Config.TileCm;
++        var perTick = 1.0 / Fixed.TicksPerSecond;
++
++        Start(
++            new Flight
++            {
++                Id = ++_nextId,
++                Thrower = caster,
++                Spell = spell,
++                Graphic = graphic,
++                Hue = hue,
++                Oriented = true,
++                Map = map,
++                GroundZ = caster.Z,
++                MaxTicks = Math.Max(1, (int)(Config.SpellMissileRangeTiles / speed * Fixed.TicksPerSecond)),
++                X = px + ux * start,
++                Y = py + uy * start,
++                H = height,
++                VX = speed * ux * perTick,
++                VY = speed * uy * perTick,
++                VZ = 0,
++                G = 0
++            }
++        );
++    }
++
++    /// <summary>
 +    ///     G: the item leaves the hand at waist height, a little forward (along the aim, or the facing)
 +    ///     with a random sideways nudge, bounces a couple of times and settles. Harmless.
 +    /// </summary>
@@ -4242,7 +4768,7 @@ index 000000000..c01501fd5
 +        if (MordhuoTelemetry.Active)
 +        {
 +            var speed = Math.Sqrt(flight.VX * flight.VX + flight.VY * flight.VY) * Fixed.TicksPerSecond;
-+            var kind = flight.Bow != null ? "shoot" : flight.Harmless ? "drop" : "throw";
++            var kind = flight.Spell != null ? "missile" : flight.Bow != null ? "shoot" : flight.Harmless ? "drop" : "throw";
 +            var w = MordhuoTelemetry.Begin(kind, MordhuoMovement.CurrentTick, flight.Thrower, null);
 +            w.WriteString("item", Name(flight));
 +            w.WriteNumber("weight", flight.Item?.Weight ?? 0);
@@ -4251,7 +4777,7 @@ index 000000000..c01501fd5
 +        }
 +    }
 +
-+    private static string Name(Flight f) => f.Item?.GetType().Name ?? f.Bow?.AmmoType.Name ?? "?";
++    private static string Name(Flight f) => f.Item?.GetType().Name ?? f.Bow?.AmmoType.Name ?? f.Spell?.Name ?? "?";
 +
 +    /// <summary>One telemetry line per item in flight: position and height, for the panel's overhead view.</summary>
 +    public static void WriteFlights(uint tick)
@@ -4348,13 +4874,17 @@ index 000000000..c01501fd5
 +                var hx = oldX + sx * firstT;
 +                var hy = oldY + sy * firstT;
 +
-+                if (MordhuoCombat.BlocksThrown(first, f.Thrower, tick))
++                if (MordhuoCombat.BlocksThrown(first, f.Thrower, tick, f.Spell == null))
 +                {
 +                    Land(f, hx, hy, 3);
 +                    return;
 +                }
 +
-+                if (f.Thrower.CanBeHarmful(first, false))
++                if (f.Spell != null)
++                {
++                    MordhuoMagic.MissileHit(f.Spell, first);
++                }
++                else if (f.Thrower.CanBeHarmful(first, false))
 +                {
 +                    if (f.Bow != null)
 +                    {
@@ -4427,7 +4957,7 @@ index 000000000..c01501fd5
 +        writer.Write(Protocol.Projectile);
 +        writer.Write(f.Id);
 +        writer.Write((ushort)(f.Item?.ItemID ?? f.Graphic));
-+        writer.Write((ushort)(f.Item?.Hue ?? 0));
++        writer.Write((ushort)(f.Item?.Hue ?? f.Hue));
 +        writer.Write((long)(f.X * Fixed.One));
 +        writer.Write((long)(f.Y * Fixed.One));
 +        writer.Write((int)(f.H * Fixed.One));
@@ -4499,7 +5029,11 @@ index 000000000..c01501fd5
 +
 +        // A shot from a bow or crossbow: no item flies, only its effect graphic.
 +        public Items.BaseRanged Bow;
++
++        // A missile spell: no item flies, only its effect graphic.
++        public Spells.Spell Spell;
 +        public int Graphic;
++        public int Hue;
 +        public bool Oriented;
 +        public int Bounces;
 +        public double Restitution;
@@ -5864,6 +6398,198 @@ index 380be80d6..30acf0c29 100644
          var dir = (Direction)reader.ReadByte();
          int seq = reader.ReadByte();
          var key = reader.ReadUInt32(); // FastWalkStack key - not used (not on EA servers)
+diff --git a/Projects/UOContent/Spells/Base/Spell.cs b/Projects/UOContent/Spells/Base/Spell.cs
+index d3f666530..c4d52d954 100644
+--- a/Projects/UOContent/Spells/Base/Spell.cs
++++ b/Projects/UOContent/Spells/Base/Spell.cs
+@@ -65,7 +65,14 @@ public Spell(Mobile caster, Item scroll, SpellInfo info)
+ 
+         public virtual bool BlockedByHorrificBeast => true;
+         public virtual bool BlockedByAnimalForm => true;
+-        public virtual bool BlocksMovement => IsCasting;
++        // MORDHUO: a realtime caster moves while casting, slowed as by a swing (Mordhuo/Combat).
++        public virtual bool BlocksMovement => IsCasting && !Mordhuo.Combat.MordhuoCombat.IsRealtime(Caster);
++
++        // MORDHUO aimed magery: the spell flew (a missile, its cost already paid at launch), and the
++        // next sequence check passes without paying again (MordhuoMagic.MissileHit).
++        public bool MordhuoAimed { get; set; }
++
++        public bool MordhuoPrepaid { get; set; }
+ 
+         public virtual bool CheckNextSpellTime => Scroll is not BaseWand;
+ 
+@@ -536,7 +543,11 @@ public bool Cast()
+ 
+                         var castDelay = GetCastDelay();
+ 
+-                        if (ShowHandMovement && (Caster.Body.IsHuman || Caster.Player && Caster.Body.IsMonster))
++                        // MORDHUO: a realtime caster's casting pose comes from realtime combat's actions.
++                        Mordhuo.Combat.MordhuoMagic.OnCastStart(Caster, this, castDelay);
++
++                        if (ShowHandMovement && (Caster.Body.IsHuman || Caster.Player && Caster.Body.IsMonster) &&
++                            !Mordhuo.Combat.MordhuoCombat.IsRealtime(Caster))
+                         {
+                             var count = (int)Math.Ceiling(castDelay.TotalSeconds / AnimateDelay.TotalSeconds);
+ 
+@@ -735,6 +746,13 @@ public virtual TimeSpan GetCastDelay()
+ 
+         public virtual bool CheckSequence()
+         {
++            // MORDHUO: a missile's cost was paid when it was launched.
++            if (MordhuoPrepaid)
++            {
++                MordhuoPrepaid = false;
++                return !Caster.Deleted;
++            }
++
+             var mana = ScaleMana(GetMana());
+ 
+             if (Caster.Deleted || !Caster.Alive || Caster.Spell != this || State != SpellState.Sequencing)
+diff --git a/Projects/UOContent/Spells/First/MagicArrow.cs b/Projects/UOContent/Spells/First/MagicArrow.cs
+index ad22a5d10..cd7dc8069 100644
+--- a/Projects/UOContent/Spells/First/MagicArrow.cs
++++ b/Projects/UOContent/Spells/First/MagicArrow.cs
+@@ -21,7 +21,8 @@ public MagicArrowSpell(Mobile caster, Item scroll = null) : base(caster, scroll,
+ 
+         public override Type[] DelayedDamageSpellFamilyStacking => AOSNoDelayedDamageStackingSelf;
+ 
+-        public override bool DelayedDamage => true;
++        // MORDHUO: an aimed missile has already flown; its damage lands on contact.
++        public override bool DelayedDamage => !MordhuoAimed;
+ 
+         public void Target(Mobile m)
+         {
+@@ -59,8 +60,12 @@ public void Target(Mobile m)
+                     damage *= GetDamageScalar(m);
+                 }
+ 
+-                source.MovingParticles(m, 0x36E4, 5, 0, false, false, 0, 0, 3006, 0, 0, EffectLayer.RightHand, 0);
+-                source.PlaySound(0x1E5);
++                // MORDHUO: an aimed missile was drawn in flight and sounded at launch.
++                if (!MordhuoAimed)
++                {
++                    source.MovingParticles(m, 0x36E4, 5, 0, false, false, 0, 0, 3006, 0, 0, EffectLayer.RightHand, 0);
++                    source.PlaySound(0x1E5);
++                }
+ 
+                 SpellHelper.Damage(this, m, damage, 0, 100, 0, 0, 0);
+             }
+diff --git a/Projects/UOContent/Spells/Sixth/EnergyBolt.cs b/Projects/UOContent/Spells/Sixth/EnergyBolt.cs
+index d72aaf55f..dae1eb17f 100644
+--- a/Projects/UOContent/Spells/Sixth/EnergyBolt.cs
++++ b/Projects/UOContent/Spells/Sixth/EnergyBolt.cs
+@@ -19,7 +19,8 @@ public EnergyBoltSpell(Mobile caster, Item scroll = null) : base(caster, scroll,
+ 
+         public override SpellCircle Circle => SpellCircle.Sixth;
+ 
+-        public override bool DelayedDamage => true;
++        // MORDHUO: an aimed missile has already flown; its damage lands on contact.
++        public override bool DelayedDamage => !MordhuoAimed;
+ 
+         public void Target(Mobile m)
+         {
+@@ -52,8 +53,12 @@ public void Target(Mobile m)
+                     damage *= GetDamageScalar(m);
+                 }
+ 
+-                source.MovingParticles(m, 0x379F, 7, 0, false, true, 0, 0, 3043, 4043, 0x211, EffectLayer.RightHand, 0);
+-                source.PlaySound(0x20A);
++                // MORDHUO: an aimed missile was drawn in flight and sounded at launch.
++                if (!MordhuoAimed)
++                {
++                    source.MovingParticles(m, 0x379F, 7, 0, false, true, 0, 0, 3043, 4043, 0x211, EffectLayer.RightHand, 0);
++                    source.PlaySound(0x20A);
++                }
+ 
+                 SpellHelper.Damage(this, m, damage, 0, 0, 0, 0, 100);
+             }
+diff --git a/Projects/UOContent/Spells/Targeting/SpellTarget.cs b/Projects/UOContent/Spells/Targeting/SpellTarget.cs
+index 74a12d8c1..575423cc8 100644
+--- a/Projects/UOContent/Spells/Targeting/SpellTarget.cs
++++ b/Projects/UOContent/Spells/Targeting/SpellTarget.cs
+@@ -11,6 +11,9 @@ public class SpellTarget<T> : Target, ISpellTarget<T> where T : class, IPoint3D
+     private readonly bool _retryOnLos;
+     protected readonly ITargetingSpell<T> _spell;
+ 
++    // MORDHUO aimed magery: a realtime caster's spell at a mobile may be cast at any tile.
++    private readonly bool _aimed;
++
+     public SpellTarget(
+         ITargetingSpell<T> spell,
+         TargetFlags flags,
+@@ -28,25 +31,40 @@ public SpellTarget(
+     {
+         _spell = spell;
+         _retryOnLos = retryOnLos;
++        _aimed = typeof(T) == typeof(Mobile) && spell.Caster != null && Mordhuo.Combat.MordhuoCombat.IsRealtime(spell.Caster);
++
++        if (_aimed)
++        {
++            AllowGround = true;
++        }
+     }
+ 
+     public ITargetingSpell<T> Spell => _spell;
+ 
+     protected override bool CanTarget(Mobile from, StaticTarget staticTarget, ref Point3D loc, ref Map map)
+-        => base.CanTarget(from, staticTarget, ref loc, ref map) && _canTargetStatic;
++        => base.CanTarget(from, staticTarget, ref loc, ref map) && (_canTargetStatic || _aimed);
+ 
+     protected override bool CanTarget(Mobile from, Mobile mobile, ref Point3D loc, ref Map map) =>
+         base.CanTarget(from, mobile, ref loc, ref map) && _canTargetMobile;
+ 
+     protected override bool CanTarget(Mobile from, Item item, ref Point3D loc, ref Map map) =>
+-        base.CanTarget(from, item, ref loc, ref map) && _canTargetItem;
++        base.CanTarget(from, item, ref loc, ref map) && (_canTargetItem || _aimed);
+ 
+     protected override void OnCantSeeTarget(Mobile from, object o)
+     {
+         from.SendLocalizedMessage(500237); // Target can not be seen.
+     }
+ 
+-    protected override void OnTarget(Mobile from, object o) => _spell.Target(o as T);
++    protected override void OnTarget(Mobile from, object o)
++    {
++        if (_aimed && _spell is Spell spell && _spell is ITargetingSpell<Mobile> targeting)
++        {
++            Mordhuo.Combat.MordhuoMagic.OnTarget(spell, targeting, from, o, (Flags & TargetFlags.Harmful) != 0);
++            return;
++        }
++
++        _spell.Target(o as T);
++    }
+ 
+     protected override void OnTargetOutOfLOS(Mobile from, object o)
+     {
+diff --git a/Projects/UOContent/Spells/Third/Fireball.cs b/Projects/UOContent/Spells/Third/Fireball.cs
+index 84d8d5b82..87c9f14f0 100644
+--- a/Projects/UOContent/Spells/Third/Fireball.cs
++++ b/Projects/UOContent/Spells/Third/Fireball.cs
+@@ -18,7 +18,8 @@ public FireballSpell(Mobile caster, Item scroll = null) : base(caster, scroll, _
+ 
+         public override SpellCircle Circle => SpellCircle.Third;
+ 
+-        public override bool DelayedDamage => true;
++        // MORDHUO: an aimed missile has already flown; its damage lands on contact.
++        public override bool DelayedDamage => !MordhuoAimed;
+ 
+         public void Target(Mobile m)
+         {
+@@ -50,8 +51,12 @@ public void Target(Mobile m)
+                     damage *= GetDamageScalar(m);
+                 }
+ 
+-                source.MovingParticles(m, 0x36D4, 7, 0, false, true, 0, 0, 9502, 4019, 0x160, EffectLayer.RightHand, 0);
+-                source.PlaySound(Core.AOS ? 0x15E : 0x44B);
++                // MORDHUO: an aimed missile was drawn in flight and sounded at launch.
++                if (!MordhuoAimed)
++                {
++                    source.MovingParticles(m, 0x36D4, 7, 0, false, true, 0, 0, 9502, 4019, 0x160, EffectLayer.RightHand, 0);
++                    source.PlaySound(Core.AOS ? 0x15E : 0x44B);
++                }
+ 
+                 SpellHelper.Damage(this, m, damage, 0, 100, 0, 0, 0);
+             }
 diff --git a/Projects/UOContent/UOContent.csproj b/Projects/UOContent/UOContent.csproj
 index 5789eabc6..6bf7d1c90 100644
 --- a/Projects/UOContent/UOContent.csproj
