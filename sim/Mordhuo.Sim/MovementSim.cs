@@ -15,11 +15,57 @@ public static class MovementSim
         ReadOnlySpan<BodyCircle> bodies = default
     )
     {
-        UpdateVelocity(ref s, input, p);
+        var dodgeStarted = UpdateDodge(ref s, input, p);
+
+        if (!dodgeStarted && s.DodgeTicks == 0 || p.DodgeTicks == 0)
+        {
+            UpdateVelocity(ref s, input, p);
+        }
+        else
+        {
+            DodgeVelocity(ref s, p);
+        }
+
         CollideBodies(ref s, bodies, p);
         var result = Integrate(ref s, provider);
         UpdateFacing(ref s, input, p);
+        result.DodgeStarted = dodgeStarted;
         return result;
+    }
+
+    // A dodge starts on request when none is running or cooling down, along the input direction.
+    private static bool UpdateDodge(ref MovementState s, in MovementInput input, in TickParams p)
+    {
+        if (!input.Dodge || !input.HasDirection || s.DodgeTicks > 0 || s.DodgeCooldown > 0 || p.DodgeTicks == 0)
+        {
+            // The cooldown counts the ticks after the dodge during which none may start.
+            if (s.DodgeCooldown > 0)
+            {
+                s.DodgeCooldown--;
+            }
+
+            return false;
+        }
+
+        s.DodgeTicks = p.DodgeTicks;
+        s.DodgeDirX = input.DirX;
+        s.DodgeDirY = input.DirY;
+        return true;
+    }
+
+    // During a dodge the input doesn't steer: speed bursts out and falls evenly to a stop, then the
+    // cooldown runs. Walls and bodies still stop it.
+    private static void DodgeVelocity(ref MovementState s, in TickParams p)
+    {
+        var elapsed = p.DodgeTicks - s.DodgeTicks;
+        var speed = Math.Max(0, p.DodgeStartSpeed - p.DodgeDecel * elapsed);
+        s.VX = s.DodgeDirX * speed / Fixed.DirUnit;
+        s.VY = s.DodgeDirY * speed / Fixed.DirUnit;
+
+        if (--s.DodgeTicks == 0)
+        {
+            s.DodgeCooldown = p.DodgeCooldownTicks;
+        }
     }
 
     private static void UpdateVelocity(ref MovementState s, in MovementInput input, in TickParams p)

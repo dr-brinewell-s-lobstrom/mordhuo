@@ -14,6 +14,16 @@ public struct MovementState
     /// <summary>UO direction 0-7 the sprite faces.</summary>
     public int Facing;
 
+    /// <summary>Ticks of dodge still to run (0: not dodging), then ticks before another may start.</summary>
+    public int DodgeTicks;
+
+    public int DodgeCooldown;
+
+    /// <summary>The dodge's direction, tile space, length Fixed.DirUnit.</summary>
+    public short DodgeDirX;
+
+    public short DodgeDirY;
+
     public int TileX => Fixed.Tile(X);
 
     public int TileY => Fixed.Tile(Y);
@@ -54,6 +64,9 @@ public struct MovementInput
 
     /// <summary>An attack is winding up or releasing: speed is capped at a share of walk speed, no sprint.</summary>
     public bool Attacking;
+
+    /// <summary>Start a dodge this tick, along DirX/DirY (ignored without a direction, mid-dodge or in cooldown).</summary>
+    public bool Dodge;
 
     public bool HasDirection => DirX != 0 || DirY != 0;
 
@@ -113,4 +126,7 @@ public struct StepResult
     public int StepDir;
 
     public bool Blocked;
+
+    /// <summary>A dodge started this tick (the host charges its stamina).</summary>
+    public bool DodgeStarted;
 }

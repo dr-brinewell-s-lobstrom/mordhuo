@@ -31,7 +31,8 @@ COLOURS = {"Windup": "#4a7bd0", "Charge": "#9a4ad0", "Release": "#d04a4a", "Reco
            "Flinch": "#e0e040", "ShieldRaise": "#5f9fdf", "ShieldHeld": "#2f6fbf", "ShieldRecovery": "#3f5f7f",
            "ThrowWindup": "#c08040"}
 EVENT_MARK = {"hit": "#ffffff", "parry": "#7fff9f", "miss": "#ff9f3f", "trade": "#ff40ff",
-              "guardbreak": "#ff4040", "chamber": "#ffd040", "morph": "#40d0ff", "clash": "#c0c0ff"}
+              "guardbreak": "#ff4040", "chamber": "#ffd040", "morph": "#40d0ff", "clash": "#c0c0ff",
+              "block": "#5f9fdf", "wall": "#a08060"}
 DIR_VECTORS = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)]
 
 
@@ -200,7 +201,10 @@ class Panel:
                             + (" COMBO" if e.get("combo") else ""), "#d04a4a"),
                  "parryup": (lambda: "PARRY", "#3fbf6f"), "feint": (lambda: "FEINT", "#d0a04a"),
                  "morph": (lambda: "MORPH > " + e["to"].upper(), "#40d0ff"),
-                 "shieldup": (lambda: "BLOCK UP", "#5f9fdf"), "shielddown": (lambda: "BLOCK DOWN", "#3f5f7f"),
+                 "shieldup": (lambda: "FIST BLOCK" if e.get("fist") else "BLOCK UP", "#5f9fdf"),
+                 "shielddown": (lambda: "BLOCK DOWN", "#3f5f7f"),
+                 "wall": (lambda: "STRUCK WALL", "#a08060"),
+                 "dodge": (lambda: "DODGE", "#40d0ff"),
                  "throwstart": (lambda: "THROW", "#c08040"), "drop": (lambda: "DROP", "#a0a0a0")}
 
         if actor == me and kind in flash:
@@ -233,8 +237,13 @@ class Panel:
             "feint": lambda: f"{a} feints ({e['ms']} ms back to stance)",
             "parryup": lambda: f"{a} raises a parry",
             "parrymiss": lambda: f"{a}'s parry caught nothing (locked out)",
-            "shieldup": lambda: f"{a} raises a held block (locks after the raise; R again lowers it)",
-            "shielddown": lambda: f"{a} lowers the held block",
+            "shieldup": lambda: f"{a} raises the fists (held while R is down; stops punches only)" if e.get("fist")
+                                else f"{a} raises a held block (locks after the raise; R again lowers it)",
+            "shielddown": lambda: f"{a} lowers the {'fists' if e.get('fist') else 'held block'}",
+            "block": lambda: f"{b} BLOCKED {a} with {'fists' if e.get('fist') else 'a shield'}: bounced off, "
+                             f"frame {e['frame']}, {e['relms']} ms into release",
+            "wall": lambda: f"{a}'s blade struck an obstacle (frame {e['frame']}) and recoiled",
+            "dodge": lambda: f"{a} dodges",
             "throwstart": lambda: f"{a} winds up a throw ({e['item']})",
             "throw": lambda: f"{a} throws {e['item']} ({e['weight']} st) at {e['speed']:.1f} tiles/s",
             "drop": lambda: f"{a} drops {e['item']}",
@@ -271,6 +280,7 @@ class Panel:
         key(124, 38, 30, "D", i.get("d"))
         key(158, 38, 30, "G", i.get("g"))
         key(10, 68, 76, "Shift", i.get("shift"))
+        key(92, 68, 96, "Space", i.get("space"), "#40d0ff")
 
         # Mouse: left and right buttons, the wheel between.
         mx = 190
@@ -288,8 +298,11 @@ class Panel:
         legend = ("war mode" if i.get("war") else "peace mode") + ("   CHAT OPEN (keys type)" if i.get("chat") else "")
         c.create_text(290, 12, text=legend, fill="#d04a4a" if i.get("war") else "#909090", anchor="nw",
                       font=("Consolas", 10, "bold"))
-        c.create_text(290, 32, text="L strike (hold: charge)   wheel up stab / down overhead   Q feint   R tap parry   "
+        c.create_text(290, 32, text="L strike (hold: charge)   wheel up stab / down overhead   Q feint   right tap: parry   "
                                     "other attack during windup: morph",
+                      fill="#707070", anchor="nw", font=("Consolas", 9))
+        c.create_text(290, 48, text="R hold: block (shield, or fists when empty-handed) / throw   Space + WASD: dodge   "
+                                    "E pick up   G drop",
                       fill="#707070", anchor="nw", font=("Consolas", 9))
         c.create_text(290, 48, text="WASD move (facing held on cursor)   Shift sprint   Ctrl crouch   R held block / throw   "
                                     "E pick up   G drop",

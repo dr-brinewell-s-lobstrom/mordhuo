@@ -1,24 +1,24 @@
-From 11ac276fd32a2d52865c62886b1b7ffd450dbcc4 Mon Sep 17 00:00:00 2001
+From 68d901e5b7167f84a7f5b59ada833928cc54d70d Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 17:17:59 -0700
+Date: Sat, 10 Oct 2026 22:47:49 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 21 commits on the mordhuo branch.
+Squashed from 22 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 250 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 476 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 509 ++++++++++++++++++
  .../Game/Managers/MordhuoProjectiles.cs       | 241 +++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 260 ++++++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 223 +++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 242 ++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 12 files changed, 1612 insertions(+), 5 deletions(-)
+ 12 files changed, 1664 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -376,7 +376,7 @@ index ad8a8514d..8fdec4cf4 100644
                  return false;
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
 new file mode 100644
-index 000000000..8b1cb6439
+index 000000000..d020a75c9
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
 @@ -0,0 +1,105 @@
@@ -406,7 +406,7 @@ index 000000000..8b1cb6439
 +        private static uint _lastSend;
 +
 +        // Raw key and button state, set each frame by the input sampler.
-+        public static bool W, A, S, D, Q, E, R, G, Shift, Ctrl, Lmb, Rmb, War, Chat;
++        public static bool W, A, S, D, Q, E, R, G, Space, Shift, Ctrl, Lmb, Rmb, War, Chat;
 +
 +        // Wheel notches since the last line.
 +        public static int WheelUp, WheelDown;
@@ -451,7 +451,7 @@ index 000000000..8b1cb6439
 +
 +            _lastSend = now;
 +            string line =
-+                $"{{\"k\":\"in\",\"w\":{B(W)},\"a\":{B(A)},\"s\":{B(S)},\"d\":{B(D)},\"q\":{B(Q)},\"e\":{B(E)},\"r\":{B(R)},\"g\":{B(G)}," +
++                $"{{\"k\":\"in\",\"w\":{B(W)},\"a\":{B(A)},\"s\":{B(S)},\"d\":{B(D)},\"q\":{B(Q)},\"e\":{B(E)},\"r\":{B(R)},\"g\":{B(G)},\"space\":{B(Space)}," +
 +                $"\"shift\":{B(Shift)},\"ctrl\":{B(Ctrl)},\"lmb\":{B(Lmb)},\"rmb\":{B(Rmb)},\"war\":{B(War)}," +
 +                $"\"chat\":{B(Chat)},\"wheelUp\":{WheelUp},\"wheelDown\":{WheelDown}}}\n";
 +            WheelUp = 0;
@@ -487,10 +487,10 @@ index 000000000..8b1cb6439
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..e33516cd8
+index 000000000..025fbbe17
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,476 @@
+@@ -0,0 +1,509 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -689,6 +689,15 @@ index 000000000..e33516cd8
 +                Facing = p.ReadUInt8()
 +            };
 +
++            // Appended by servers with the dodge: the dodge in progress, replayed exactly.
++            if (p.Remaining >= 6)
++            {
++                authoritative.DodgeTicks = p.ReadUInt8();
++                authoritative.DodgeCooldown = p.ReadUInt8();
++                authoritative.DodgeDirX = p.ReadInt16BE();
++                authoritative.DodgeDirY = p.ReadInt16BE();
++            }
++
 +            if (serial != world.Player.Serial)
 +            {
 +                MordhuoRemoteMovement.OnSnapshot(
@@ -785,6 +794,9 @@ index 000000000..e33516cd8
 +            writer.Dispose();
 +        }
 +
++        // A dodge asked for between ticks, sent with the next one.
++        private static bool _dodgePending;
++
 +        public static void Update(World world, MovementInput input)
 +        {
 +            if (!Active || world.Player == null)
@@ -809,6 +821,14 @@ index 000000000..e33516cd8
 +                input.FaceAim = input.HasAim;
 +            }
 +
++            // A dodge is asked for on one tick: hold the request until the next tick runs. Predict only
++            // what the server will allow: the stamina, and nothing under way (it slows).
++            if (input.Dodge)
++            {
++                _dodgePending = world.Player.Stamina >= _rawParams.DodgeStaminaCost && !world.Player.MordhuoActionSlows;
++                input.Dodge = false;
++            }
++
 +            GatherBodies(world);
 +
 +            while (_accumulator >= TickMs)
@@ -816,9 +836,17 @@ index 000000000..e33516cd8
 +                _accumulator -= TickMs;
 +                _previous = _state;
 +                _seq++;
-+                _history[_seq % HistorySize] = input;
-+                MovementSim.Step(ref _state, input, _params, _provider, _bodies.AsSpan(0, _bodyCount));
-+                SendInput(_seq, input);
++                var tickInput = input;
++
++                if (_dodgePending)
++                {
++                    tickInput.Dodge = true;
++                    _dodgePending = false;
++                }
++
++                _history[_seq % HistorySize] = tickInput;
++                MovementSim.Step(ref _state, tickInput, _params, _provider, _bodies.AsSpan(0, _bodyCount));
++                SendInput(_seq, tickInput);
 +            }
 +
 +            Present(world, _accumulator / TickMs);
@@ -849,6 +877,11 @@ index 000000000..e33516cd8
 +            if (input.Attacking)
 +            {
 +                flags |= Protocol.FlagAttacking;
++            }
++
++            if (input.Dodge)
++            {
++                flags |= Protocol.FlagDodge;
 +            }
 +
 +            var writer = new StackDataWriter(18);
@@ -1498,10 +1531,10 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..e6aa73b11 100644
+index 20953e874..b01b7af57 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,184 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,203 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -1519,7 +1552,8 @@ index 20953e874..e6aa73b11 100644
 +            _mordhuoFeintWasDown,
 +            _mordhuoShieldWasDown,
 +            _mordhuoPickupWasDown,
-+            _mordhuoDropWasDown;
++            _mordhuoDropWasDown,
++            _mordhuoDodgeWasDown;
 +        private uint _mordhuoRightDownTime;
 +
 +        // MORDHUO: the longest right-button hold that still parries on release (open question 5).
@@ -1623,6 +1657,12 @@ index 20953e874..e6aa73b11 100644
 +
 +            _mordhuoDropWasDown = g;
 +
++            // Space with a direction key dodges that way (war mode), on the press.
++            bool space = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_SPACE);
++            MordhuoInputFeed.Space = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_SPACE);
++            bool dodge = space && !_mordhuoDodgeWasDown && (w || a || s || d) && MordhuoCombatInput();
++            _mordhuoDodgeWasDown = space;
++
 +            // Screen space, y down. Keys and mouse each add a unit vector.
 +            double mx = (d ? 1 : 0) - (a ? 1 : 0);
 +            double my = (s ? 1 : 0) - (w ? 1 : 0);
@@ -1634,6 +1674,9 @@ index 20953e874..e6aa73b11 100644
 +                mx /= klen;
 +                my /= klen;
 +            }
++
++            double kx = mx;
++            double ky = my;
 +
 +            if (mouseMove)
 +            {
@@ -1658,6 +1701,15 @@ index 20953e874..e6aa73b11 100644
 +                .FromVector((long)((mx + my) * 4096), (long)((my - mx) * 4096), run)
 +                .WithAim(_mordhuoAimX + _mordhuoAimY, _mordhuoAimY - _mordhuoAimX, keyMove);
 +            input.Crouch = MordhuoMovement.CrouchHeld;
++
++            // A dodge goes where the keys point, whatever the mouse adds.
++            if (dodge && keyMove)
++            {
++                var keysOnly = Mordhuo.Sim.MovementInput.FromVector((long)((kx + ky) * 4096), (long)((ky - kx) * 4096), run);
++                input.DirX = keysOnly.DirX;
++                input.DirY = keysOnly.DirY;
++                input.Dodge = true;
++            }
 +
 +            // How far the cursor is, in tiles: a tile step moves 22 px across and 22 px down.
 +            double aimTilesX = (_mordhuoAimX + _mordhuoAimY) / 44.0;
@@ -1686,7 +1738,7 @@ index 20953e874..e6aa73b11 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +515,13 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +534,13 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -1700,7 +1752,7 @@ index 20953e874..e6aa73b11 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +574,13 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +593,13 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1714,7 +1766,7 @@ index 20953e874..e6aa73b11 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +611,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +630,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -1724,7 +1776,7 @@ index 20953e874..e6aa73b11 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +938,12 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +957,12 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -1737,7 +1789,7 @@ index 20953e874..e6aa73b11 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1025,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1044,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -1745,7 +1797,7 @@ index 20953e874..e6aa73b11 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1041,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1060,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -1758,7 +1810,7 @@ index 20953e874..e6aa73b11 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1178,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1197,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -1774,7 +1826,7 @@ index 20953e874..e6aa73b11 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1203,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1222,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  

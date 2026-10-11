@@ -94,9 +94,10 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 | **Tab** | War mode on and off |
 | **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go |
 | **Wheel up / down** | Stab / overhead |
-| **Right click, quick tap** | Parry toward the cursor. Blocks blows from the front and sides, not from right behind you |
+| **Right click, quick tap** | Parry toward the cursor. Blocks blows from the front and sides, not from right behind you. Needs a weapon or shield in hand |
 | **Q** | Feint: cancel the attack you're winding up |
-| **R** | With a heater, kite or round shield: **hold** 1.5 s to raise a held block, which stays up while you move until you press R again. With a buckler, R throws it; with no shield, R throws your weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for heavy ones) |
+| **R** | With a heater, kite or round shield: **hold** 1.5 s to raise a held block, which stays up while you move until you press R again; blows bounce off it. With **empty hands**, hold R for a quick **fist block** that stops punches. With a buckler, R throws it; with a weapon and no shield, R throws the weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for heavy ones) |
+| **Space + W/A/S/D** | Dodge: a quick 1-tile slide in that direction, for stamina |
 | **E** | Pick up the item under the cursor (within 1.75 tiles) |
 | **G** | Drop what's in your hand |
 | **Enter** | Open and close the chat line, so typing doesn't move you |
@@ -112,6 +113,10 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   pressed during a release queues a **combo**.
 - **Chambers and clashes.** Answering a blow with the same attack at the very start of your own
   windup **chambers** it. Two releases at the same instant **clash**.
+- **Obstacles.** A swing that meets a wall or tree stops there and recoils, so wide strikes are
+  awkward in tight spaces and stabs come into their own.
+- **Fists.** Bare-handed, left click throws a swinging punch, wheel down an overhand and wheel up
+  a straight punch.
 - **Weapons.** Each UO weapon takes the timings, reach and costs of its closest Mordhau weapon.
   NPCs attack realtime players with the same timing, so you can parry and dodge them too.
 

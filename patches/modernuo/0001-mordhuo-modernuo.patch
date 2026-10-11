@@ -1,10 +1,10 @@
-From 8eb05a1ed2cc205ae73060e2a29a007a7687e310 Mon Sep 17 00:00:00 2001
+From 626842519ce0618e7cd3be6778b8c67f650b9a0f Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 10 Oct 2026 17:27:51 -0700
+Date: Sat, 10 Oct 2026 22:47:48 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 36 commits on the mordhuo branch.
+Squashed from 39 commits on the mordhuo branch.
 ---
  .../UOContent/Items/Containers/Container.cs   |    5 +-
  .../UOContent/Items/Shields/BaseShield.cs     |    6 +
@@ -14,19 +14,19 @@ Squashed from 36 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |   18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |   38 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  288 +++
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  521 +++++
- .../Mordhuo/Combat/MordhauDefaults.cs         |  237 +++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 1802 +++++++++++++++++
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  363 ++++
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  570 +++++
+ .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 1983 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  363 +++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |  166 ++
- .../Mordhuo/Movement/MordhuoMovement.cs       |  253 +++
- .../Mordhuo/Movement/MovementController.cs    |  324 +++
+ .../Mordhuo/Movement/MordhuoMovement.cs       |  254 +++
+ .../Mordhuo/Movement/MovementController.cs    |  344 +++
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |  165 ++
  .../Packets/IncomingMovementPackets.cs        |    6 +
  Projects/UOContent/UOContent.csproj           |    2 +
- 20 files changed, 4619 insertions(+), 2 deletions(-)
+ 20 files changed, 4870 insertions(+), 2 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -561,10 +561,10 @@ index 000000000..ed5358d1a
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..462166593
+index 000000000..5b46f57b8
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,521 @@
+@@ -0,0 +1,570 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -777,6 +777,43 @@ index 000000000..462166593
 +    public int ShieldBlockLastFrame { get; set; } = 1;
 +
 +    /// <summary>
++    ///     Fist block: R held with empty hands raises the fists over two frames, this fast (bare
++    ///     hands are quicker than a shield), held while R is down. It stops punches only; weapon
++    ///     blows and thrown items go through. A block, not a parry: the punch bounces off.
++    /// </summary>
++    public int FistBlockRaiseMs { get; set; } = 150;
++
++    /// <summary>Letting go of R lowers the fists over this long.</summary>
++    public int FistBlockRecoveryMs { get; set; } = 150;
++
++    /// <summary>The fist block pose: two frames of an animation group, raised and held.</summary>
++    public int FistBlockGroup { get; set; } = 30;
++
++    public int FistBlockFirstFrame { get; set; }
++
++    public int FistBlockLastFrame { get; set; } = 1;
++
++    /// <summary>
++    ///     Bare-handed, the three attacks are Mordhau's three punches, each on its own animation
++    ///     group (judged on ref/spritesheets/swings-fists.png): the strike a swinging punch (31,
++    ///     UO's wrestling punch), the overhead an overhand (11), the stab a straight punch (14).
++    /// </summary>
++    public int FistStrikeGroup { get; set; } = 31;
++
++    public int FistOverheadGroup { get; set; } = 11;
++
++    public int FistStabGroup { get; set; } = 14;
++
++    /// <summary>Sound of a blow stopped by a held shield (sword1.wav, a steel clash).</summary>
++    public int BlockSound { get; set; } = 0x23B;
++
++    /// <summary>Sound of a punch stopped by a fist block (hit10.wav).</summary>
++    public int FistBlockSound { get; set; } = 0x13E;
++
++    /// <summary>Sound of a blade stopped by a wall, tree or other solid obstacle (sword7.wav).</summary>
++    public int WorldHitSound { get; set; } = 0x23C;
++
++    /// <summary>
 +    ///     Throw (R with a buckler, or with no shield: the weapon). A windup, then the item leaves
 +    ///     the hand at eye level, slightly upward, under real gravity, its speed set so it lands
 +    ///     at its range: from ThrowRangeLightTiles for the lightest items to ThrowRangeHeavyTiles
@@ -958,6 +995,15 @@ index 000000000..462166593
 +    public int KnockbackParryCmPerSecond { get; set; } = 450;
 +
 +    /// <summary>
++    ///     A blow stopped by a held shield or fist block bounces off as if it struck a wall, pushing
++    ///     the attacker back this hard: harder than a parry, so it reads.
++    /// </summary>
++    public int KnockbackBlockCmPerSecond { get; set; } = 650;
++
++    /// <summary>A blade stopped by a wall or tree recoils the attacker this hard, away from the obstacle.</summary>
++    public int KnockbackWorldCmPerSecond { get; set; } = 250;
++
++    /// <summary>
 +    ///     Stamina regeneration for realtime players, which replaces pre-AOS UO's one point per 7 s.
 +    ///     It starts this long after the last swing's release or the last parry (measured at
 +    ///     2 s in Mordhau; its StaminaRegenDelay 1.3 is evidently not the whole story),
@@ -982,7 +1028,10 @@ index 000000000..462166593
 +
 +    public int BlockStaminaClampMax { get; set; } = 20;
 +
-+    /// <summary>A miss that strikes a wall costs this share of the miss cost (measured at 4 of 8 in Mordhau).</summary>
++    /// <summary>
++    ///     A swing whose blade meets a wall, tree or other solid obstacle stops there and goes to
++    ///     recovery (as in Mordhau), costing this share of the miss cost (measured at 4 of 8).
++    /// </summary>
 +    public double WorldMissStaminaFactor { get; set; } = 0.5;
 +
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
@@ -1088,7 +1137,7 @@ index 000000000..462166593
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs b/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
 new file mode 100644
-index 000000000..1e61b4dbb
+index 000000000..39c93cb3e
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
 @@ -0,0 +1,237 @@
@@ -1280,9 +1329,9 @@ index 000000000..1e61b4dbb
 +            },
 +            ["Fists"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 400, ComboMs = 600, ReleaseMs = 300, RecoveryMs = 500, LengthCm = 35, StaminaCost = 4, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 },
-+                Stab = new AttackTiming { WindupMs = 400, ComboMs = 600, ReleaseMs = 300, RecoveryMs = 500, LengthCm = 35, StaminaCost = 4, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 },
-+                Overhead = new AttackTiming { WindupMs = 400, ComboMs = 600, ReleaseMs = 300, RecoveryMs = 500, LengthCm = 35, StaminaCost = 4, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 }
++                Strike = new AttackTiming { WindupMs = 475, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 35, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 },
++                Stab = new AttackTiming { WindupMs = 450, ComboMs = 625, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 35, StaminaCost = 5, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 },
++                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 35, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 }
 +            },
 +        };
 +
@@ -1331,10 +1380,10 @@ index 000000000..1e61b4dbb
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..da0a3996a
+index 000000000..1437fc3bc
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,1802 @@
+@@ -0,0 +1,1983 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -1722,11 +1771,12 @@ index 000000000..da0a3996a
 +    /// <summary>
 +    ///     Right-button tap: raise a parry toward the aim. Allowed when idle, while flinching, right
 +    ///     after a successful parry, or out of a windup or charge (feinted into the parry, at the
-+    ///     feint's cost); not during a release, recovery, feint, or a missed parry's lockout.
++    ///     feint's cost); not during a release, recovery, feint, or a missed parry's lockout. A parry
++    ///     needs a weapon or shield in hand: empty hands only punch (and fist-block on R).
 +    /// </summary>
 +    public static void OnParry(Mobile m)
 +    {
-+        if (!CanAct(m))
++        if (!CanAct(m) || EmptyHanded(m))
 +        {
 +            return;
 +        }
@@ -1780,7 +1830,8 @@ index 000000000..da0a3996a
 +    /// <summary>
 +    ///     R in war mode. With a shield that can hold a block: holding R raises it over
 +    ///     ShieldBlockRaiseMs (letting go first cancels); once locked up it stays until R is pressed
-+    ///     again. Otherwise a press throws: a buckler first, then the weapon.
++    ///     again. With empty hands: a fist block, raised fast and held only while R is down.
++    ///     Otherwise a press throws: a buckler first, then the weapon.
 +    /// </summary>
 +    public static void OnShieldKey(Mobile m, bool down)
 +    {
@@ -1789,8 +1840,9 @@ index 000000000..da0a3996a
 +
 +        if (!down)
 +        {
-+            // Let go before it locked: cancel. Once held, letting go changes nothing.
-+            if (s?.Phase == Phase.ShieldRaise)
++            // Let go before it locked: cancel. A fist block drops as soon as R is let go; a locked
++            // shield block stays.
++            if (s != null && (s.Phase == Phase.ShieldRaise || s.FistBlock && s.Phase == Phase.ShieldHeld))
 +            {
 +                LowerShield(m, s, tick);
 +            }
@@ -1814,7 +1866,9 @@ index 000000000..da0a3996a
 +            return;
 +        }
 +
-+        if (Config.ShieldFor(m)?.CanHoldBlock != true)
++        var fist = EmptyHanded(m);
++
++        if (!fist && Config.ShieldFor(m)?.CanHoldBlock != true)
 +        {
 +            StartThrow(m, s, tick);
 +            return;
@@ -1830,15 +1884,26 @@ index 000000000..da0a3996a
 +            _states[m] = s;
 +        }
 +
++        var raiseMs = fist ? Config.FistBlockRaiseMs : Config.ShieldBlockRaiseMs;
++        s.FistBlock = fist;
 +        s.Phase = Phase.ShieldRaise;
 +        s.PhaseStarted = tick;
-+        s.PhaseEnds = tick + Ticks(Config.ShieldBlockRaiseMs);
++        s.PhaseEnds = tick + Ticks(raiseMs);
 +        TrackAim(m, s);
-+        SendAction(m, Config.ShieldBlockGroup, Config.ShieldBlockFirstFrame, Config.ShieldBlockLastFrame, Config.ShieldBlockRaiseMs, true, true, true);
++
++        if (fist)
++        {
++            SendAction(m, Config.FistBlockGroup, Config.FistBlockFirstFrame, Config.FistBlockLastFrame, raiseMs, true, true, true);
++        }
++        else
++        {
++            SendAction(m, Config.ShieldBlockGroup, Config.ShieldBlockFirstFrame, Config.ShieldBlockLastFrame, raiseMs, true, true, true);
++        }
 +
 +        if (MordhuoTelemetry.Active)
 +        {
-+            MordhuoTelemetry.Begin("shieldup", tick, m, null);
++            var w = MordhuoTelemetry.Begin("shieldup", tick, m, null);
++            w.WriteBoolean("fist", fist);
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -1920,14 +1985,24 @@ index 000000000..da0a3996a
 +
 +    private static void LowerShield(Mobile m, CombatState s, uint tick)
 +    {
++        var ms = s.FistBlock ? Config.FistBlockRecoveryMs : Config.ShieldBlockRecoveryMs;
 +        s.Phase = Phase.ShieldRecovery;
 +        s.PhaseStarted = tick;
-+        s.PhaseEnds = tick + Ticks(Config.ShieldBlockRecoveryMs);
-+        SendAction(m, Config.ShieldBlockGroup, Config.ShieldBlockLastFrame, Config.ShieldBlockFirstFrame, Config.ShieldBlockRecoveryMs, false);
++        s.PhaseEnds = tick + Ticks(ms);
++
++        if (s.FistBlock)
++        {
++            SendAction(m, Config.FistBlockGroup, Config.FistBlockLastFrame, Config.FistBlockFirstFrame, ms, false);
++        }
++        else
++        {
++            SendAction(m, Config.ShieldBlockGroup, Config.ShieldBlockLastFrame, Config.ShieldBlockFirstFrame, ms, false);
++        }
 +
 +        if (MordhuoTelemetry.Active)
 +        {
-+            MordhuoTelemetry.Begin("shielddown", tick, m, null);
++            var w = MordhuoTelemetry.Begin("shielddown", tick, m, null);
++            w.WriteBoolean("fist", s.FistBlock);
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -1975,6 +2050,33 @@ index 000000000..da0a3996a
 +                    input.FaceAim = input.HasAim;
 +                    break;
 +                }
++        }
++    }
++
++    /// <summary>
++    ///     A dodge (Space with a direction key, war mode) may start when nothing is under way that it
++    ///     would cut short: not mid-attack, parry, block, throw, feint or flinch. It costs
++    ///     DodgeStaminaCost (movement.json, so clients know it).
++    /// </summary>
++    public static bool CanDodge(Mobile m)
++    {
++        if (!CanAct(m) || m.Stam < Cost(MordhuoMovement.Params.DodgeStaminaCost))
++        {
++            return false;
++        }
++
++        return !_states.TryGetValue(m, out var s) ||
++               s.Phase is Phase.Done or Phase.Recovery or Phase.ParryRecovery or Phase.ShieldRecovery or Phase.Parried;
++    }
++
++    public static void OnDodge(Mobile m)
++    {
++        SpendStamina(m, Math.Min(m.Stam, Cost(MordhuoMovement.Params.DodgeStaminaCost)));
++
++        if (MordhuoTelemetry.Active)
++        {
++            MordhuoTelemetry.Begin("dodge", MordhuoMovement.CurrentTick, m, null);
++            MordhuoTelemetry.End();
 +        }
 +    }
 +
@@ -2124,24 +2226,28 @@ index 000000000..da0a3996a
 +                        CheckHit(m, s, tick);
 +                    }
 +
-+                    // CheckHit may have ended the release (parried).
-+                    if (s.Phase != Phase.Release || !due)
++                    // CheckHit may have ended the release (parried, blocked).
++                    if (s.Phase != Phase.Release)
 +                    {
 +                        return;
 +                    }
 +
-+                    // Whiffing costs time and stamina (Mordhau MissRecovery, MissStaminaCost); a blade
-+                    // stopped by a wall costs less (WorldMissStaminaFactor).
++                    // A blade that meets a wall or tree stops there, as in Mordhau.
++                    if (!s.Hit && SweepBlocked(m, s, tick, out var ox, out var oy))
++                    {
++                        OnStruckWorld(m, s, tick, ox, oy);
++                        return;
++                    }
++
++                    if (!due)
++                    {
++                        return;
++                    }
++
++                    // Whiffing costs time and stamina (Mordhau MissRecovery, MissStaminaCost).
 +                    if (!s.Hit && !s.Scripted)
 +                    {
-+                        var cost = Cost(s.Timing.StaminaCost);
-+
-+                        if (StruckWall(m, s))
-+                        {
-+                            cost = (int)Math.Round(cost * Config.WorldMissStaminaFactor);
-+                        }
-+
-+                        SpendStamina(m, Math.Min(m.Stam, cost));
++                        SpendStamina(m, Math.Min(m.Stam, Cost(s.Timing.StaminaCost)));
 +                    }
 +
 +                    // A queued attack chains straight on, skipping recovery.
@@ -2190,10 +2296,11 @@ index 000000000..da0a3996a
 +                }
 +            case Phase.ShieldHeld:
 +                {
-+                    // Held until R is pressed again; the shield turns with the cursor.
++                    // A shield is held until R is pressed again, fists while R is down; either turns with
++                    // the cursor, and drops if what blocks with it leaves the hands.
 +                    TrackAim(m, s);
 +
-+                    if (Config.ShieldFor(m)?.CanHoldBlock != true)
++                    if (s.FistBlock ? !EmptyHanded(m) : Config.ShieldFor(m)?.CanHoldBlock != true)
 +                    {
 +                        LowerShield(m, s, tick);
 +                    }
@@ -2415,6 +2522,21 @@ index 000000000..da0a3996a
 +            return;
 +        }
 +
++        if (TryBlock(best, m, s, tick, out var fistBlock))
++        {
++            if (MordhuoTelemetry.Active)
++            {
++                var w = MordhuoTelemetry.Begin("block", tick, m, best);
++                w.WriteBoolean("fist", fistBlock);
++                w.WriteNumber("frame", frame);
++                w.WriteNumber("relms", msIntoRelease);
++                MordhuoTelemetry.End();
++            }
++
++            OnBlocked(m, s, best, fistBlock, tick);
++            return;
++        }
++
 +        if (TryParry(best, m, s, tick))
 +        {
 +            if (MordhuoTelemetry.Active)
@@ -2460,17 +2582,24 @@ index 000000000..da0a3996a
 +        Flinch(best, m, s.Type, tick);
 +    }
 +
-+    // A raised parry stops a blow from anywhere but the rear blind cone, if the defender can pay
-+    // the drain; without the stamina the guard breaks and the blow lands (Mordhau would disarm).
-+    private static bool TryParry(Mobile defender, Mobile attacker, CombatState attack, uint tick)
++    // A held shield stops any blow from outside the rear blind cone; a fist block stops punches
++    // only. Either costs the block drain; without the stamina the guard breaks and the blow lands.
++    private static bool TryBlock(Mobile defender, Mobile attacker, CombatState attack, uint tick, out bool fist)
 +    {
-+        if (!_states.TryGetValue(defender, out var d) || d.Phase is not (Phase.Parry or Phase.ShieldHeld) ||
++        fist = false;
++
++        if (!_states.TryGetValue(defender, out var d) || d.Phase != Phase.ShieldHeld ||
 +            !Unit(d.AimX, d.AimY, out var px, out var py))
 +        {
 +            return false;
 +        }
 +
-+        var held = d.Phase == Phase.ShieldHeld;
++        fist = d.FistBlock;
++
++        if (fist && attack.Weapon is not (Fists or null))
++        {
++            return false;
++        }
 +
 +        MordhuoMovement.GetPosition(defender, out var dx0, out var dy0);
 +        MordhuoMovement.GetPosition(attacker, out var ax0, out var ay0);
@@ -2481,17 +2610,13 @@ index 000000000..da0a3996a
 +            return false;
 +        }
 +
-+        var drain = BlockDrain(defender, attack, held);
++        var drain = BlockDrain(defender, attack, !fist);
 +
 +        if (defender.Stam < drain)
 +        {
 +            SpendStamina(defender, defender.Stam);
 +            defender.SendMessage("Your guard is broken!");
-+
-+            if (held)
-+            {
-+                LowerShield(defender, d, tick);
-+            }
++            LowerShield(defender, d, tick);
 +
 +            if (MordhuoTelemetry.Active)
 +            {
@@ -2505,11 +2630,60 @@ index 000000000..da0a3996a
 +
 +        SpendStamina(defender, drain);
 +
-+        if (held)
++        if (!fist)
 +        {
 +            WearShield(defender, d, tick);
 +        }
 +
++        return true;
++    }
++
++    // A blocked blow bounces off as if it struck a wall: the swing stops and the attacker is
++    // pushed back hard. Not a parry: no flash, and the block simply stays up.
++    private static void OnBlocked(Mobile attacker, CombatState attack, Mobile defender, bool fist, uint tick)
++    {
++        attacker.PlaySound(fist ? Config.FistBlockSound : Config.BlockSound);
++        BeginRecovery(attacker, attack, tick, attack.Timing.RecoveryMs);
++        Knockback(attacker, defender, Config.KnockbackBlockCmPerSecond);
++    }
++
++    // A raised parry stops a blow from anywhere but the rear blind cone, if the defender can pay
++    // the drain; without the stamina the guard breaks and the blow lands (Mordhau would disarm).
++    private static bool TryParry(Mobile defender, Mobile attacker, CombatState attack, uint tick)
++    {
++        if (!_states.TryGetValue(defender, out var d) || d.Phase != Phase.Parry ||
++            !Unit(d.AimX, d.AimY, out var px, out var py))
++        {
++            return false;
++        }
++
++        MordhuoMovement.GetPosition(defender, out var dx0, out var dy0);
++        MordhuoMovement.GetPosition(attacker, out var ax0, out var ay0);
++
++        if (Unit(ax0 - dx0, ay0 - dy0, out var tx, out var ty) &&
++            tx * px + ty * py < -Math.Cos(Config.ParryBlindConeDegrees * Math.PI / 360.0))
++        {
++            return false;
++        }
++
++        var drain = BlockDrain(defender, attack, false);
++
++        if (defender.Stam < drain)
++        {
++            SpendStamina(defender, defender.Stam);
++            defender.SendMessage("Your guard is broken!");
++
++            if (MordhuoTelemetry.Active)
++            {
++                var w = MordhuoTelemetry.Begin("guardbreak", tick, attacker, defender);
++                w.WriteNumber("drain", drain);
++                MordhuoTelemetry.End();
++            }
++
++            return false;
++        }
++
++        SpendStamina(defender, drain);
 +        return true;
 +    }
 +
@@ -2627,24 +2801,17 @@ index 000000000..da0a3996a
 +        BeginRecovery(attacker, attack, tick, attack.Timing.RecoveryMs);
 +        Knockback(attacker, defender, Config.KnockbackParryCmPerSecond);
 +
-+        // The defender holds the guard a moment; another parry may follow at once. A held block
-+        // just stays up.
++        // The defender holds the guard a moment; another parry may follow at once.
 +        var d = _states[defender];
-+
-+        if (d.Phase == Phase.ShieldHeld)
-+        {
-+            return;
-+        }
-+
 +        d.Phase = Phase.Parried;
 +        d.PhaseEnds = tick + Ticks(Config.ParrySuccessRecoveryMs);
 +        d.PhaseStarted = tick;
 +    }
 +
-+    /// <summary>A thrown item reaching a body: a parry or held block facing it stops it (for stamina); else it hits.</summary>
++    /// <summary>A thrown item reaching a body: a parry or held shield facing it stops it (for stamina); else it hits.</summary>
 +    public static bool BlocksThrown(Mobile defender, Mobile thrower, uint tick)
 +    {
-+        if (!_states.TryGetValue(defender, out var d) || d.Phase is not (Phase.Parry or Phase.ShieldHeld) ||
++        if (!_states.TryGetValue(defender, out var d) || d.Phase is not (Phase.Parry or Phase.ShieldHeld) || d.FistBlock ||
 +            !Unit(d.AimX, d.AimY, out var px, out var py))
 +        {
 +            return false;
@@ -2773,11 +2940,14 @@ index 000000000..da0a3996a
 +        MordhuoMovement.GetPosition(mobile, out var mx, out var my);
 +        MordhuoMovement.GetPosition(from, out var fx, out var fy);
 +
-+        if (!Unit(mx - fx, my - fy, out var ux, out var uy))
++        if (Unit(mx - fx, my - fy, out var ux, out var uy))
 +        {
-+            return;
++            KnockbackAlong(c, ux, uy, cmPerSecond);
 +        }
++    }
 +
++    private static void KnockbackAlong(MovementController c, double ux, double uy, int cmPerSecond)
++    {
 +        var speed = cmPerSecond / (double)Config.TileCm / Fixed.TicksPerSecond * Fixed.One;
 +        c.AddVelocity((long)(ux * speed), (long)(uy * speed));
 +    }
@@ -2871,27 +3041,78 @@ index 000000000..da0a3996a
 +    private static bool ComboLocked(CombatState s) =>
 +        s.Combo && ElapsedMs(s, MordhuoMovement.CurrentTick) > Config.ComboFeintWindowMs;
 +
-+    // Did the swing run into a wall? Line of sight from the attacker to the weapon's full reach
-+    // along the aim, at chest height.
-+    private static bool StruckWall(Mobile m, CombatState s)
++    // Does the blade meet a wall, tree or other solid obstacle on this tick? Line of sight at chest
++    // height from the attacker to points across the attack's arc at this frame's reach (the whole
++    // arc for now; per-frame blade paths come with blade traces). Out: the blocked direction.
++    private static bool SweepBlocked(Mobile m, CombatState s, uint tick, out double ox, out double oy)
 +    {
-+        if (!Unit(s.AimX, s.AimY, out var ux, out var uy))
++        ox = 0;
++        oy = 0;
++        var share = Config.ReachShare(s.Group, CurrentFrame(s, tick));
++
++        if (share <= 0 || m.Map == null || !Unit(s.AimX, s.AimY, out var ux, out var uy))
 +        {
 +            return false;
 +        }
 +
-+        MordhuoMovement.GetPosition(m, out var ax, out var ay);
-+        var reach = (Config.ArmReachCm + s.Timing.LengthCm) / (double)Config.TileCm;
-+        var tx = (int)Math.Floor(ax / (double)Fixed.One + ux * reach);
-+        var ty = (int)Math.Floor(ay / (double)Fixed.One + uy * reach);
++        MordhuoMovement.GetPosition(m, out var ax0, out var ay0);
++        var ax = ax0 / (double)Fixed.One;
++        var ay = ay0 / (double)Fixed.One;
++        var reach = (Config.ArmReachCm + s.Timing.LengthCm) * share / Config.TileCm;
++        var half = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
++        var samples = half > 0.6 ? 5 : 3;
++        var from = new Point3D(m.X, m.Y, m.Z + 10);
 +
-+        if (tx == m.X && ty == m.Y)
++        for (var i = 0; i < samples; i++)
 +        {
-+            return false;
++            var a = -half + 2 * half * i / (samples - 1);
++            var dx = ux * Math.Cos(a) - uy * Math.Sin(a);
++            var dy = ux * Math.Sin(a) + uy * Math.Cos(a);
++            var tx = (int)Math.Floor(ax + dx * reach);
++            var ty = (int)Math.Floor(ay + dy * reach);
++
++            if (tx == m.X && ty == m.Y || m.Map.LineOfSight(from, new Point3D(tx, ty, m.Z + 10)))
++            {
++                continue;
++            }
++
++            ox = dx;
++            oy = dy;
++            return true;
 +        }
 +
-+        return !m.Map.LineOfSight(new Point3D(m.X, m.Y, m.Z + 10), new Point3D(tx, ty, m.Z + 10));
++        return false;
 +    }
++
++    // The blade struck an obstacle: the swing stops and recoils into recovery (with the miss
++    // recovery), costing the wall share of the miss cost; a queued combo is lost.
++    private static void OnStruckWorld(Mobile m, CombatState s, uint tick, double ox, double oy)
++    {
++        if (!s.Scripted)
++        {
++            SpendStamina(m, Math.Min(m.Stam, (int)Math.Round(Cost(s.Timing.StaminaCost) * Config.WorldMissStaminaFactor)));
++        }
++
++        m.PlaySound(Config.WorldHitSound);
++        s.QueuedType = -1;
++        BeginRecovery(m, s, tick, s.Timing.RecoveryMs + Config.MissRecoveryMs(s.Type));
++
++        if (MordhuoMovement.TryGetController(m, out var c))
++        {
++            KnockbackAlong(c, -ox, -oy, Config.KnockbackWorldCmPerSecond);
++        }
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("wall", tick, m, null);
++            w.WriteNumber("frame", CurrentFrame(s, tick));
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // Nothing in either hand: only punches, no parry; R raises the fists.
++    private static bool EmptyHanded(Mobile m) =>
++        m.FindItemOnLayer(Layer.OneHanded) == null && m.FindItemOnLayer(Layer.TwoHanded) == null;
 +
 +    private static string TypeName(int type) =>
 +        type switch
@@ -2987,13 +3208,18 @@ index 000000000..da0a3996a
 +        return true;
 +    }
 +
-+    // One-handed weapons use the 1H swings, two-handed the 2H ones, fists the unarmed punch
++    // One-handed weapons use the 1H swings, two-handed the 2H ones, fists the three punches
 +    // (MORDHUO.md §8.9). Every weapon has art for every swing.
 +    private static int AnimationGroup(BaseWeapon weapon, int type)
 +    {
 +        if (weapon is Fists or null)
 +        {
-+            return 31;
++            return type switch
++            {
++                Protocol.AttackStab     => Config.FistStabGroup,
++                Protocol.AttackOverhead => Config.FistOverheadGroup,
++                _                       => Config.FistStrikeGroup
++            };
 +        }
 +
 +        var twoHanded = weapon.Layer == Layer.TwoHanded;
@@ -3104,6 +3330,9 @@ index 000000000..da0a3996a
 +        // The item a throw windup will let go of.
 +        public Item ThrowItem;
 +
++        // A held block made with bare fists: stops punches only, held while R is down.
++        public bool FistBlock;
++
 +        // Where the attack or parry points, tile space, length Fixed.DirUnit.
 +        public short AimX;
 +        public short AimY;
@@ -3130,6 +3359,7 @@ index 000000000..da0a3996a
 +            QueuedType = -1;
 +            QueuedHeld = false;
 +            ThrowItem = null;
++            FistBlock = false;
 +            WindupMs = 0;
 +            AimX = 0;
 +            AimY = 0;
@@ -4067,10 +4297,10 @@ index 000000000..ab3ec1fa1
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..70867789d
+index 000000000..3d7fd7b95
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,254 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -4250,6 +4480,7 @@ index 000000000..70867789d
 +                        .WithAim(aimX, aimY, (flags & Protocol.FlagFaceAim) != 0);
 +                    input.Crouch = (flags & Protocol.FlagCrouch) != 0;
 +                    input.Attacking = (flags & Protocol.FlagAttacking) != 0;
++                    input.Dodge = (flags & Protocol.FlagDodge) != 0;
 +                    input.AimDistance = reader.Remaining >= 2 ? reader.ReadUInt16() : (ushort)0;
 +                    controller.EnqueueInput(seq, input);
 +                    break;
@@ -4326,10 +4557,10 @@ index 000000000..70867789d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..fe95bc1e3
+index 000000000..563bb2fc6
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,344 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -4423,14 +4654,23 @@ index 000000000..fe95bc1e3
 +
 +        for (var i = 0; i < steps; i++)
 +        {
++            // Starved: keep applying the last input; the client's reconciliation absorbs the tick. A
++            // dodge is a one-tick request, so a repeated input never dodges again.
++            var input = _lastInput;
++
 +            if (_inputs.TryDequeue(out var next))
 +            {
-+                _lastInput = next.Input;
++                input = next.Input;
++                _lastInput = input;
++                _lastInput.Dodge = false;
 +                _ackSeq = next.Seq;
 +            }
 +
-+            // Starved: keep applying the last input; the client's reconciliation absorbs the tick.
-+            var input = _lastInput;
++            if (input.Dodge && !Combat.MordhuoCombat.CanDodge(_mobile))
++            {
++                input.Dodge = false;
++            }
++
 +            Combat.MordhuoCombat.ShapeInput(_mobile, ref input);
 +            Advance(input);
 +        }
@@ -4445,6 +4685,11 @@ index 000000000..fe95bc1e3
 +    {
 +        var before = _state;
 +        var result = MovementSim.Step(ref _state, input, MordhuoMovement.TickParams, _provider, _bodies.AsSpan(0, _bodyCount));
++
++        if (result.DodgeStarted)
++        {
++            Combat.MordhuoCombat.OnDodge(_mobile);
++        }
 +
 +        if (result.StepDir < 0)
 +        {
@@ -4596,7 +4841,7 @@ index 000000000..fe95bc1e3
 +
 +    private void SendSnapshots(uint tick)
 +    {
-+        const int length = 3 + 1 + 4 + 1 + 2 + 4 + 8 + 8 + 1 + 4 + 4 + 1;
++        const int length = 3 + 1 + 4 + 1 + 2 + 4 + 8 + 8 + 1 + 4 + 4 + 1 + 1 + 1 + 2 + 2;
 +
 +        byte flags = 0;
 +
@@ -4641,6 +4886,12 @@ index 000000000..fe95bc1e3
 +        writer.Write((int)_state.VX);
 +        writer.Write((int)_state.VY);
 +        writer.Write((byte)_state.Facing);
++
++        // Appended: the dodge in progress, so the owner's prediction replays it exactly.
++        writer.Write((byte)_state.DodgeTicks);
++        writer.Write((byte)_state.DodgeCooldown);
++        writer.Write(_state.DodgeDirX);
++        writer.Write(_state.DodgeDirY);
 +    }
 +
 +    /// <summary>The simulation's tile always equals the mobile's, so the engine's own walk check answers.</summary>

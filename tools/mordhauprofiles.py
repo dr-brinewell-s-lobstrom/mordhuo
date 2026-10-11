@@ -45,9 +45,13 @@ WEAPON_MAP = {
 HIT_REWARD_5 = {"Dagger", "Short Sword", "Cleaver", "Quarter Staff", "Training Sword", "Axe", "Rapier",
                 "Short Spear", "War Axe", "Battle Axe"}
 
-# Bare hands: not in the sheet. A quick, short punch; a guess to tune.
-FISTS = {"windup": 400, "combo": 600, "release": 300, "recovery": 500, "length": 35, "miss": 4,
-         "drain": 10, "negation": 4}
+# Bare hands: not in the sheet. From Mordhau's BP_FistsWeapon (StrikeAttack, StabAttack: windup,
+# release, ComboWindupIncrease 0.175, MissStaminaCost 9 / 5); recovery 700 as every sheet weapon.
+# Length, drain and negation aren't overridden there: guesses to tune.
+FISTS_STRIKE = {"windup": 475, "combo": 650, "release": 450, "recovery": 700, "length": 35, "miss": 9,
+                "drain": 10, "negation": 4}
+FISTS_STAB = {"windup": 450, "combo": 625, "release": 325, "recovery": 700, "length": 35, "miss": 5,
+              "drain": 10, "negation": 4}
 
 
 def ms(text):
@@ -90,8 +94,8 @@ def main():
     swing = read_table(rows, headers[0])
     stab = read_table(rows, headers[1])
 
-    swing["Fists"] = FISTS
-    stab["Fists"] = FISTS
+    swing["Fists"] = FISTS_STRIKE
+    stab["Fists"] = FISTS_STAB
 
     missing = sorted(set(WEAPON_MAP.values()) - set(swing))
     if missing:

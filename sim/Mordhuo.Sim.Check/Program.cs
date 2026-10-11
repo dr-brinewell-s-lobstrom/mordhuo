@@ -27,6 +27,10 @@ Check("a body can't be walked through", BodyBlocks());
 Check("walking into a body glides around it", BodyGlide());
 Check("moving, facing ignores the aim", FacingMovingIgnoresAim());
 Check("face-aim holds facing while backpedalling", FacingAimWhileBackpedal());
+Report("dodge from rest", DodgeReport());
+Check("a dodge covers its distance, then stops", DodgeDistance());
+Check("no second dodge until the cooldown ends", DodgeCooldown());
+Check("a wall stops a dodge at the tile edge", DodgeWall());
 
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 1;
@@ -312,6 +316,67 @@ void Check(string name, bool ok)
     {
         failures++;
     }
+}
+
+// From rest, one tick asks for a dodge east; no input after. Returns the distance covered.
+long DodgeEast(IStepProvider provider, out MovementState end, out int startedCount, int ticks)
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var start = s.X;
+    startedCount = 0;
+
+    for (var i = 0; i < ticks; i++)
+    {
+        var input = i == 0 ? MovementInput.FromVector(1, 0, false) : default;
+        input.Dodge = i == 0;
+
+        if (MovementSim.Step(ref s, input, p, provider).DodgeStarted)
+        {
+            startedCount++;
+        }
+    }
+
+    end = s;
+    return s.X - start;
+}
+
+string DodgeReport()
+{
+    var distance = DodgeEast(open, out _, out _, p.DodgeTicks);
+    return $"{Tiles(distance):F2} tiles in {p.DodgeTicks / (double)Fixed.TicksPerSecond:F3} s, " +
+           $"peak {TilesPerSecond(p.DodgeStartSpeed):F2} tiles/s, cooldown {p.DodgeCooldownTicks / (double)Fixed.TicksPerSecond:F2} s";
+}
+
+bool DodgeDistance()
+{
+    var distance = DodgeEast(open, out var end, out var started, p.DodgeTicks + 30);
+    return started == 1 && Math.Abs(Tiles(distance) - 1.0) < 0.05 && end.VX == 0 && end.DodgeTicks == 0;
+}
+
+bool DodgeCooldown()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var ask = MovementInput.FromVector(1, 0, false);
+    ask.Dodge = true;
+    var starts = 0;
+
+    // Asking every tick: one dodge, then nothing until the cooldown has run out.
+    for (var i = 0; i < p.DodgeTicks + p.DodgeCooldownTicks; i++)
+    {
+        if (MovementSim.Step(ref s, ask, p, open).DodgeStarted)
+        {
+            starts++;
+        }
+    }
+
+    var again = MovementSim.Step(ref s, ask, p, open).DodgeStarted;
+    return starts == 1 && again;
+}
+
+bool DodgeWall()
+{
+    DodgeEast(new WallAtX(101), out var end, out _, p.DodgeTicks + 10);
+    return end.TileX == 100 && end.X == ((long)101 << Fixed.Shift) - 1 && end.VX == 0;
 }
 
 internal sealed class OpenField : IStepProvider

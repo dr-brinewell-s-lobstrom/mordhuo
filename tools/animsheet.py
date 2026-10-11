@@ -10,7 +10,9 @@ Writes into out_dir, which should hold nothing but these sheets:
                                      a row per direction
   swings-<weapon>.png                one weapon drawn through all six melee swing groups, from the
                                      side and from a 3/4 view, to judge borrowed swings (a stab for
-                                     a sword, an overhead for an axe; MORDHUO.md §8.9)
+                                     a sword, an overhead for an axe; MORDHUO.md §8.9). swings-fists:
+                                     bare hands through the swings and the wrestling punch, to pick
+                                     the three punches
 
 Every layer of a frame is drawn on the same anchor, as the client does, so poses line up. The
 weapon is drawn over the body; the client does the same. Stored direction 0 faces the viewer;
@@ -57,6 +59,7 @@ SWING_WEAPONS = [
     ("katana", 0x13FF, 9), ("broadsword", 0x0F5E, 9), ("kryss", 0x1401, 10), ("mace", 0x0F5C, 11),
     ("warhammer", 0x1439, 12), ("quarterstaff", 0x0E89, 12), ("battleaxe", 0x0F47, 13),
     ("halberd", 0x143E, 13), ("spear", 0x0F62, 14),
+    ("fists", None, 31),
 ]
 SWING_DIRECTIONS = [2, 1]
 
@@ -241,15 +244,18 @@ def attacks(anims, tiledata, out_dir, scale, body):
         sheet.save(os.path.join(out_dir, f"attack-{group:02d}-{weapon}.png"), scale)
 
     for weapon, item_id, native in SWING_WEAPONS:
-        anim = item_anim_id(tiledata, item_id)
-        sheet = Sheet(f"{weapon} (item 0x{item_id:04X}) through every melee swing   native: {native} {WEAPON_ANIMATION[native]}",
-                      len(MELEE_SWINGS) * len(SWING_DIRECTIONS), 7)
+        anim = item_anim_id(tiledata, item_id) if item_id else None
+        groups = MELEE_SWINGS + ([native] if native not in MELEE_SWINGS else [])
+        what = f"item 0x{item_id:04X}" if item_id else "bare hands"
+        sheet = Sheet(f"{weapon} ({what}) through every melee swing   native: {native} {WEAPON_ANIMATION.get(native, PEOPLE_GROUPS[native])}",
+                      len(groups) * len(SWING_DIRECTIONS), 7)
         r = 0
 
-        for group in MELEE_SWINGS:
+        for group in groups:
             for d in SWING_DIRECTIONS:
-                label = f"{group:2d} {WEAPON_ANIMATION[group]}" + ("  (native)" if group == native else "")
-                sheet.row(r, label, DIRECTION_SHORT[d], [anims.frames(body, group, d), anims.frames(anim, group, d)])
+                label = f"{group:2d} {WEAPON_ANIMATION.get(group, PEOPLE_GROUPS[group])}" + ("  (native)" if group == native else "")
+                layers = [anims.frames(body, group, d)] + ([anims.frames(anim, group, d)] if anim else [])
+                sheet.row(r, label, DIRECTION_SHORT[d], layers)
                 r += 1
 
         sheet.save(os.path.join(out_dir, f"swings-{weapon}.png"), scale)

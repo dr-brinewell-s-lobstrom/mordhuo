@@ -101,6 +101,7 @@ public static class Protocol
     public const byte FlagFaceAim = 0x02;
     public const byte FlagCrouch = 0x04;
     public const byte FlagAttacking = 0x08;
+    public const byte FlagDodge = 0x10;
 
     // Snapshot flags.
     public const byte FlagTeleport = 0x01;
