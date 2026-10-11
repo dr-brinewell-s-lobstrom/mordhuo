@@ -1,11 +1,13 @@
-From b7f4aabb78dcf6abb7fc286af1aa5f5f84bb1f6e Mon Sep 17 00:00:00 2001
+From bd7ab5532b084a1af6fe1c214511281954263b7a Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 09:25:34 -0700
+Date: Sun, 11 Oct 2026 09:37:03 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 33 commits on the mordhuo branch.
+Squashed from 34 commits on the mordhuo branch.
 ---
+ src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
+ src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
@@ -19,12 +21,92 @@ Squashed from 33 commits on the mordhuo branch.
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 13 files changed, 1963 insertions(+), 5 deletions(-)
+ 15 files changed, 1987 insertions(+), 7 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 
+diff --git a/src/ClassicUO.Assets/ProfessionLoader.cs b/src/ClassicUO.Assets/ProfessionLoader.cs
+index 21efffe3d..99f86ab1c 100644
+--- a/src/ClassicUO.Assets/ProfessionLoader.cs
++++ b/src/ClassicUO.Assets/ProfessionLoader.cs
+@@ -149,6 +149,10 @@ namespace ClassicUO.Assets
+             int[,] skillIndex = new int[4, 2] { { 0xFF, 0 }, { 0xFF, 0 }, { 0xFF, 0 }, { 0xFF, 0 } };
+             int[] stats = new int[3] { 0, 0, 0 };
+ 
++            // MORDHUO: a profession that names a skill the shard doesn't have (Necromancer, Paladin, Samurai,
++            // Ninja: AOS and later, see SkillsLoader.MordhuoSkillCount) isn't offered.
++            bool missingSkill = false;
++
+             bool exit = false;
+ 
+             while (!file.IsEOF() && !exit)
+@@ -256,18 +260,26 @@ namespace ClassicUO.Assets
+                                 }
+                             }
+ 
++                            bool found = false;
++
+                             for (int j = 0; j < FileManager.Skills.SkillsCount; j++)
+                             {
+                                 var skill = FileManager.Skills.Skills[j];
+ 
+-                                if (strings[1] == skill.Name || ((SkillEntry.HardCodedName) skill.Index).ToString().ToLower() == strings[1].ToLower())
++                                // MORDHUO: the hard-coded names have no spaces ("EvaluateIntelligence"), the file's
++                                // do ("Evaluate Intelligence"), so compare without them.
++                                if (strings[1] == skill.Name ||
++                                    ((SkillEntry.HardCodedName) skill.Index).ToString().ToLower() == strings[1].Replace(" ", "").ToLower())
+                                 {
+                                     skillIndex[idx, 0] = j;
+                                     int.TryParse(strings[2], out skillIndex[idx, 1]);
++                                    found = true;
+ 
+                                     break;
+                                 }
+                             }
++
++                            missingSkill |= !found;
+                         }
+ 
+                         break;
+@@ -329,7 +341,7 @@ namespace ClassicUO.Assets
+ 
+                 list = new List<ProfessionInfo>();
+             }
+-            else if (type == PROF_TYPE.PROFESSION)
++            else if (type == PROF_TYPE.PROFESSION && !missingSkill)
+             {
+                 info = new ProfessionInfo(FileManager.Version)
+                 {
+diff --git a/src/ClassicUO.Assets/SkillsLoader.cs b/src/ClassicUO.Assets/SkillsLoader.cs
+index cc902a832..107487e98 100644
+--- a/src/ClassicUO.Assets/SkillsLoader.cs
++++ b/src/ClassicUO.Assets/SkillsLoader.cs
+@@ -18,6 +18,11 @@ namespace ClassicUO.Assets
+         }
+ 
+         public int SkillsCount => Skills.Count;
++
++        // MORDHUO: a pre-UO:R shard has the first 49 skills only (Alchemy through Mining, then Meditation,
++        // Stealth and Remove Trap); Necromancy, Focus, Chivalry and the later skills came with AOS and
++        // after. The server still keeps them (content code reads them), but they aren't shown or chosen.
++        public const int MordhuoSkillCount = 49;
+         public readonly List<SkillEntry> Skills = new List<SkillEntry>();
+         public readonly List<SkillEntry> SortedSkills = new List<SkillEntry>();
+ 
+@@ -51,6 +56,11 @@ namespace ClassicUO.Assets
+                 _file.Read(buf.AsSpan(0, entry.Length - 1));
+                 var name = Encoding.ASCII.GetString(buf.AsSpan(0, entry.Length - 1)).TrimEnd('\0');
+ 
++                if (count >= MordhuoSkillCount)
++                {
++                    break;
++                }
++
+                 Skills.Add(new SkillEntry(count++, name, hasAction));
+             }
+ 
 diff --git a/src/ClassicUO.Client/ClassicUO.Client.csproj b/src/ClassicUO.Client/ClassicUO.Client.csproj
 index c2de090aa..4a02cc1a8 100644
 --- a/src/ClassicUO.Client/ClassicUO.Client.csproj
