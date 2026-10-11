@@ -1,25 +1,25 @@
-From 1f401f894a2c78b279712193d963cc116511d9a6 Mon Sep 17 00:00:00 2001
+From b7f4aabb78dcf6abb7fc286af1aa5f5f84bb1f6e Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 09:16:34 -0700
+Date: Sun, 11 Oct 2026 09:25:34 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 32 commits on the mordhuo branch.
+Squashed from 33 commits on the mordhuo branch.
 ---
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
- .../Game/GameObjects/Views/GameEffectView.cs  |  13 +
+ .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
  .../Game/Managers/MordhuoMovement.cs          | 527 ++++++++++++++++++
- .../Game/Managers/MordhuoProjectiles.cs       | 336 +++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 421 ++++++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  .../Network/PacketHandlers.cs                 |  39 +-
- 13 files changed, 1873 insertions(+), 5 deletions(-)
+ 13 files changed, 1963 insertions(+), 5 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -379,7 +379,7 @@ index ad8a8514d..8fdec4cf4 100644
              {
                  return false;
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs
-index 4b3508540..873807ecd 100644
+index 4b3508540..c3026fc02 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Views/GameEffectView.cs
 @@ -87,6 +87,9 @@ namespace ClassicUO.Game.GameObjects
@@ -392,18 +392,23 @@ index 4b3508540..873807ecd 100644
          public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
          {
              if (IsDestroyed || !AllowedToDraw)
-@@ -104,6 +107,16 @@ namespace ClassicUO.Game.GameObjects
+@@ -104,6 +107,21 @@ namespace ClassicUO.Game.GameObjects
              posX += (int)Offset.X;
              posY += (int)(Offset.Z + Offset.Y);
  
-+            // MORDHUO: an effect on a mobile (a spell on someone) is centred on their centre of mass,
-+            // MORDHUO_CENTRE_MASS_PX above their drawn feet, instead of standing on their tile (which put
-+            // its centre about the head). The art's centre falls at y + 44 - height / 2 (DrawStaticAnimated);
-+            // the feet at posY + 22 + Offset.Y - Offset.Z - 3, as MobileView draws a mobile.
++            // MORDHUO: an effect on a mobile (a spell on someone) puts its bright spot on their centre of
++            // mass, MORDHUO_CENTRE_MASS_PX above their drawn feet, instead of standing on their tile (which
++            // put it about the head). A frame's bottom centre falls at (x + 22, y + 44) (DrawStaticAnimated)
++            // and the bright spot sits at the anchor from there; the feet are at
++            // posY + 22 + Offset.Y - Offset.Z - 3, as MobileView draws a mobile.
 +            if (this is FixedEffect && Source is Mobile && Managers.MordhuoMovement.Active)
 +            {
-+                ref readonly var centred = ref Client.Game.UO.Arts.GetArt(AnimationGraphic);
-+                posY += centred.UV.Height / 2 - 25 - MORDHUO_CENTRE_MASS_PX - 2 * (int)Offset.Z;
++                var anchor = Managers.MordhuoEffectAnchors.Get(Graphic);
++
++                // A column rising from the ground (anchor at its base) stands at the feet instead.
++                int lift = anchor == Microsoft.Xna.Framework.Vector2.Zero ? 0 : MORDHUO_CENTRE_MASS_PX;
++                posX -= (int)Math.Round(anchor.X);
++                posY += -25 - lift - (int)Math.Round(anchor.Y) - 2 * (int)Offset.Z;
 +            }
 +
              ushort hue = Hue;
@@ -1055,10 +1060,10 @@ index 000000000..eb8c14c2c
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..67c72481e
+index 000000000..49996b163
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,421 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
@@ -1301,6 +1306,77 @@ index 000000000..67c72481e
 +        }
 +    }
 +
++    /// <summary>
++    ///     Where an effect's bright spot is, so it can be put on a point (or, for a column rising from the
++    ///     ground, its base, see _grounded): the brightness-weighted centre
++    ///     of its art across all its animation frames, weighted hard toward the brightest pixels, measured
++    ///     from each frame's bottom centre (the point UO lines an animation's frames up on). Computed
++    ///     once per effect from the art's pixels and kept.
++    /// </summary>
++    internal static class MordhuoEffectAnchors
++    {
++        private static readonly Dictionary<ushort, Vector2> _anchors = new Dictionary<ushort, Vector2>();
++
++        // Columns that rise from the ground (Flame Strike's fire): they stand on the point, not centred on
++        // it, since their bright part climbs as they grow.
++        private static readonly HashSet<ushort> _grounded = new HashSet<ushort> { 0x3709 };
++
++        public static unsafe Vector2 Get(ushort graphic)
++        {
++            if (_anchors.TryGetValue(graphic, out Vector2 anchor))
++            {
++                return anchor;
++            }
++
++            if (_grounded.Contains(graphic))
++            {
++                _anchors[graphic] = Vector2.Zero;
++                return Vector2.Zero;
++            }
++
++            var animData = Client.Game.UO.FileManager.AnimData.CalculateCurrentGraphic(graphic);
++            int frames = Math.Max(1, (int)animData.FrameCount);
++            double sum = 0, sx = 0, sy = 0, fallbackY = 0;
++
++            for (int f = 0; f < frames; f++)
++            {
++                int frameGraphic = graphic + (animData.FrameCount != 0 ? animData.FrameData[f] : 0);
++                var art = Client.Game.UO.FileManager.Arts.GetArt((uint)(frameGraphic + 0x4000));
++
++                if (art.Pixels.IsEmpty || art.Width <= 0 || art.Height <= 0)
++                {
++                    continue;
++                }
++
++                fallbackY = -art.Height / 2.0;
++
++                for (int y = 0; y < art.Height; y++)
++                {
++                    for (int x = 0; x < art.Width; x++)
++                    {
++                        uint pixel = art.Pixels[y * art.Width + x];
++
++                        if ((pixel >> 24) == 0)
++                        {
++                            continue;
++                        }
++
++                        double brightness = ((pixel & 0xFF) + ((pixel >> 8) & 0xFF) + ((pixel >> 16) & 0xFF)) / 765.0;
++                        double weight = Math.Pow(brightness, 6);
++                        sum += weight;
++                        sx += weight * (x + 0.5 - art.Width / 2.0);
++                        sy += weight * (y + 0.5 - art.Height);
++                    }
++                }
++            }
++
++            anchor = sum > 0 ? new Vector2((float)(sx / sum), (float)(sy / sum)) : new Vector2(0, (float)fallbackY);
++            _anchors[graphic] = anchor;
++
++            return anchor;
++        }
++    }
++
 +    /// <summary>An item's art drawn upright at a continuous position and height (MordhuoProjectiles).</summary>
 +    internal sealed class MordhuoProjectileEffect : GameEffect
 +    {
@@ -1316,12 +1392,16 @@ index 000000000..67c72481e
 +            IsEnabled = false;
 +        }
 +
-+        // Animated through its frames for its duration, then gone (as UO's own effects).
++        // Animated through its frames for its duration, then gone (as UO's own effects), its bright spot
++        // on the point.
 +        public MordhuoProjectileEffect(World world, ushort graphic, ushort hue, int durationMs, byte speed)
 +            : base(world, world.Effects, graphic, hue, durationMs, speed)
 +        {
 +            AnimationGraphic = graphic;
++            _anchored = true;
 +        }
++
++        private readonly bool _anchored;
 +
 +        public void Place(double x, double y, sbyte z, double heightTiles, float angle = 0)
 +        {
@@ -1374,13 +1454,23 @@ index 000000000..67c72481e
 +                batcher.SetBlendState(_multiply.Value);
 +            }
 +
++            // A projectile turns about its centre; an effect puts its bright spot on the point, every frame
++            // lined up on its bottom centre as UO lines them up.
++            Vector2 origin = new Vector2(art.UV.Width / 2f, art.UV.Height / 2f);
++
++            if (_anchored)
++            {
++                Vector2 anchor = MordhuoEffectAnchors.Get(Graphic);
++                origin = new Vector2(art.UV.Width / 2f + anchor.X, art.UV.Height + anchor.Y);
++            }
++
 +            batcher.Draw(
 +                art.Texture,
 +                new Vector2(posX + 22 + Offset.X, posY + 22 + Offset.Y),
 +                art.UV,
 +                hue,
 +                AngleToTarget,
-+                new Vector2(art.UV.Width / 2f, art.UV.Height / 2f),
++                origin,
 +                1f,
 +                SpriteEffects.None,
 +                depth + 0.5f
