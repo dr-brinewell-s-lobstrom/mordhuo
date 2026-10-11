@@ -1,10 +1,10 @@
-From b6ce773c5214c1e697201ad5bf8ad67b766b7ca0 Mon Sep 17 00:00:00 2001
+From a9012fda4a2657830cb8f423b1b789aa5b80d29a Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 08:35:06 -0700
+Date: Sun, 11 Oct 2026 09:08:31 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 49 commits on the mordhuo branch.
+Squashed from 50 commits on the mordhuo branch.
 ---
  Projects/UOContent/Accounting/Account.cs      |    3 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |    9 +-
@@ -21,8 +21,8 @@ Squashed from 49 commits on the mordhuo branch.
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |  289 ++
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  712 +++++
  .../Mordhuo/Combat/MordhauDefaults.cs         |  237 ++
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2559 +++++++++++++++++
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |  295 ++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs | 2564 +++++++++++++++++
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |  299 ++
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |  544 ++++
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |  171 ++
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |  204 ++
@@ -37,7 +37,7 @@ Squashed from 49 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |   24 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |   11 +-
  Projects/UOContent/UOContent.csproj           |    2 +
- 31 files changed, 6154 insertions(+), 22 deletions(-)
+ 31 files changed, 6163 insertions(+), 22 deletions(-)
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -1626,10 +1626,10 @@ index 000000000..0bebd731b
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..e42c6e5a4
+index 000000000..083e82e4a
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2559 @@
+@@ -0,0 +1,2564 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -2245,6 +2245,8 @@ index 000000000..e42c6e5a4
 +            s = new CombatState();
 +            _states[m] = s;
 +        }
++
++        m.RevealingAction();
 +
 +        s.Phase = Phase.ThrowWindup;
 +        s.PhaseStarted = tick;
@@ -3100,6 +3102,9 @@ index 000000000..e42c6e5a4
 +            s = new CombatState();
 +            _states[m] = s;
 +        }
++
++        // Drawing a bow reveals, as a swing does.
++        m.RevealingAction();
 +
 +        s.Phase = Phase.Draw;
 +        s.PhaseStarted = tick;
@@ -4191,10 +4196,10 @@ index 000000000..e42c6e5a4
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..1b0cedc2e
+index 000000000..f0cd307d8
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,299 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -4223,18 +4228,22 @@ index 000000000..1b0cedc2e
 +    private static CombatConfig Config => MordhuoCombat.Config;
 +
 +    // How a spell shows on its target (from each spell's own code), to show at an empty tile instead.
++    // Drawn from the ground: the effect art rises from there by itself (a body-height offset put
++    // them up in the air).
 +    private readonly record struct Visual(
 +        int ItemID, int Speed, int Duration, int Effect, int Sound, int ZOffset, bool Fixed = false, bool Bolt = false
 +    );
 +
-+    private const int Head = 16;
-+    private const int Waist = 8;
++    private const int Head = 0;
++    private const int Waist = 0;
 +
 +    private static readonly Dictionary<Type, Visual> _visuals = new()
 +    {
 +        [typeof(ClumsySpell)] = new Visual(0x3779, 10, 15, 5002, 0x1DF, Head),
 +        [typeof(FeeblemindSpell)] = new Visual(0x3779, 10, 15, 5004, 0x1E4, Head),
 +        [typeof(WeakenSpell)] = new Visual(0x3779, 10, 15, 5009, 0x1E6, Waist),
++        [typeof(ReactiveArmorSpell)] = new Visual(0x376A, 9, 32, 5008, 0x1F2, Waist),
++        [typeof(ProtectionSpell)] = new Visual(0x375A, 9, 20, 5016, 0x1ED, Waist),
 +        [typeof(HealSpell)] = new Visual(0x376A, 9, 32, 5005, 0x1F2, Waist),
 +        [typeof(NightSightSpell)] = new Visual(0x376A, 9, 32, 5007, 0x1E3, Waist),
 +        [typeof(AgilitySpell)] = new Visual(0x375A, 10, 15, 5010, 0x1E7, Waist),
