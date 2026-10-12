@@ -1,10 +1,10 @@
-From 8696a6ee8a57961e0c28cb48cf9a881377ed8f62 Mon Sep 17 00:00:00 2001
+From bd2edb53e728ff2e1b1f0ddbe86f4402c7b650b0 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 00:35:28 -0700
+Date: Mon, 12 Oct 2026 01:04:21 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 66 commits on the mordhuo branch.
+Squashed from 67 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -53,7 +53,7 @@ Squashed from 66 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   207 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
- .../Mordhuo/Movement/MovementController.cs    |   347 +
+ .../Mordhuo/Movement/MovementController.cs    |   376 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
@@ -65,7 +65,7 @@ Squashed from 66 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 59 files changed, 82624 insertions(+), 29 deletions(-)
+ 59 files changed, 82653 insertions(+), 29 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -82525,10 +82525,10 @@ index 000000000..7e056f604
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..c309eb421
+index 000000000..4ebd2375d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,376 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -82642,6 +82642,8 @@ index 000000000..c309eb421
 +            // Whether the rider is mounted is the server's to say, never the client's.
 +            input.Mounted = _mobile.Mounted;
 +
++            ApplyFatigue(ref input);
++
 +            Combat.MordhuoCombat.ShapeInput(_mobile, ref input);
 +            Advance(input);
 +        }
@@ -82650,6 +82652,33 @@ index 000000000..c309eb421
 +        UpdateRunning();
 +        Combat.MordhuoCombat.RegenStamina(_mobile, this, tick);
 +        SendSnapshots(tick);
++    }
++
++    // UO's fatigue (StaminaSystem), decided before the step instead of refused after it: a refused
++    // tile step reads as a wall, the body slides along it, and the client, predicting a straight run,
++    // is pulled back (twitching, rubber-banding; 2026-10-12). At 1 stamina or less a player walks (a
++    // running step below 10% costs an extra point, so 1 is refused too); at 0, overloaded or with
++    // stamina.cannotWalkWhenFatigued, the player stands. The client mirrors this from its own stamina.
++    private void ApplyFatigue(ref MovementInput input)
++    {
++        var m = _mobile;
++
++        if (!m.Player || !m.Alive || m.AccessLevel > AccessLevel.Player)
++        {
++            return;
++        }
++
++        if (m.Stam <= 0 && (Misc.StaminaSystem.CannotWalkWhenFatigued || Misc.StaminaSystem.IsOverloaded(m)))
++        {
++            input.DirX = 0;
++            input.DirY = 0;
++            input.Run = false;
++            input.Dodge = false;
++        }
++        else if (m.Stam <= 1 && Misc.StaminaSystem.CannotRunWhenFatigued)
++        {
++            input.Run = false;
++        }
 +    }
 +
 +    private void Advance(in MovementInput input)

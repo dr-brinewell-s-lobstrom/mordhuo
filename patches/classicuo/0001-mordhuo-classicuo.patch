@@ -1,33 +1,33 @@
-From 3c764068b744502c310841f7863aed4926515c63 Mon Sep 17 00:00:00 2001
+From 3c95187aee0515c68e0b88ae75bc9802e0b95aac Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 00:28:37 -0700
+Date: Mon, 12 Oct 2026 01:04:21 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 39 commits on the mordhuo branch.
+Squashed from 40 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
  src/ClassicUO.Bootstrap/src/Program.cs        |   4 +-
  src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
- .../Game/GameObjects/Mobile.cs                | 253 +++++++++
+ .../Game/GameObjects/Mobile.cs                | 253 ++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 537 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 552 ++++++++++++++++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 +++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 261 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 322 +++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  src/ClassicUO.Client/Main.cs                  |  83 ++-
  .../Network/PacketHandlers.cs                 |  39 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 21 files changed, 2250 insertions(+), 20 deletions(-)
+ 21 files changed, 2265 insertions(+), 20 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
@@ -651,10 +651,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..ba81567ea
+index 000000000..fefce5509
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,537 @@
+@@ -0,0 +1,552 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1012,6 +1012,21 @@ index 000000000..ba81567ea
 +
 +            // Riding scales speed as the server does; it decides from its own record of the mount.
 +            input.Mounted = world.Player.IsMounted;
++
++            // UO's fatigue, as the server applies it before each step (MovementController.ApplyFatigue):
++            // at 1 stamina or less, walk; at 0 and overloaded (weight over the maximum plus UO's 4-stone
++            // allowance), stand. Predicting a run the server refuses rubber-bands.
++            if (world.Player.Stamina <= 0 && world.Player.Weight > world.Player.WeightMax + 4)
++            {
++                input.DirX = 0;
++                input.DirY = 0;
++                input.Run = false;
++                input.Dodge = false;
++            }
++            else if (world.Player.Stamina <= 1)
++            {
++                input.Run = false;
++            }
 +
 +            GatherBodies(world);
 +
