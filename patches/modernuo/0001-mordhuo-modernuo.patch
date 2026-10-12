@@ -1,10 +1,10 @@
-From 96cf7d5205cc2c0a204403169cac135ea2925a60 Mon Sep 17 00:00:00 2001
+From b665ddfc3627c060ac0da1e067021e3f27153395 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 23:44:13 -0700
+Date: Sun, 11 Oct 2026 23:49:24 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 64 commits on the mordhuo branch.
+Squashed from 65 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -39,6 +39,7 @@ Squashed from 64 commits on the mordhuo branch.
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
  Projects/UOContent/Misc/Notoriety.cs          |    18 +
+ Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    41 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   293 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   712 +
@@ -49,7 +50,7 @@ Squashed from 64 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   199 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   207 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   347 +
@@ -64,7 +65,7 @@ Squashed from 64 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 58 files changed, 82541 insertions(+), 29 deletions(-)
+ 59 files changed, 82555 insertions(+), 29 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76393,6 +76394,23 @@ index f31ad3450..37e8309a2 100644
              return Notoriety.Innocent;
          }
  
+diff --git a/Projects/UOContent/Misc/RegenRates.cs b/Projects/UOContent/Misc/RegenRates.cs
+index 02ffc1e46..ff372351d 100644
+--- a/Projects/UOContent/Misc/RegenRates.cs
++++ b/Projects/UOContent/Misc/RegenRates.cs
+@@ -217,6 +217,12 @@ private static TimeSpan Mobile_ManaRegenRate(Mobile from)
+                 rate = Math.Clamp(rate, 0.5, 7.0);
+             }
+ 
++            // MORDHUO: players regenerate faster, by mordhuo.manaRegenMultiplier, after all of the above.
++            if (from.Player && Mordhuo.MordhuoRules.ManaRegenMultiplier > 0)
++            {
++                rate /= Mordhuo.MordhuoRules.ManaRegenMultiplier;
++            }
++
+             return TimeSpan.FromSeconds(rate);
+         }
+ 
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
 index a138371ba..16b4651c7 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
@@ -81792,10 +81810,10 @@ index 000000000..ef8ed2e60
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..b12946dd1
+index 000000000..4ec9291f7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,207 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81835,6 +81853,12 @@ index 000000000..b12946dd1
 +    /// <summary>False: no guards are ever called or sent, whatever a player's notoriety.</summary>
 +    public static bool GuardsEnabled { get; private set; }
 +
++    /// <summary>
++    /// A player's mana regenerates this many times faster, after UO's own scaling (Int, Meditation,
++    /// armor, active meditation) (Captain, 2026-10-11). Creatures keep UO's rate.
++    /// </summary>
++    public static double ManaRegenMultiplier { get; private set; }
++
 +    public static void Configure()
 +    {
 +        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
@@ -81842,14 +81866,16 @@ index 000000000..b12946dd1
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
 +        ResetStatsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetStatsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
++        ManaRegenMultiplier = ServerConfiguration.GetOrUpdateSetting("mordhuo.manaRegenMultiplier", 3.0);
 +
 +        logger.Information(
-+            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, stats reset on death {StatReset}, guards {Guards}",
++            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, stats reset on death {StatReset}, guards {Guards}, mana regen x{Mana}",
 +            SkillGainPerUse,
 +            StatCap,
 +            ResetSkillsOnDeath,
 +            ResetStatsOnDeath,
-+            GuardsEnabled ? "on" : "off"
++            GuardsEnabled ? "on" : "off",
++            ManaRegenMultiplier
 +        );
 +    }
 +
