@@ -70,7 +70,8 @@ you want to keep the world.
 ## First start
 
 1. **Server:** run `repos\ModernUO\Distribution\ModernUO.exe`. The first start asks you to
-   create the owner (administrator) account. Leave the window open; Ctrl-C saves and stops it.
+   create the owner (administrator) account. Leave the window open; Ctrl-C stops it. ModernUO
+   saves every 5 minutes but **not** on shutdown, so type `[save` in game before stopping it.
 2. **Client:** double-click `repos\ClassicUO\bin\Release\net10.0\cuo.exe`. Start it from its
    own folder, because it reads `settings.json` from the folder it's started in. Log in with the
    owner account. Any new name you log in with creates a player account.
