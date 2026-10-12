@@ -1,10 +1,10 @@
-From 08136647ff21a08d867329f0a36d527d480bf444 Mon Sep 17 00:00:00 2001
+From 71c008120e5f8c10fd6d591ce58cfdf3dc1f76a4 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 23:15:20 -0700
+Date: Sun, 11 Oct 2026 23:22:44 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 61 commits on the mordhuo branch.
+Squashed from 62 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -49,21 +49,21 @@ Squashed from 61 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   168 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   192 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   347 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
- Projects/UOContent/Skills/SkillCheck.cs       |    12 +-
+ Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
  Projects/UOContent/Spells/Base/Spell.cs       |    22 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 57 files changed, 82490 insertions(+), 26 deletions(-)
+ 57 files changed, 82516 insertions(+), 27 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -81784,10 +81784,10 @@ index 000000000..ef8ed2e60
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..c11b75eed
+index 000000000..5e75d6409
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,192 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81852,7 +81852,9 @@ index 000000000..c11b75eed
 +    /// A player attempted a skill (SkillCheck's four entry points call this for every attempt, before
 +    /// they return). The skill gains SkillGainPerUse if it's locked up. The 700 total still holds: at
 +    /// the cap, skills locked down give up exactly the room needed, as UO's atrophy did; with none,
-+    /// nothing is gained.
++    /// nothing is gained. Every gain raises each stat the skill trains (UO's StrGain, DexGain and
++    /// IntGain) by a point, with no roll and no wait (Captain, 2026-10-11); stat locks, statMax and
++    /// the cap apply.
 +    /// </summary>
 +    public static void OnSkillUse(Mobile from, Skill skill)
 +    {
@@ -81890,6 +81892,28 @@ index 000000000..c11b75eed
 +        if (toGain > 0)
 +        {
 +            skill.BaseFixedPoint += toGain;
++            GainStats(from, skill.Info);
++        }
++    }
++
++    // Straight to IncreaseStat: no wait between gains (several land in one tick: weapon skill, Tactics
++    // and Anatomy on one blow) and no random atrophy. It applies the locks and statMax, and at the
++    // stat cap lowers a stat locked down to make room.
++    private static void GainStats(Mobile from, SkillInfo info)
++    {
++        if (info.StrGain > 0)
++        {
++            Misc.SkillCheck.IncreaseStat(from, Stat.Str, false);
++        }
++
++        if (info.DexGain > 0)
++        {
++            Misc.SkillCheck.IncreaseStat(from, Stat.Dex, false);
++        }
++
++        if (info.IntGain > 0)
++        {
++            Misc.SkillCheck.IncreaseStat(from, Stat.Int, false);
 +        }
 +    }
 +
@@ -82946,7 +82970,7 @@ index 3d9e883f2..bea14fee4 100644
              return false;
          }
 diff --git a/Projects/UOContent/Skills/SkillCheck.cs b/Projects/UOContent/Skills/SkillCheck.cs
-index 59f8ebb6a..a8f4343da 100644
+index 59f8ebb6a..16f2b6b9b 100644
 --- a/Projects/UOContent/Skills/SkillCheck.cs
 +++ b/Projects/UOContent/Skills/SkillCheck.cs
 @@ -49,6 +49,7 @@ public static bool Mobile_SkillCheckLocation(Mobile from, SkillName skillName, d
@@ -82983,7 +83007,17 @@ index 59f8ebb6a..a8f4343da 100644
              {
                  var gc = (double)(from.Skills.Cap - from.Skills.Total) / from.Skills.Cap;
                  gc += (skill.Cap - skill.Base) / skill.Cap;
-@@ -171,6 +177,7 @@ double maxSkill
+@@ -149,7 +155,8 @@ public static bool CheckSkill(Mobile from, Skill skill, object amObj, double cha
+             }
+ 
+             // Gain one stat per 10 minutes, regardless of whether you gain in the skill
+-            if (!_usePub45StatGain && success)
++            // MORDHUO: not for players, whose stats follow each skill gain (MordhuoRules.OnSkillUse).
++            if (rollGain && !_usePub45StatGain && success)
+             {
+                 LegacyGain(from, skill.Info);
+             }
+@@ -171,6 +178,7 @@ double maxSkill
          }
  
          var success = CheckTarget(from, skill, target, minSkill, maxSkill);
@@ -82991,7 +83025,7 @@ index 59f8ebb6a..a8f4343da 100644
          SkillEvents.InvokeSkillUsed(from, skill, success);
          return success;
      }
-@@ -204,6 +211,7 @@ public static bool Mobile_SkillCheckDirectTarget(Mobile from, SkillName skillNam
+@@ -204,6 +212,7 @@ public static bool Mobile_SkillCheckDirectTarget(Mobile from, SkillName skillNam
          }
  
          var success = CheckDirectTarget(from, skill, target, chance);
