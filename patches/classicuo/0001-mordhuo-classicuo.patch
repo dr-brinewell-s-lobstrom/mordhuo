@@ -1,10 +1,10 @@
-From 1ba26bf3fbf009bb0f4deffd7205132998db2b62 Mon Sep 17 00:00:00 2001
+From b5e6e69b608a454e60d0d9ea9741058f6d21538e Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 01:23:23 -0700
+Date: Mon, 12 Oct 2026 01:51:25 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 42 commits on the mordhuo branch.
+Squashed from 43 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -16,7 +16,7 @@ Squashed from 42 commits on the mordhuo branch.
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 555 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 561 ++++++++++++++++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 +++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 261 ++++++++
@@ -27,7 +27,7 @@ Squashed from 42 commits on the mordhuo branch.
  .../Network/PacketHandlers.cs                 |  39 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 21 files changed, 2308 insertions(+), 20 deletions(-)
+ 21 files changed, 2314 insertions(+), 20 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
@@ -691,10 +691,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..823d2da4c
+index 000000000..8fd0a535b
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,555 @@
+@@ -0,0 +1,561 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1053,22 +1053,28 @@ index 000000000..823d2da4c
 +            // Riding scales speed as the server does; it decides from its own record of the mount.
 +            input.Mounted = world.Player.IsMounted;
 +
-+            // UO's fatigue, as the server applies it before each step (MovementController.ApplyFatigue):
-+            // at 1 stamina or less, walk; at 0 and overloaded (weight over the maximum plus UO's 4-stone
-+            // allowance), stand. Predicting a run the server refuses rubber-bands. Riders have no stamina
-+            // limits (as in Mordhau).
-+            bool afoot = !world.Player.IsMounted;
++            // UO's fatigue, as the server applies it before each step (MovementController.ApplyFatigue).
++            // Overloaded (weight over the maximum plus UO's 4-stone allowance), a step costs 5 stamina
++            // plus 1 per 25 stones over (twice that running), and one that would leave 0 is refused:
++            // stand if a step can't be paid, walk if only a running one can't. Out of stamina, walk.
++            // Riders and ghosts have no limits. ModernUO's default stamina settings are assumed.
++            if (!world.Player.IsMounted && !world.Player.IsDead)
++            {
++                int overweight = world.Player.Weight - (world.Player.WeightMax + 4);
++                int stepLoss = overweight > 0 ? 5 + overweight / 25 : 0;
++                int stamina = world.Player.Stamina;
 +
-+            if (afoot && world.Player.Stamina <= 0 && world.Player.Weight > world.Player.WeightMax + 4)
-+            {
-+                input.DirX = 0;
-+                input.DirY = 0;
-+                input.Run = false;
-+                input.Dodge = false;
-+            }
-+            else if (afoot && world.Player.Stamina <= 1)
-+            {
-+                input.Run = false;
++                if (overweight > 0 && stamina <= stepLoss)
++                {
++                    input.DirX = 0;
++                    input.DirY = 0;
++                    input.Run = false;
++                    input.Dodge = false;
++                }
++                else if (overweight > 0 && stamina <= stepLoss * 2 || stamina <= 0)
++                {
++                    input.Run = false;
++                }
 +            }
 +
 +            GatherBodies(world);

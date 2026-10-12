@@ -1,10 +1,10 @@
-From ca3b8ae5ef955882bd873cd1c29632fe88863dab Mon Sep 17 00:00:00 2001
+From cb464989145f7bffde6346cc579bbfbc8cd2674c Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 01:23:22 -0700
+Date: Mon, 12 Oct 2026 01:51:25 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 69 commits on the mordhuo branch.
+Squashed from 70 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -54,7 +54,7 @@ Squashed from 69 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   207 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
- .../Mordhuo/Movement/MovementController.cs    |   410 +
+ .../Mordhuo/Movement/MovementController.cs    |   414 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
@@ -66,7 +66,7 @@ Squashed from 69 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 60 files changed, 82682 insertions(+), 30 deletions(-)
+ 60 files changed, 82686 insertions(+), 30 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -82540,10 +82540,10 @@ index 000000000..7e056f604
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..2468285ef
+index 000000000..a6c3105f0
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,410 @@
+@@ -0,0 +1,414 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -82702,27 +82702,31 @@ index 000000000..2468285ef
 +
 +    // UO's fatigue (StaminaSystem), decided before the step instead of refused after it: a refused
 +    // tile step reads as a wall, the body slides along it, and the client, predicting a straight run,
-+    // is pulled back (twitching, rubber-banding; 2026-10-12). At 1 stamina or less a player walks (a
-+    // running step below 10% costs an extra point, so 1 is refused too); at 0, overloaded or with
-+    // stamina.cannotWalkWhenFatigued, the player stands. The client mirrors this from its own stamina.
++    // is pulled back (twitching, rubber-banding; 2026-10-12). Overloaded, each step costs
++    // StaminaSystem.GetStamLoss (doubled running) and one that would leave 0 is refused, so a player
++    // whose stamina can't pay the step stands, or walks if only a running step is too dear. Out of
++    // stamina, a player walks. Riders and the dead have no limits. The client mirrors this.
 +    private void ApplyFatigue(ref MovementInput input)
 +    {
 +        var m = _mobile;
 +
-+        // Riders have no stamina limits, as in Mordhau (Captain, 2026-10-12).
 +        if (!m.Player || !m.Alive || m.AccessLevel > AccessLevel.Player || m.Mounted)
 +        {
 +            return;
 +        }
 +
-+        if (m.Stam <= 0 && (Misc.StaminaSystem.CannotWalkWhenFatigued || Misc.StaminaSystem.IsOverloaded(m)))
++        var overweight = Mobile.BodyWeight + m.TotalWeight - (m.MaxWeight + Misc.StaminaSystem.StonesOverweightAllowance);
++
++        if (overweight > 0 && m.Stam <= Misc.StaminaSystem.GetStamLoss(m, overweight, false) ||
++            m.Stam <= 0 && Misc.StaminaSystem.CannotWalkWhenFatigued)
 +        {
 +            input.DirX = 0;
 +            input.DirY = 0;
 +            input.Run = false;
 +            input.Dodge = false;
 +        }
-+        else if (m.Stam <= 1 && Misc.StaminaSystem.CannotRunWhenFatigued)
++        else if (overweight > 0 && m.Stam <= Misc.StaminaSystem.GetStamLoss(m, overweight, true) ||
++                 m.Stam <= 0 && Misc.StaminaSystem.CannotRunWhenFatigued)
 +        {
 +            input.Run = false;
 +        }
