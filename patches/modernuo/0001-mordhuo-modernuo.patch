@@ -1,10 +1,10 @@
-From 6ac92ce0d7eea57f599581a7344e26b9b38aa8a2 Mon Sep 17 00:00:00 2001
+From 96cf7d5205cc2c0a204403169cac135ea2925a60 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 23:27:53 -0700
+Date: Sun, 11 Oct 2026 23:44:13 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 63 commits on the mordhuo branch.
+Squashed from 64 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -44,7 +44,7 @@ Squashed from 63 commits on the mordhuo branch.
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   712 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   237 +
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  2586 ++
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   344 +
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
@@ -57,13 +57,14 @@ Squashed from 63 commits on the mordhuo branch.
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
+ Projects/UOContent/Spells/Base/MagerySpell.cs |    13 +-
  Projects/UOContent/Spells/Base/Spell.cs       |    22 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 57 files changed, 82523 insertions(+), 27 deletions(-)
+ 58 files changed, 82541 insertions(+), 29 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -80314,10 +80315,10 @@ index 000000000..1a32e0815
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..03685734f
+index 000000000..6bcfadb0b
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,351 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -80408,6 +80409,13 @@ index 000000000..03685734f
 +            IPoint3D p => new Point3D(p),
 +            _ => caster.Location
 +        };
++
++        // Targeting oneself always lands on oneself, as in UO: a missile has no direction to fly in.
++        if (clicked == caster)
++        {
++            targeting.Target(caster);
++            return;
++        }
 +
 +        if (_missiles.TryGetValue(spell.GetType(), out var missile))
 +        {
@@ -83040,6 +83048,44 @@ index 59f8ebb6a..16f2b6b9b 100644
          SkillEvents.InvokeSkillUsed(from, skill, success);
          return success;
      }
+diff --git a/Projects/UOContent/Spells/Base/MagerySpell.cs b/Projects/UOContent/Spells/Base/MagerySpell.cs
+index 71572968e..16c386518 100644
+--- a/Projects/UOContent/Spells/Base/MagerySpell.cs
++++ b/Projects/UOContent/Spells/Base/MagerySpell.cs
+@@ -50,7 +50,8 @@ public override double GetResistSkill(Mobile m)
+ 
+             var maxSkill = 1 + circle * 10 + (1 + circle / 6) * 25;
+ 
+-            if (m.Skills.MagicResist.Value < maxSkill)
++            // MORDHUO: a player's every resist is an attempt that gains (MordhuoRules.OnSkillUse).
++            if (m.Skills.MagicResist.Value < maxSkill || Mordhuo.MordhuoRules.FlatGain(m))
+             {
+                 m.CheckSkill(SkillName.MagicResist, 0.0, m.Skills.MagicResist.Cap);
+             }
+@@ -62,6 +63,14 @@ public virtual bool CheckResisted(Mobile target)
+         {
+             var n = GetResistPercent(target) / 100.0;
+ 
++            // MORDHUO: for a player every harmful spell that lands is a resist attempt, and every attempt
++            // gains, even when resisting is impossible (0 skill) or certain, and past the circle's
++            // usual ceiling. Whether it resists is still UO's roll below.
++            if (Mordhuo.MordhuoRules.FlatGain(target))
++            {
++                target.CheckSkill(SkillName.MagicResist, 0.0, target.Skills.MagicResist.Cap);
++            }
++
+             if (n <= 0.0)
+             {
+                 return false;
+@@ -77,7 +86,7 @@ public virtual bool CheckResisted(Mobile target)
+             var circle = (int)Circle;
+             var maxSkill = (1 + circle) * 10 + (1 + circle / 6) * 25;
+ 
+-            if (target.Skills.MagicResist.Value < maxSkill)
++            if (target.Skills.MagicResist.Value < maxSkill && !Mordhuo.MordhuoRules.FlatGain(target))
+             {
+                 target.CheckSkill(SkillName.MagicResist, 0.0, target.Skills.MagicResist.Cap);
+             }
 diff --git a/Projects/UOContent/Spells/Base/Spell.cs b/Projects/UOContent/Spells/Base/Spell.cs
 index d3f666530..c4d52d954 100644
 --- a/Projects/UOContent/Spells/Base/Spell.cs
