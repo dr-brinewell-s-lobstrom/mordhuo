@@ -1,10 +1,10 @@
-From 71c008120e5f8c10fd6d591ce58cfdf3dc1f76a4 Mon Sep 17 00:00:00 2001
+From 6ac92ce0d7eea57f599581a7344e26b9b38aa8a2 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 23:22:44 -0700
+Date: Sun, 11 Oct 2026 23:27:53 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 62 commits on the mordhuo branch.
+Squashed from 63 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -49,7 +49,7 @@ Squashed from 62 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   192 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   199 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   347 +
@@ -63,7 +63,7 @@ Squashed from 62 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 57 files changed, 82516 insertions(+), 27 deletions(-)
+ 57 files changed, 82523 insertions(+), 27 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -81784,10 +81784,10 @@ index 000000000..ef8ed2e60
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..5e75d6409
+index 000000000..b12946dd1
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,199 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81811,8 +81811,8 @@ index 000000000..5e75d6409
 +    public static double SkillGainPerUse { get; private set; }
 +
 +    /// <summary>
-+    /// A player's total stat cap. 300 lets all three stats reach the 100 each stat may hold
-+    /// (stats.statMax), so no stat has to give way (Captain, 2026-10-11). UO's default is 225.
++    /// A player's total stat cap: 225, pre-T2A's, so a character has to choose which stats to raise
++    /// (stat locks). Each stat may still hold 100 (stats.statMax). Was 300 briefly (Captain, 2026-10-11).
 +    /// </summary>
 +    public static int StatCap { get; private set; }
 +
@@ -81830,7 +81830,7 @@ index 000000000..5e75d6409
 +    public static void Configure()
 +    {
 +        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
-+        StatCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.statCap", 300);
++        StatCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.statCap", 225);
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
 +        ResetStatsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetStatsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
@@ -81852,13 +81852,21 @@ index 000000000..5e75d6409
 +    /// A player attempted a skill (SkillCheck's four entry points call this for every attempt, before
 +    /// they return). The skill gains SkillGainPerUse if it's locked up. The 700 total still holds: at
 +    /// the cap, skills locked down give up exactly the room needed, as UO's atrophy did; with none,
-+    /// nothing is gained. Every gain raises each stat the skill trains (UO's StrGain, DexGain and
-+    /// IntGain) by a point, with no roll and no wait (Captain, 2026-10-11); stat locks, statMax and
-+    /// the cap apply.
++    /// nothing is gained. Every attempt also raises each stat the skill trains (UO's StrGain, DexGain
++    /// and IntGain) by a point, at GM too, with no roll and no wait (Captain, 2026-10-11); stat locks,
++    /// statMax and the cap apply.
 +    /// </summary>
 +    public static void OnSkillUse(Mobile from, Skill skill)
 +    {
-+        if (!FlatGain(from) || !from.Alive || skill.Lock != SkillLock.Up || !from.Region.AllowGain(from, skill, null))
++        if (!FlatGain(from) || !from.Alive || !from.Region.AllowGain(from, skill, null))
++        {
++            return;
++        }
++
++        // Stats climb on every attempt, whatever the skill does: at GM, locked, or held at the total.
++        GainStats(from, skill.Info);
++
++        if (skill.Lock != SkillLock.Up)
 +        {
 +            return;
 +        }
@@ -81892,7 +81900,6 @@ index 000000000..5e75d6409
 +        if (toGain > 0)
 +        {
 +            skill.BaseFixedPoint += toGain;
-+            GainStats(from, skill.Info);
 +        }
 +    }
 +
@@ -81917,8 +81924,8 @@ index 000000000..5e75d6409
 +        }
 +    }
 +
-+    // The cap is saved with each character (the engine starts everyone at 225), so it's set on login:
-+    // new characters on their first, existing ones on their next.
++    // The cap is saved with each character, so it's set on login: new characters on their first,
++    // existing ones on their next. A character above it keeps its stats until gains make it give way.
 +    [OnEvent(nameof(PlayerMobile.PlayerLoginEvent))]
 +    public static void OnPlayerLoginEvent(PlayerMobile m)
 +    {
