@@ -1,27 +1,29 @@
-From 69b8ce5d7df6c7c08403b8606466b5c20ae1439c Mon Sep 17 00:00:00 2001
+From caadf3e93aa6e152f2b6a8039d62b44edd42343d Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 09:45:57 -0700
+Date: Sun, 11 Oct 2026 22:16:11 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 35 commits on the mordhuo branch.
+Squashed from 37 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
+ src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 527 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 537 ++++++++++++++++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 260 +++++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 261 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
+ src/ClassicUO.Client/Main.cs                  |  79 ++-
  .../Network/PacketHandlers.cs                 |  39 +-
- 15 files changed, 1998 insertions(+), 7 deletions(-)
+ 17 files changed, 2087 insertions(+), 17 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -107,6 +109,26 @@ index cc902a832..107487e98 100644
                  Skills.Add(new SkillEntry(count++, name, hasAction));
              }
  
+diff --git a/src/ClassicUO.Client/CUOEnviroment.cs b/src/ClassicUO.Client/CUOEnviroment.cs
+index cc9ff9f1c..d388b7739 100644
+--- a/src/ClassicUO.Client/CUOEnviroment.cs
++++ b/src/ClassicUO.Client/CUOEnviroment.cs
+@@ -24,11 +24,8 @@ namespace ClassicUO
+         public static readonly bool IsUnix = !IsWindows;
+ 
+         public static readonly string Version = Assembly.GetExecutingAssembly()?.GetName()?.Version?.ToString() ?? "0.0.0.0";
+-        public static readonly string ExecutablePath =
+-#if NETFRAMEWORK
+-           AppContext.BaseDirectory; // Path.GetDirectoryName(Assembly.GetEntryAssembly()?.Location);
+-#else
+-            Environment.CurrentDirectory;
+-#endif
++        // MORDHUO: the executable's own folder, not the working directory, so settings.json, profiles
++        // and logs stay beside cuo.exe however it is started (shortcut, taskbar pin, another folder).
++        public static readonly string ExecutablePath = AppContext.BaseDirectory;
+     }
+ }
+\ No newline at end of file
 diff --git a/src/ClassicUO.Client/ClassicUO.Client.csproj b/src/ClassicUO.Client/ClassicUO.Client.csproj
 index c2de090aa..4a02cc1a8 100644
 --- a/src/ClassicUO.Client/ClassicUO.Client.csproj
@@ -609,10 +631,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..eb8c14c2c
+index 000000000..ba81567ea
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,527 @@
+@@ -0,0 +1,537 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -649,6 +671,10 @@ index 000000000..eb8c14c2c
 +        // The run sprite takes over above this multiple of walk speed. Its footfalls are drawn for
 +        // full run speed, so it starts late, while the walk cycle (sped up to match) covers the rest.
 +        private const double RunPoseSpeedFactor = 1.4;
++
++        /// <summary>How many times faster than on foot a mobile moves: the server's mount modifier when riding.</summary>
++        public static double MountFactor(Mobile mobile) =>
++            mobile.IsMounted && _rawParams != null ? _rawParams.MountSpeedModifier / 1000.0 : 1.0;
 +
 +        // Grid geometry: one tile step along an axis moves 22 px across and 22 px down.
 +        private const float HalfTilePixels = 22f;
@@ -964,6 +990,9 @@ index 000000000..eb8c14c2c
 +                input.Dodge = false;
 +            }
 +
++            // Riding scales speed as the server does; it decides from its own record of the mount.
++            input.Mounted = world.Player.IsMounted;
++
 +            GatherBodies(world);
 +
 +            while (_accumulator >= TickMs)
@@ -1104,9 +1133,12 @@ index 000000000..eb8c14c2c
 +                int fy = Direction8.Dy(_state.Facing);
 +                double cos = (_state.VX * fx + _state.VY * fy) / (speed * Math.Sqrt(fx * fx + fy * fy));
 +
++                // The gait is timed against the speeds of whatever carries the body: a mount's are faster.
++                double gait = tilesPerSecond / MountFactor(player);
++
 +                player.SetMordhuoMotion(
-+                    (float)tilesPerSecond,
-+                    tilesPerSecond > _rawParams.WalkSpeed * RunPoseSpeedFactor / 1000.0,
++                    (float)gait,
++                    gait > _rawParams.WalkSpeed * RunPoseSpeedFactor / 1000.0,
 +                    cos < -0.3,
 +                    !_hasInput
 +                );
@@ -1580,10 +1612,10 @@ index 000000000..d1e68b397
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 new file mode 100644
-index 000000000..6e02900c2
+index 000000000..8a0fa5b25
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,261 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement for other players (MORDHUO.md Phase 2, 2.5).
@@ -1827,10 +1859,11 @@ index 000000000..6e02900c2
 +                int fx = Direction8.Dx(at.Facing);
 +                int fy = Direction8.Dy(at.Facing);
 +                double cos = (at.VX * (long)fx + at.VY * (long)fy) / (speed * Math.Sqrt(fx * fx + fy * fy));
++                double gait = tilesPerSecond / MordhuoMovement.MountFactor(mobile);
 +
 +                mobile.SetMordhuoMotion(
-+                    (float)tilesPerSecond,
-+                    tilesPerSecond > walkTilesPerSecond * runPoseFactor,
++                    (float)gait,
++                    gait > walkTilesPerSecond * runPoseFactor,
 +                    cos < -0.3,
 +                    (at.Flags & Protocol.FlagMoving) == 0
 +                );
@@ -2264,6 +2297,116 @@ index 9d78640b2..7fe9cdfc9 100644
          private readonly List<uint> _toRemove = new List<uint>();
          private uint _timeToDelete;
  
+diff --git a/src/ClassicUO.Client/Main.cs b/src/ClassicUO.Client/Main.cs
+index 89536a91b..d5960a8db 100644
+--- a/src/ClassicUO.Client/Main.cs
++++ b/src/ClassicUO.Client/Main.cs
+@@ -156,6 +156,19 @@ namespace ClassicUO
+                 Settings.GlobalSettings.UltimaOnlineDirectory = CUOEnviroment.ExecutablePath;
+             }
+ 
++            // MORDHUO: the player package ships without UO data, so find the player's own EA install.
++            if (!File.Exists(Path.Combine(Settings.GlobalSettings.UltimaOnlineDirectory, "tiledata.mul")))
++            {
++                string found = FindUltimaOnlineDirectory();
++
++                if (found != null)
++                {
++                    Log.Trace($"UO directory found: {found}");
++                    Settings.GlobalSettings.UltimaOnlineDirectory = found;
++                    Settings.GlobalSettings.Save();
++                }
++            }
++
+             const uint INVALID_UO_DIRECTORY = 0x100;
+             const uint INVALID_UO_VERSION = 0x200;
+ 
+@@ -190,16 +203,27 @@ namespace ClassicUO
+ 
+             if (flags != 0)
+             {
++                // MORDHUO: say what to do, rather than opening ClassicUO's website.
+                 if ((flags & INVALID_UO_DIRECTORY) != 0)
+                 {
+-                    Client.ShowErrorMessage(ResGeneral.YourUODirectoryIsInvalid);
++                    Client.ShowErrorMessage
++                    (
++                        "MORDHUO could not find Ultima Online.\n\n" +
++                        "Install the Ultima Online Classic client (a free download from EA) and start MORDHUO again.\n\n" +
++                        "If it is already installed, open settings.json in the game folder and set \"ultimaonlinedirectory\" " +
++                        "to the folder holding tiledata.mul, writing each \\ as \\\\, for example:\n" +
++                        "\"ultimaonlinedirectory\": \"D:\\\\Games\\\\Ultima Online Classic\""
++                    );
+                 }
+                 else if ((flags & INVALID_UO_VERSION) != 0)
+                 {
+-                    Client.ShowErrorMessage(ResGeneral.YourUOClientVersionIsInvalid);
++                    Client.ShowErrorMessage
++                    (
++                        "MORDHUO could not read the Ultima Online client version.\n\n" +
++                        "Open settings.json in the game folder and set \"clientversion\", for example:\n" +
++                        "\"clientversion\": \"7.0.114.65\""
++                    );
+                 }
+-
+-                PlatformHelper.LaunchBrowser(ResGeneral.ClassicUOLink);
+             }
+             else
+             {
+@@ -222,6 +246,53 @@ namespace ClassicUO
+             Log.Trace("Closing...");
+         }
+ 
++        // MORDHUO: where the EA installer puts the Classic client. It records the folder in the
++        // registry (InstallDir); the default install path is the fallback.
++        private static string FindUltimaOnlineDirectory()
++        {
++            if (!OperatingSystem.IsWindows())
++            {
++                return null;
++            }
++
++            const string KEY = @"SOFTWARE\WOW6432Node\Electronic Arts\EA Games\Ultima Online Classic";
++            const string KEY_NATIVE = @"SOFTWARE\Electronic Arts\EA Games\Ultima Online Classic";
++
++            string[] candidates =
++            {
++                ReadInstallDir(Microsoft.Win32.Registry.LocalMachine, KEY),
++                ReadInstallDir(Microsoft.Win32.Registry.LocalMachine, KEY_NATIVE),
++                ReadInstallDir(Microsoft.Win32.Registry.CurrentUser, KEY_NATIVE),
++                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Electronic Arts", "Ultima Online Classic"),
++                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Electronic Arts", "Ultima Online Classic")
++            };
++
++            foreach (string dir in candidates)
++            {
++                if (!string.IsNullOrWhiteSpace(dir) && File.Exists(Path.Combine(dir, "tiledata.mul")))
++                {
++                    return dir;
++                }
++            }
++
++            return null;
++        }
++
++        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
++        private static string ReadInstallDir(Microsoft.Win32.RegistryKey hive, string key)
++        {
++            try
++            {
++                using var k = hive.OpenSubKey(key);
++
++                return k?.GetValue("InstallDir") as string;
++            }
++            catch
++            {
++                return null;
++            }
++        }
++
+         private static void ReadSettingsFromArgs(string[] args)
+         {
+             for (int i = 0; i <= args.Length - 1; i++)
 diff --git a/src/ClassicUO.Client/Network/PacketHandlers.cs b/src/ClassicUO.Client/Network/PacketHandlers.cs
 index aa27630c8..3b4ab2774 100644
 --- a/src/ClassicUO.Client/Network/PacketHandlers.cs

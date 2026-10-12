@@ -71,6 +71,12 @@ public struct MovementInput
     /// <summary>Start a dodge this tick, along DirX/DirY (ignored without a direction, mid-dodge or in cooldown).</summary>
     public bool Dodge;
 
+    /// <summary>
+    ///     Riding: speeds and acceleration scale by the mount modifier, and no dodge. Not sent: each
+    ///     host sets it from the mobile's own mount (the server never takes the client's word).
+    /// </summary>
+    public bool Mounted;
+
     public bool HasDirection => DirX != 0 || DirY != 0;
 
     public bool HasAim => AimX != 0 || AimY != 0;

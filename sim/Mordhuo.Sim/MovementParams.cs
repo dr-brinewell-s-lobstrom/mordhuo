@@ -76,11 +76,17 @@ public sealed class MovementParams
     /// </summary>
     public int DodgeStaminaCost { get; set; } = 10;
 
+    /// <summary>
+    ///     Mounted speed and acceleration, per mille of on foot. UO: a mount halves the time per tile
+    ///     (walk 200 ms, run 100 ms), so 2000; acceleration scales too, so top speed comes as quickly.
+    /// </summary>
+    public int MountSpeedModifier { get; set; } = 2000;
+
     public int[] ToArray() =>
     [
         WalkSpeed, RunSpeed, WalkAccel, RunAccel, BrakingDecel, Friction, TurnFriction,
         FacingHysteresisDegrees, MinFacingSpeed, BackpedalModifier, SprintConeDegrees, SwingMoveModifier,
-        BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost
+        BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost, MountSpeedModifier
     ];
 
     public static MovementParams FromArray(int[] v) =>
@@ -104,10 +110,11 @@ public sealed class MovementParams
             DodgeDistance = v.Length > 13 ? v[13] : 1000,
             DodgeMs = v.Length > 14 ? v[14] : 375,
             DodgeCooldownMs = v.Length > 15 ? v[15] : 150,
-            DodgeStaminaCost = v.Length > 16 ? v[16] : 10
+            DodgeStaminaCost = v.Length > 16 ? v[16] : 10,
+            MountSpeedModifier = v.Length > 17 ? v[17] : 2000
         };
 
-    public const int ArrayLength = 17;
+    public const int ArrayLength = 18;
 }
 
 /// <summary>MovementParams converted once to per-tick fixed-point values.</summary>
@@ -130,9 +137,11 @@ public readonly struct TickParams
     public readonly int DodgeCooldownTicks;
     public readonly long DodgeStartSpeed; // first tick's speed; it falls by DodgeDecel each tick after
     public readonly long DodgeDecel;
+    public readonly long MountModifier; // per mille
 
     public TickParams(MovementParams p)
     {
+        MountModifier = p.MountSpeedModifier;
         const long t = Fixed.TicksPerSecond;
         WalkSpeed = p.WalkSpeed * Fixed.One / (1000 * t);
         RunSpeed = p.RunSpeed * Fixed.One / (1000 * t);

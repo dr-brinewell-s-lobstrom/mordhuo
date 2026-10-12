@@ -36,7 +36,8 @@ public static class MovementSim
     // A dodge starts on request when none is running or cooling down, along the input direction.
     private static bool UpdateDodge(ref MovementState s, in MovementInput input, in TickParams p)
     {
-        if (!input.Dodge || !input.HasDirection || s.DodgeTicks > 0 || s.DodgeCooldown > 0 || p.DodgeTicks == 0)
+        if (!input.Dodge || input.Mounted || !input.HasDirection || s.DodgeTicks > 0 || s.DodgeCooldown > 0 ||
+            p.DodgeTicks == 0)
         {
             // The cooldown counts the ticks after the dodge during which none may start.
             if (s.DodgeCooldown > 0)
@@ -108,7 +109,8 @@ public static class MovementSim
 
         if (speed < max)
         {
-            var accel = speed < p.WalkSpeed ? p.WalkAccel : p.RunAccel;
+            var walk = Mount(p.WalkSpeed, input, p);
+            var accel = Mount(speed < walk ? p.WalkAccel : p.RunAccel, input, p);
             s.VX += dx * accel / Fixed.DirUnit;
             s.VY += dy * accel / Fixed.DirUnit;
 
@@ -198,7 +200,7 @@ public static class MovementSim
     // backpedal loss moving straight away from it (none when strafing at 90°).
     private static long MaxSpeed(in MovementInput input, in TickParams p)
     {
-        var max = input.Attacking ? p.SwingSpeed : input.Run ? p.RunSpeed : p.WalkSpeed;
+        var max = Mount(input.Attacking ? p.SwingSpeed : input.Run ? p.RunSpeed : p.WalkSpeed, input, p);
 
         if (!input.FaceAim)
         {
@@ -209,7 +211,7 @@ public static class MovementSim
 
         if (cos < p.SprintCos)
         {
-            max = p.WalkSpeed;
+            max = Mount(p.WalkSpeed, input, p);
         }
 
         if (cos < 0)
@@ -219,6 +221,9 @@ public static class MovementSim
 
         return max;
     }
+
+    private static long Mount(long value, in MovementInput input, in TickParams p) =>
+        input.Mounted ? value * p.MountModifier / 1000 : value;
 
     private static StepResult Integrate(ref MovementState s, IStepProvider provider)
     {

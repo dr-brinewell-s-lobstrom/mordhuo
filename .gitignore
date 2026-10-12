@@ -6,3 +6,11 @@ bin/
 obj/
 __pycache__/
 *.log
+
+# Deployment secrets: never published, wherever they turn up.
+deploy/
+*sshkey*
+id_rsa*
+id_ed25519*
+*.pem
+*.key

@@ -31,6 +31,9 @@ Report("dodge from rest", DodgeReport());
 Check("a dodge covers its distance, then stops", DodgeDistance());
 Check("no second dodge until the cooldown ends", DodgeCooldown());
 Check("a wall stops a dodge at the tile edge", DodgeWall());
+Report("mounted walk / run", $"{MountedTop(false):F2} / {MountedTop(true):F2} tiles/s");
+Check("mounted: walk 5 and run 10 tiles/s (UO: 200 and 100 ms a tile)", MountedSpeeds());
+Check("mounted: no dodge", MountedNoDodge());
 
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 1;
@@ -345,6 +348,31 @@ string DodgeReport()
     var distance = DodgeEast(open, out _, out _, p.DodgeTicks);
     return $"{Tiles(distance):F2} tiles in {p.DodgeTicks / (double)Fixed.TicksPerSecond:F3} s, " +
            $"peak {TilesPerSecond(p.DodgeStartSpeed):F2} tiles/s, cooldown {p.DodgeCooldownTicks / (double)Fixed.TicksPerSecond:F2} s";
+}
+
+double MountedTop(bool run)
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var input = MovementInput.FromVector(1, 0, run);
+    input.Mounted = true;
+
+    for (var i = 0; i < 150; i++)
+    {
+        MovementSim.Step(ref s, input, p, open);
+    }
+
+    return TilesPerSecond(Fixed.Length(s.VX, s.VY));
+}
+
+bool MountedSpeeds() => Math.Abs(MountedTop(false) - 5.0) < 0.05 && Math.Abs(MountedTop(true) - 10.0) < 0.05;
+
+bool MountedNoDodge()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var ask = MovementInput.FromVector(1, 0, false);
+    ask.Dodge = true;
+    ask.Mounted = true;
+    return !MovementSim.Step(ref s, ask, p, open).DodgeStarted;
 }
 
 bool DodgeDistance()
