@@ -1,13 +1,14 @@
-From caadf3e93aa6e152f2b6a8039d62b44edd42343d Mon Sep 17 00:00:00 2001
+From 3c764068b744502c310841f7863aed4926515c63 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 22:16:11 -0700
+Date: Mon, 12 Oct 2026 00:28:37 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 37 commits on the mordhuo branch.
+Squashed from 39 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
+ src/ClassicUO.Bootstrap/src/Program.cs        |   4 +-
  src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  .../Game/GameObjects/Mobile.cs                | 253 +++++++++
@@ -16,16 +17,20 @@ Squashed from 37 commits on the mordhuo branch.
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
  .../Game/Managers/MordhuoMovement.cs          | 537 ++++++++++++++++++
+ .../Game/Managers/MordhuoPluginData.cs        | 152 +++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 261 +++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
- src/ClassicUO.Client/Main.cs                  |  79 ++-
+ src/ClassicUO.Client/Main.cs                  |  83 ++-
  .../Network/PacketHandlers.cs                 |  39 +-
- 17 files changed, 2087 insertions(+), 17 deletions(-)
+ src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
+ src/ClassicUO.Client/PluginHost.cs            |   3 +-
+ 21 files changed, 2250 insertions(+), 20 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 
@@ -109,6 +114,21 @@ index cc902a832..107487e98 100644
                  Skills.Add(new SkillEntry(count++, name, hasAction));
              }
  
+diff --git a/src/ClassicUO.Bootstrap/src/Program.cs b/src/ClassicUO.Bootstrap/src/Program.cs
+index 907b9687d..77e17ecf5 100644
+--- a/src/ClassicUO.Bootstrap/src/Program.cs
++++ b/src/ClassicUO.Bootstrap/src/Program.cs
+@@ -168,7 +168,9 @@ sealed class ClassicUOHost : IPluginHandler
+ 
+     public void Run(string[] args)
+     {
+-        var libName = "./cuo";
++        // MORDHUO: beside the launcher, not the working directory, so shortcuts started elsewhere work;
++        // an absolute path also makes Windows find cuo's own native libraries in the same folder.
++        var libName = Path.Combine(AppContext.BaseDirectory, "cuo");
+ 
+         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+         {
 diff --git a/src/ClassicUO.Client/CUOEnviroment.cs b/src/ClassicUO.Client/CUOEnviroment.cs
 index cc9ff9f1c..d388b7739 100644
 --- a/src/ClassicUO.Client/CUOEnviroment.cs
@@ -1170,6 +1190,164 @@ index 000000000..ba81567ea
 +                return ok;
 +            }
 +        }
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs b/src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
+new file mode 100644
+index 000000000..0f10430b6
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
+@@ -0,0 +1,152 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Runtime.InteropServices;
++using System.Text;
++using ClassicUO.Configuration;
++using ClassicUO.Utility;
++using ClassicUO.Utility.Logging;
++
++namespace ClassicUO.Game.Managers
++{
++    /// <summary>
++    ///     MORDHUO: the UO folder handed to plugins (Razor). Clients from 7.0.x on ship their cliloc
++    ///     BWT-compressed, which ClassicUO reads and Razor's Ultima SDK cannot. Rather than change the
++    ///     player's install or Razor, plugins get Data\Plugins\uodata\: the cliloc uncompressed, every
++    ///     other file hard-linked to the install where Windows allows it (no space, no copy), else
++    ///     copied when small. Files too big to copy (art, maps, sound) are left out; Razor only shows
++    ///     item pictures with them. Built on first use, rebuilt when the install's files change. The
++    ///     game itself keeps reading the install.
++    /// </summary>
++    internal static class MordhuoPluginData
++    {
++        private const long CopyLimit = 16 * 1024 * 1024;
++        private const string StampName = ".mordhuo-source";
++
++        private static string _path;
++
++        public static string Path => _path ??= Resolve();
++
++        private static string Resolve()
++        {
++            var uo = Settings.GlobalSettings.UltimaOnlineDirectory;
++
++            try
++            {
++                return Prepare(uo) ?? uo;
++            }
++            catch (Exception e)
++            {
++                Log.Warn($"MORDHUO plugin data: {e.Message}; plugins get the UO folder as it is");
++                return uo;
++            }
++        }
++
++        // null: the install needs no view (nothing compressed, or not Windows).
++        private static string Prepare(string uo)
++        {
++            if (!OperatingSystem.IsWindows() || !Directory.Exists(uo))
++            {
++                return null;
++            }
++
++            var files = Directory.GetFiles(uo);
++            var anyCompressed = false;
++
++            foreach (var file in files)
++            {
++                if (IsCliloc(file) && IsCompressed(file))
++                {
++                    anyCompressed = true;
++                    break;
++                }
++            }
++
++            if (!anyCompressed)
++            {
++                return null;
++            }
++
++            var view = System.IO.Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Plugins", "uodata");
++            var stamp = Stamp(uo, files);
++            var stampPath = System.IO.Path.Combine(view, StampName);
++
++            if (File.Exists(stampPath) && File.ReadAllText(stampPath) == stamp)
++            {
++                return view;
++            }
++
++            if (Directory.Exists(view))
++            {
++                Directory.Delete(view, true);
++            }
++
++            Directory.CreateDirectory(view);
++            int linked = 0, copied = 0, decompressed = 0, skipped = 0;
++
++            foreach (var file in files)
++            {
++                var target = System.IO.Path.Combine(view, System.IO.Path.GetFileName(file));
++
++                if (IsCliloc(file) && IsCompressed(file))
++                {
++                    File.WriteAllBytes(target, BwtDecompress.Decompress(File.ReadAllBytes(file)));
++                    decompressed++;
++                }
++                else if (CreateHardLinkW(target, file, IntPtr.Zero))
++                {
++                    linked++;
++                }
++                else if (new FileInfo(file).Length <= CopyLimit)
++                {
++                    File.Copy(file, target);
++                    copied++;
++                }
++                else
++                {
++                    skipped++;
++                }
++            }
++
++            File.WriteAllText(stampPath, stamp);
++            Log.Trace(
++                $"MORDHUO plugin data in {view}: {decompressed} cliloc uncompressed, {linked} linked, {copied} copied, {skipped} too big to copy"
++            );
++
++            return view;
++        }
++
++        private static bool IsCliloc(string file) =>
++            System.IO.Path.GetFileName(file).StartsWith("cliloc.", StringComparison.OrdinalIgnoreCase);
++
++        // ClassicUO's own test (ClilocLoader): a BWT-compressed cliloc has 0x8E as its fourth byte.
++        private static bool IsCompressed(string file)
++        {
++            Span<byte> head = stackalloc byte[4];
++
++            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
++
++            return fs.Read(head) == 4 && head[3] == 0x8E;
++        }
++
++        // The install's path and every file's size and time: any patch changes it.
++        private static string Stamp(string uo, string[] files)
++        {
++            var sb = new StringBuilder(uo).Append('\n');
++            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
++
++            foreach (var file in files)
++            {
++                var info = new FileInfo(file);
++                sb.Append(info.Name).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks).Append('\n');
++            }
++
++            return sb.ToString();
++        }
++
++        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
++        private static extern bool CreateHardLinkW(string newFileName, string existingFileName, IntPtr securityAttributes);
 +    }
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -2298,10 +2476,21 @@ index 9d78640b2..7fe9cdfc9 100644
          private uint _timeToDelete;
  
 diff --git a/src/ClassicUO.Client/Main.cs b/src/ClassicUO.Client/Main.cs
-index 89536a91b..d5960a8db 100644
+index 89536a91b..8439bb06d 100644
 --- a/src/ClassicUO.Client/Main.cs
 +++ b/src/ClassicUO.Client/Main.cs
-@@ -156,6 +156,19 @@ namespace ClassicUO
+@@ -91,6 +91,10 @@ namespace ClassicUO
+                 }
+             };
+ #endif
++            // MORDHUO: run from the game's own folder, however it was started, so relative paths in
++            // settings.json (the UO folder, plugins) mean the same thing from a shortcut or a launcher.
++            Directory.SetCurrentDirectory(CUOEnviroment.ExecutablePath);
++
+             ReadSettingsFromArgs(args);
+ 
+             if (CUOEnviroment.IsHighDPI)
+@@ -156,6 +160,19 @@ namespace ClassicUO
                  Settings.GlobalSettings.UltimaOnlineDirectory = CUOEnviroment.ExecutablePath;
              }
  
@@ -2321,7 +2510,7 @@ index 89536a91b..d5960a8db 100644
              const uint INVALID_UO_DIRECTORY = 0x100;
              const uint INVALID_UO_VERSION = 0x200;
  
-@@ -190,16 +203,27 @@ namespace ClassicUO
+@@ -190,16 +207,27 @@ namespace ClassicUO
  
              if (flags != 0)
              {
@@ -2353,7 +2542,7 @@ index 89536a91b..d5960a8db 100644
              }
              else
              {
-@@ -222,6 +246,53 @@ namespace ClassicUO
+@@ -222,6 +250,53 @@ namespace ClassicUO
              Log.Trace("Closing...");
          }
  
@@ -2492,3 +2681,33 @@ index aa27630c8..3b4ab2774 100644
                  world.RangeSize.X = x;
                  world.RangeSize.Y = y;
  
+diff --git a/src/ClassicUO.Client/Network/Plugin.cs b/src/ClassicUO.Client/Network/Plugin.cs
+index edc10854c..969471840 100644
+--- a/src/ClassicUO.Client/Network/Plugin.cs
++++ b/src/ClassicUO.Client/Network/Plugin.cs
+@@ -398,9 +398,10 @@ namespace ClassicUO.Network
+             }
+         }
+ 
++        // MORDHUO: plugins get a view of the UO folder they can read (MordhuoPluginData).
+         private static string GetUOFilePath()
+         {
+-            return Settings.GlobalSettings.UltimaOnlineDirectory;
++            return Game.Managers.MordhuoPluginData.Path;
+         }
+ 
+         private static void SetWindowTitle(string str)
+diff --git a/src/ClassicUO.Client/PluginHost.cs b/src/ClassicUO.Client/PluginHost.cs
+index c5439d23f..e00f07012 100644
+--- a/src/ClassicUO.Client/PluginHost.cs
++++ b/src/ClassicUO.Client/PluginHost.cs
+@@ -292,7 +292,8 @@ namespace ClassicUO
+                 return;
+ 
+             var pluginPathPtr = Marshal.StringToHGlobalAnsi(pluginPath);
+-            var uoAssetsPtr = Marshal.StringToHGlobalAnsi(Settings.GlobalSettings.UltimaOnlineDirectory);
++            // MORDHUO: plugins get a view of the UO folder they can read (MordhuoPluginData).
++            var uoAssetsPtr = Marshal.StringToHGlobalAnsi(Game.Managers.MordhuoPluginData.Path);
+ 
+             _loadPlugin
+             (
