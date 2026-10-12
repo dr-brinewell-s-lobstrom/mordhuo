@@ -1,10 +1,10 @@
-From b665ddfc3627c060ac0da1e067021e3f27153395 Mon Sep 17 00:00:00 2001
+From 8696a6ee8a57961e0c28cb48cf9a881377ed8f62 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 23:49:24 -0700
+Date: Mon, 12 Oct 2026 00:35:28 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 65 commits on the mordhuo branch.
+Squashed from 66 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -44,7 +44,7 @@ Squashed from 65 commits on the mordhuo branch.
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   293 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   712 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   237 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  2586 ++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  2655 ++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
@@ -65,7 +65,7 @@ Squashed from 65 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 59 files changed, 82555 insertions(+), 29 deletions(-)
+ 59 files changed, 82624 insertions(+), 29 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -77741,10 +77741,10 @@ index 000000000..0bebd731b
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..1a32e0815
+index 000000000..e7be02b80
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2586 @@
+@@ -0,0 +1,2655 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -80195,6 +80195,11 @@ index 000000000..1a32e0815
 +            return;
 +        }
 +
++        if (m.Mounted && group != Protocol.ActionEnd)
++        {
++            MountedAction(ref group, ref firstFrame, ref lastFrame);
++        }
++
 +        var flags = (slows ? Protocol.ActionSlows : 0) |
 +                    (endAligned ? Protocol.ActionEndAligned : 0) |
 +                    (facesAim ? Protocol.ActionFacesAim : 0) |
@@ -80220,6 +80225,70 @@ index 000000000..1a32e0815
 +            }
 +        }
 +    }
++
++    // A rider plays UO's mounted groups (as BaseWeapon.PlaySwingAnimation does); an on-foot group would
++    // draw the rider standing, out of the saddle. Timing, reach and hit frames are unchanged: only what
++    // is drawn. The 7-frame swings map onto the 5-frame mounted ones so contact stays on the extended
++    // frame (26: 0 drawn back, 1 raised, 2 extended, 3-4 recovering). UO has no mounted parry or block:
++    // the guard is 26's raised frame, held.
++    private static readonly int[] SevenToFive = [0, 0, 1, 2, 2, 3, 4];
++
++    private const int MountedStand = 25;
++    private const int MountedAttack = 26;
++    private const int MountedBow = 27;
++    private const int MountedCrossbow = 28;
++    private const int MountedTwoHanded = 29; // "slap horse": UO's mounted two-handed swing
++    private const int MountedGuardFrame = 1;
++
++    private static void MountedAction(ref int group, ref int first, ref int last)
++    {
++        switch (group)
++        {
++            case 9 or 10 or 11 or 31: // one-handed and fists
++                {
++                    group = MountedAttack;
++                    first = Map7(first);
++                    last = Map7(last);
++                    break;
++                }
++            case 12 or 13 or 14: // two-handed
++                {
++                    group = MountedTwoHanded;
++                    first = Map7(first);
++                    last = Map7(last);
++                    break;
++                }
++            case 18:
++                {
++                    group = MountedBow;
++                    first = Map7(first);
++                    last = Map7(last);
++                    break;
++                }
++            case 19:
++                {
++                    group = MountedCrossbow; // 7 frames, as on foot
++                    break;
++                }
++            case 30: // parry, held block, fist block
++                {
++                    group = MountedAttack;
++                    first = MountedGuardFrame;
++                    last = MountedGuardFrame;
++                    break;
++                }
++            default: // flinch, casting, stances: UO has none mounted; sit the horse
++                {
++                    group = MountedStand;
++                    first = 0;
++                    last = 0;
++                    break;
++                }
++        }
++    }
++
++    // A frame of a 7-frame swing (0-6, LastFrame included) on its 5-frame mounted counterpart.
++    private static int Map7(int frame) => frame is >= 0 and < 7 ? SevenToFive[frame] : frame;
 +
 +    private const int HeldPoseRefreshMs = 1000;
 +
