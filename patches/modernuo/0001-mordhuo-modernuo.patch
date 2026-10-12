@@ -1,10 +1,10 @@
-From 44dba22088ff931746c1b8e7b2a9fa79203ef793 Mon Sep 17 00:00:00 2001
+From 08136647ff21a08d867329f0a36d527d480bf444 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 23:12:20 -0700
+Date: Sun, 11 Oct 2026 23:15:20 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 60 commits on the mordhuo branch.
+Squashed from 61 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -49,7 +49,7 @@ Squashed from 60 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   135 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   168 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   347 +
@@ -63,7 +63,7 @@ Squashed from 60 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 57 files changed, 82457 insertions(+), 26 deletions(-)
+ 57 files changed, 82490 insertions(+), 26 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -81784,10 +81784,10 @@ index 000000000..ef8ed2e60
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..5c68b7129
+index 000000000..c11b75eed
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,168 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81819,6 +81819,11 @@ index 000000000..5c68b7129
 +    /// <summary>A player's death sets every skill to 0.</summary>
 +    public static bool ResetSkillsOnDeath { get; private set; }
 +
++    /// <summary>A player's death sets Str, Dex and Int to 10, UO's minimum (Captain, 2026-10-11).</summary>
++    public static bool ResetStatsOnDeath { get; private set; }
++
++    private const int MinStat = 10;
++
 +    /// <summary>False: no guards are ever called or sent, whatever a player's notoriety.</summary>
 +    public static bool GuardsEnabled { get; private set; }
 +
@@ -81827,13 +81832,15 @@ index 000000000..5c68b7129
 +        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
 +        StatCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.statCap", 300);
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
++        ResetStatsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetStatsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
 +
 +        logger.Information(
-+            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, guards {Guards}",
++            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, stats reset on death {StatReset}, guards {Guards}",
 +            SkillGainPerUse,
 +            StatCap,
 +            ResetSkillsOnDeath,
++            ResetStatsOnDeath,
 +            GuardsEnabled ? "on" : "off"
 +        );
 +    }
@@ -81900,11 +81907,27 @@ index 000000000..5c68b7129
 +    [OnEvent(nameof(PlayerMobile.PlayerDeathEvent))]
 +    public static void OnPlayerDeathEvent(PlayerMobile m)
 +    {
-+        if (!ResetSkillsOnDeath || m.AccessLevel > AccessLevel.Player)
++        if (m.AccessLevel > AccessLevel.Player)
 +        {
 +            return;
 +        }
 +
++        var skillsLost = ResetSkillsOnDeath && ResetSkills(m);
++        var statsLost = ResetStatsOnDeath && ResetStats(m);
++
++        if (skillsLost || statsLost)
++        {
++            m.SendMessage(
++                0x22,
++                skillsLost && statsLost ? "Death has taken everything you had learned, and all your strength."
++                : skillsLost ? "Death has taken everything you had learned. Your skills are gone."
++                : "Death has taken all your strength."
++            );
++        }
++    }
++
++    private static bool ResetSkills(Mobile m)
++    {
 +        var skills = m.Skills;
 +        var lost = false;
 +
@@ -81917,10 +81940,20 @@ index 000000000..5c68b7129
 +            }
 +        }
 +
-+        if (lost)
++        return lost;
++    }
++
++    private static bool ResetStats(Mobile m)
++    {
++        if (m.RawStr <= MinStat && m.RawDex <= MinStat && m.RawInt <= MinStat)
 +        {
-+            m.SendMessage(0x22, "Death has taken everything you had learned. Your skills are gone.");
++            return false;
 +        }
++
++        m.RawStr = MinStat;
++        m.RawDex = MinStat;
++        m.RawInt = MinStat;
++        return true;
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoTelemetry.cs b/Projects/UOContent/Mordhuo/MordhuoTelemetry.cs
