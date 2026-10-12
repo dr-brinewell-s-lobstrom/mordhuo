@@ -1,10 +1,10 @@
-From cb464989145f7bffde6346cc579bbfbc8cd2674c Mon Sep 17 00:00:00 2001
+From ce8b6df132dc2f1f3a8eaeab99674cf294be66de Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 01:51:25 -0700
+Date: Mon, 12 Oct 2026 02:16:40 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 70 commits on the mordhuo branch.
+Squashed from 71 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -28,6 +28,7 @@ Squashed from 70 commits on the mordhuo branch.
  .../Data/Spawns/mordhuo/felucca/Wrong.json    |    26 +
  Projects/UOContent/Accounting/Account.cs      |     3 +-
  .../Commands/Object Creation/Decorate.cs      |    19 +-
+ .../Character Creation/CharacterCreation.cs   |    10 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |     9 +-
  .../Engines/Veteran Rewards/RewardSystem.cs   |     3 +-
  .../UOContent/Items/Containers/Container.cs   |     5 +-
@@ -51,7 +52,7 @@ Squashed from 70 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   207 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   214 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   414 +
@@ -66,7 +67,7 @@ Squashed from 70 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 60 files changed, 82686 insertions(+), 30 deletions(-)
+ 61 files changed, 82699 insertions(+), 34 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76137,6 +76138,48 @@ index b41a7c758..0f94cd538 100644
              indexOf++;
  
              if (list.m_Type == null)
+diff --git a/Projects/UOContent/Engines/Character Creation/CharacterCreation.cs b/Projects/UOContent/Engines/Character Creation/CharacterCreation.cs
+index 7189e38e3..c16184e1c 100644
+--- a/Projects/UOContent/Engines/Character Creation/CharacterCreation.cs	
++++ b/Projects/UOContent/Engines/Character Creation/CharacterCreation.cs	
+@@ -509,7 +509,7 @@ private static void GiveProfessionItems(Mobile m, ProfessionInfo profession, int
+                 {
+                     Container regs = new BagOfNecroReagents { LootType = LootType.Regular };
+ 
+-                    if (!Core.AOS)
++                    if (!Core.AOS && Mordhuo.MordhuoRules.NewbieStartingItems)
+                     {
+                         foreach (var item in regs.Items)
+                         {
+@@ -721,7 +721,8 @@ private static void EquipItem(Mobile m, Item item, bool mustEquip = false)
+             return;
+         }
+ 
+-        if (!Core.AOS && item.LootType == LootType.Regular)
++        // MORDHUO: starting gear isn't newbied unless mordhuo.newbieStartingItems; it drops on death.
++        if (!Core.AOS && Mordhuo.MordhuoRules.NewbieStartingItems && item.LootType == LootType.Regular)
+         {
+             item.LootType = LootType.Newbied;
+         }
+@@ -745,7 +746,8 @@ private static void EquipItem(Mobile m, Item item, bool mustEquip = false)
+ 
+     private static void PackItem(this Mobile m, Item item)
+     {
+-        if (!Core.AOS && item.LootType == LootType.Regular)
++        // MORDHUO: starting gear isn't newbied unless mordhuo.newbieStartingItems; it drops on death.
++        if (!Core.AOS && Mordhuo.MordhuoRules.NewbieStartingItems && item.LootType == LootType.Regular)
+         {
+             item.LootType = LootType.Newbied;
+         }
+@@ -1179,7 +1181,7 @@ private static void AddSkillItems(this Mobile m, SkillName skill)
+                 {
+                     var regs = new BagOfReagents(30) { LootType = LootType.Regular };
+ 
+-                    if (!Core.AOS)
++                    if (!Core.AOS && Mordhuo.MordhuoRules.NewbieStartingItems)
+                     {
+                         foreach (var item in regs.Items)
+                         {
 diff --git a/Projects/UOContent/Engines/FeatureFlags/ContentFeatureFlags.cs b/Projects/UOContent/Engines/FeatureFlags/ContentFeatureFlags.cs
 index 5b960d76d..f7de842da 100644
 --- a/Projects/UOContent/Engines/FeatureFlags/ContentFeatureFlags.cs
@@ -81894,10 +81937,10 @@ index 000000000..a5e156fff
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..4ec9291f7
+index 000000000..95eb985a6
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,214 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81926,6 +81969,12 @@ index 000000000..4ec9291f7
 +    /// </summary>
 +    public static int StatCap { get; private set; }
 +
++    /// <summary>
++    /// Pre-AOS UO newbied every item a character starts with, so it stayed with the ghost. Off here:
++    /// starting gear drops to the corpse like anything else (Captain, 2026-10-12).
++    /// </summary>
++    public static bool NewbieStartingItems { get; private set; }
++
 +    /// <summary>A player's death sets every skill to 0.</summary>
 +    public static bool ResetSkillsOnDeath { get; private set; }
 +
@@ -81947,6 +81996,7 @@ index 000000000..4ec9291f7
 +    {
 +        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
 +        StatCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.statCap", 225);
++        NewbieStartingItems = ServerConfiguration.GetOrUpdateSetting("mordhuo.newbieStartingItems", false);
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
 +        ResetStatsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetStatsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);

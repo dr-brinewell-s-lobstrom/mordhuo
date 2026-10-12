@@ -30,7 +30,8 @@ What MORDHUO changes from classic UO, beyond the combat above:
   down give way; with none locked down, nothing is gained. Your skill locks are your template
 - **Stat gain**: Every skill attempt raises **each stat that skill trains by 1**, at GM too. 100 per
   stat, **225 total** (pre-T2A); your stat locks decide which give way
-- **Death**: **Skills reset to 0 and stats to 10/10/10**
+- **Death**: **Skills reset to 0 and stats to 10/10/10**. Everything you carry drops to your
+  corpse, the gear you started with included (UO kept starting gear with the ghost)
 - **New characters**: Only the skills picked at creation; every other skill starts at 0
 - **Combat gains**: No hit roll, but gains where UO had them: a blow that reaches a body trains the
   weapon skill (Tactics and Anatomy when it lands), a parry or block with a shield trains Parrying,
@@ -55,7 +56,8 @@ What MORDHUO changes from classic UO, beyond the combat above:
 
 Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGainPerUse`,
 `mordhuo.statCap`, `mordhuo.resetSkillsOnDeath`, `mordhuo.resetStatsOnDeath`,
-`mordhuo.guardsEnabled`, `mordhuo.manaRegenMultiplier`), read at startup.
+`mordhuo.guardsEnabled`, `mordhuo.manaRegenMultiplier`, `mordhuo.newbieStartingItems`), read at
+startup.
 
 It's a set of patches on top of [ModernUO](https://github.com/modernuo/ModernUO) (server) and
 [ClassicUO](https://github.com/ClassicUO/ClassicUO) (client), plus a small shared movement library.
