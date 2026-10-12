@@ -1,10 +1,10 @@
-From bd2edb53e728ff2e1b1f0ddbe86f4402c7b650b0 Mon Sep 17 00:00:00 2001
+From 2a8181f873fc34be9e8e6ff9d6c8662836eabe8d Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 01:04:21 -0700
+Date: Mon, 12 Oct 2026 01:07:34 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 67 commits on the mordhuo branch.
+Squashed from 68 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -40,6 +40,7 @@ Squashed from 67 commits on the mordhuo branch.
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
  Projects/UOContent/Misc/Notoriety.cs          |    18 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
+ Projects/UOContent/Misc/StaminaSystem.cs      |     4 +-
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    41 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   293 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   712 +
@@ -65,7 +66,7 @@ Squashed from 67 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 59 files changed, 82653 insertions(+), 29 deletions(-)
+ 60 files changed, 82656 insertions(+), 30 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76411,6 +76412,21 @@ index 02ffc1e46..ff372351d 100644
              return TimeSpan.FromSeconds(rate);
          }
  
+diff --git a/Projects/UOContent/Misc/StaminaSystem.cs b/Projects/UOContent/Misc/StaminaSystem.cs
+index fcd5d46b0..883c1d657 100644
+--- a/Projects/UOContent/Misc/StaminaSystem.cs
++++ b/Projects/UOContent/Misc/StaminaSystem.cs
+@@ -341,7 +341,9 @@ private static void ProcessPlayerMovement(int overweight, MovementEventArgs e)
+             }
+         }
+ 
+-        if (!running)
++        // MORDHUO: running costs a realtime player no stamina; it only pauses regeneration
++        // (PlayerMobile.CanRegenStam). Overweight loss above still applies.
++        if (!running || Mordhuo.MordhuoMovement.IsActive(from))
+         {
+             return;
+         }
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
 index a138371ba..16b4651c7 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
