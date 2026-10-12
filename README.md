@@ -21,14 +21,38 @@ the spirit of Mordhau, and **aimed archery and magery**, drawn with UO's origina
 - **Faithful look:** UO's own animations, timed by the server so every client sees the same
   swing.
 
+## Shard rules
+
+What MORDHUO changes from classic UO, beyond the combat above:
+
+| | |
+|---|---|
+| **Skill gain** | Every attempt at a skill, pass or fail, easy or impossible, raises it by **5.0** if it's locked up: 0 to GM in 20 uses. The **700 total** still holds: at the cap, skills locked down give way; with none locked down, nothing is gained. Your skill locks are your template |
+| **Stat gain** | Every skill attempt raises **each stat that skill trains by 1**, at GM too. 100 per stat, **225 total** (pre-T2A); your stat locks decide which give way |
+| **Death** | **Skills reset to 0 and stats to 10/10/10** |
+| **New characters** | Only the skills picked at creation; every other skill starts at 0 |
+| **Combat gains** | No hit roll, but gains where UO had them: a blow that reaches a body trains the weapon skill (Tactics and Anatomy when it lands), a parry or block with a shield trains Parrying, an arrow that hits trains Archery, and every harmful spell that lands on you trains Resisting Spells |
+| **Guards** | None: town guards never come, whatever your notoriety |
+| **Mana** | Players regenerate mana **3x faster** than UO's rate; Meditation, Intelligence and armor scale it as usual |
+| **Mounts** | Twice foot speed, as in UO. Fight from the saddle with UO's mounted animations, parry included; no dodging while mounted |
+| **Aiming** | Arrows and bolts fly along the cursor at the moment they leave the bow. Instant spells (Lightning, Harm, Explosion...) clicked on a character always land; Magic Arrow, Fireball and Energy Bolt fly and can be dodged. Targeting yourself always hits yourself |
+| **World** | Felucca only, pre-T2A: no Lost Lands, Khaldun, champion spawns or later creatures; spawns curated from ModernUO's own (`[GenWorldPreT2A`) |
+| **Practice arena** | Around the `[GenArena` chests and dummies: no crimes, no guards. The dummies teach like any target |
+| **Razor** | Supported as a plugin: put it in the client's `Data\Plugins\Razor\` |
+
+Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGainPerUse`,
+`mordhuo.statCap`, `mordhuo.resetSkillsOnDeath`, `mordhuo.resetStatsOnDeath`, `mordhuo.guardsEnabled`,
+`mordhuo.manaRegenMultiplier`), read at startup.
+
 It's a set of patches on top of [ModernUO](https://github.com/modernuo/ModernUO) (server) and
 [ClassicUO](https://github.com/ClassicUO/ClassicUO) (client), plus a small shared movement library.
 This repository holds **only those changes**. The installer fetches both projects at the commits
 the patches were made against and applies them. No game data is included: you need your own
 Ultima Online client.
 
-**Status:** an early prototype, played so far on a single machine (a server and one or two clients).
-It hasn't been tested over the internet yet. Felucca only, pre-T2A rules.
+**Status:** an early prototype, now running as a test shard (`server.mordhuo.com`; players download a
+ready-to-run client from <https://mordhuo.com>). Felucca only, pre-T2A rules, with the shard rules
+below.
 
 ---
 
