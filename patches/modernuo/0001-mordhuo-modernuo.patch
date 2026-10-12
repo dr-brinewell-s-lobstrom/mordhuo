@@ -1,10 +1,10 @@
-From 05e5836ec0c7344e607f869f58c423a70b98080d Mon Sep 17 00:00:00 2001
+From 44dba22088ff931746c1b8e7b2a9fa79203ef793 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 23:03:49 -0700
+Date: Sun, 11 Oct 2026 23:12:20 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 58 commits on the mordhuo branch.
+Squashed from 60 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -40,30 +40,30 @@ Squashed from 58 commits on the mordhuo branch.
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
  Projects/UOContent/Misc/Notoriety.cs          |    18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    41 +-
- .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   289 +
+ .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   293 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   712 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   237 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  2589 ++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  2586 ++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   344 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   167 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   135 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   347 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
- Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
+ Projects/UOContent/Skills/SkillCheck.cs       |    12 +-
  Projects/UOContent/Spells/Base/Spell.cs       |    22 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 57 files changed, 82490 insertions(+), 27 deletions(-)
+ 57 files changed, 82457 insertions(+), 26 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76462,10 +76462,10 @@ index a138371ba..16b4651c7 100644
  
 diff --git a/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
 new file mode 100644
-index 000000000..8d412ac18
+index 000000000..11bb87ae1
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,293 @@
 +using System;
 +using System.Collections.Generic;
 +using ModernUO.Serialization;
@@ -76517,6 +76517,10 @@ index 000000000..8d412ac18
 +    }
 +
 +    public static IReadOnlyCollection<ArenaSupplyChest> Instances => _instances;
++
++    // Immovable, so ModernUO would take it for decoration and refuse players any lift from it
++    // (Container.IsDecoContainer); staff were exempt, which hid it in testing.
++    public override bool IsDecoContainer => false;
 +
 +    [AfterDeserialization]
 +    private void AfterDeserialization()
@@ -77718,10 +77722,10 @@ index 000000000..0bebd731b
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..b473262b5
+index 000000000..1a32e0815
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2589 @@
+@@ -0,0 +1,2586 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -78974,8 +78978,6 @@ index 000000000..b473262b5
 +
 +        // The blow reached a body, which in UO is a swing at a target: its weapon skill check runs
 +        // for the gain alone. Whether the blow connects was decided above; the roll is ignored.
-+        using var blow = MordhuoRules.BlowOn(best);
-+
 +        if (!s.Scripted)
 +        {
 +            (s.Weapon ?? m.Weapon as BaseWeapon)?.CheckHit(m, best);
@@ -79305,7 +79307,6 @@ index 000000000..b473262b5
 +        var hitsBefore = victim.Hits;
 +
 +        // UO's shot skill check (Archery), for the gain alone: the arrow already hit.
-+        using var blow = MordhuoRules.BlowOn(victim);
 +        bow.CheckHit(shooter, victim);
 +        bow.OnHit(shooter, victim, 1.0);
 +
@@ -81783,10 +81784,10 @@ index 000000000..ef8ed2e60
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..e6d5604d0
+index 000000000..5c68b7129
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,135 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81796,8 +81797,8 @@ index 000000000..e6d5604d0
 +
 +/// <summary>
 +/// Shard rules that are MORDHUO's own rather than UO's, each a setting in modernuo.json (read at
-+/// startup): a flat skill gain on every use, skills lost on death, town guards, and the training
-+/// dummy gain cap. Skills are still gained the traditional way, by using them.
++/// startup): a flat skill gain on every use, the stat cap, skills lost on death, and town guards.
++/// Skills are still gained the traditional way, by using them.
 +/// </summary>
 +public static class MordhuoRules
 +{
@@ -81821,27 +81822,19 @@ index 000000000..e6d5604d0
 +    /// <summary>False: no guards are ever called or sent, whatever a player's notoriety.</summary>
 +    public static bool GuardsEnabled { get; private set; }
 +
-+    /// <summary>Blows on a training dummy raise no skill at or above this, as UO's dummies stopped teaching.</summary>
-+    public static double DummyGainCap { get; private set; }
-+
-+    // Set while a blow on a training dummy is resolved, so its gains can be capped (single-threaded loop).
-+    private static bool _trainingOnDummy;
-+
 +    public static void Configure()
 +    {
 +        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
 +        StatCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.statCap", 300);
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
-+        DummyGainCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.dummyGainCap", 25.0);
 +
 +        logger.Information(
-+            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, guards {Guards}, dummy gain cap {Cap}",
++            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, guards {Guards}",
 +            SkillGainPerUse,
 +            StatCap,
 +            ResetSkillsOnDeath,
-+            GuardsEnabled ? "on" : "off",
-+            DummyGainCap
++            GuardsEnabled ? "on" : "off"
 +        );
 +    }
 +
@@ -81856,8 +81849,7 @@ index 000000000..e6d5604d0
 +    /// </summary>
 +    public static void OnSkillUse(Mobile from, Skill skill)
 +    {
-+        if (!FlatGain(from) || !from.Alive || skill.Lock != SkillLock.Up || !MayGain(skill) ||
-+            !from.Region.AllowGain(from, skill, null))
++        if (!FlatGain(from) || !from.Alive || skill.Lock != SkillLock.Up || !from.Region.AllowGain(from, skill, null))
 +        {
 +            return;
 +        }
@@ -81892,29 +81884,6 @@ index 000000000..e6d5604d0
 +        {
 +            skill.BaseFixedPoint += toGain;
 +        }
-+    }
-+
-+    /// <summary>Whether a use of this skill may raise it at all (the dummy cap; SkillCheck asks).</summary>
-+    public static bool MayGain(Skill skill) => !_trainingOnDummy || skill.Base < DummyGainCap;
-+
-+    /// <summary>
-+    /// Marks the blow being resolved as training on a dummy when the target is one, until disposed:
-+    /// <c>using var _ = MordhuoRules.BlowOn(target);</c>
-+    /// </summary>
-+    public static BlowScope BlowOn(Mobile target)
-+    {
-+        var scope = new BlowScope(_trainingOnDummy);
-+        _trainingOnDummy = target is TrainingDummy;
-+        return scope;
-+    }
-+
-+    public readonly ref struct BlowScope
-+    {
-+        private readonly bool _previous;
-+
-+        public BlowScope(bool previous) => _previous = previous;
-+
-+        public void Dispose() => _trainingOnDummy = _previous;
 +    }
 +
 +    // The cap is saved with each character (the engine starts everyone at 225), so it's set on login:
@@ -82944,7 +82913,7 @@ index 3d9e883f2..bea14fee4 100644
              return false;
          }
 diff --git a/Projects/UOContent/Skills/SkillCheck.cs b/Projects/UOContent/Skills/SkillCheck.cs
-index 59f8ebb6a..b640ead43 100644
+index 59f8ebb6a..a8f4343da 100644
 --- a/Projects/UOContent/Skills/SkillCheck.cs
 +++ b/Projects/UOContent/Skills/SkillCheck.cs
 @@ -49,6 +49,7 @@ public static bool Mobile_SkillCheckLocation(Mobile from, SkillName skillName, d
@@ -82963,13 +82932,9 @@ index 59f8ebb6a..b640ead43 100644
          SkillEvents.InvokeSkillUsed(from, skill, success);
          return success;
      }
-@@ -115,13 +117,18 @@ public static bool CheckSkill(Mobile from, Skill skill, object amObj, double cha
-         var success = chance >= Utility.RandomDouble();
- 
+@@ -117,11 +119,15 @@ public static bool CheckSkill(Mobile from, Skill skill, object amObj, double cha
          var region = from.Region;
--        if (from.Alive && region.AllowGain(from, skill, amObj))
-+        // MORDHUO: training dummies stop teaching at mordhuo.dummyGainCap.
-+        if (from.Alive && region.AllowGain(from, skill, amObj) && Mordhuo.MordhuoRules.MayGain(skill))
+         if (from.Alive && region.AllowGain(from, skill, amObj))
          {
 -            if (skill.Base < 10.0) // Gain regardless of the AllowGain check
 +            // MORDHUO: players skip UO's gain roll and gain a flat amount on every attempt instead
@@ -82985,7 +82950,7 @@ index 59f8ebb6a..b640ead43 100644
              {
                  var gc = (double)(from.Skills.Cap - from.Skills.Total) / from.Skills.Cap;
                  gc += (skill.Cap - skill.Base) / skill.Cap;
-@@ -171,6 +178,7 @@ double maxSkill
+@@ -171,6 +177,7 @@ double maxSkill
          }
  
          var success = CheckTarget(from, skill, target, minSkill, maxSkill);
@@ -82993,7 +82958,7 @@ index 59f8ebb6a..b640ead43 100644
          SkillEvents.InvokeSkillUsed(from, skill, success);
          return success;
      }
-@@ -204,6 +212,7 @@ public static bool Mobile_SkillCheckDirectTarget(Mobile from, SkillName skillNam
+@@ -204,6 +211,7 @@ public static bool Mobile_SkillCheckDirectTarget(Mobile from, SkillName skillNam
          }
  
          var success = CheckDirectTarget(from, skill, target, chance);
