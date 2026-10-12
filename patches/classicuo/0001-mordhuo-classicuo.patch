@@ -1,25 +1,25 @@
-From 3c95187aee0515c68e0b88ae75bc9802e0b95aac Mon Sep 17 00:00:00 2001
+From 1ba26bf3fbf009bb0f4deffd7205132998db2b62 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 01:04:21 -0700
+Date: Mon, 12 Oct 2026 01:23:23 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 40 commits on the mordhuo branch.
+Squashed from 42 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
  src/ClassicUO.Bootstrap/src/Program.cs        |   4 +-
  src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
- .../Game/GameObjects/Mobile.cs                | 253 ++++++++
+ .../Game/GameObjects/Mobile.cs                | 293 +++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 552 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 555 ++++++++++++++++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 +++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 261 +++++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 261 ++++++++
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 322 +++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
@@ -27,7 +27,7 @@ Squashed from 40 commits on the mordhuo branch.
  .../Network/PacketHandlers.cs                 |  39 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 21 files changed, 2265 insertions(+), 20 deletions(-)
+ 21 files changed, 2308 insertions(+), 20 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
@@ -163,10 +163,10 @@ index c2de090aa..4a02cc1a8 100644
  
    <ItemGroup>
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-index f6dda530d..0c0cb7d52 100644
+index f6dda530d..55b23791d 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-@@ -200,6 +200,42 @@ namespace ClassicUO.Game.GameObjects
+@@ -200,6 +200,43 @@ namespace ClassicUO.Game.GameObjects
          public bool IsFemale;
          public bool IsRenamable;
          public bool IsRunning;
@@ -201,6 +201,7 @@ index f6dda530d..0c0cb7d52 100644
 +        // MORDHUO: the hidden walk cycle that keeps footsteps going under a pose.
 +        private int _mordhuoStrideFrame;
 +        private uint _mordhuoStrideNext;
++        private uint _mordhuoHoofNext;
 +
 +        // Crouch borrows EmoteBow: frames 1-3 sink from war stance to the lowest pose, which holds.
 +        private const byte MORDHUO_CROUCH_GROUP = 32;
@@ -209,7 +210,7 @@ index f6dda530d..0c0cb7d52 100644
          public long LastStepSoundTime;
          public NotorietyFlag NotorietyFlag;
          public RaceType Race;
-@@ -262,6 +298,187 @@ namespace ClassicUO.Game.GameObjects
+@@ -262,6 +299,225 @@ namespace ClassicUO.Game.GameObjects
              ProcessAnimation(true);
          }
  
@@ -318,6 +319,44 @@ index f6dda530d..0c0cb7d52 100644
 +        // MORDHUO: a footfall on each frame where a foot lands (read off the walk and run sprites), so
 +        // the sound keeps time with the stride at any speed. Replaces the step-queue timer, which
 +        // continuous movement never feeds. Silent through a skid: the feet aren't moving.
++        // MORDHUO: hoofbeats for a rider in continuous motion. Stock ClassicUO sounds them from its
++        // tile-step queue, which MORDHUO movement doesn't use: a gallop alternates 0x129/0x12A every
++        // 195 ms, a walk plays 0x12B every 455 ms (ProcessFootstepsSound). Same sounds and spacing,
++        // scaled to the actual speed as the footsteps are (MordhuoAnimSpeed is the gait's speed).
++        private void PlayMordhuoHoofbeats()
++        {
++            if (!IsMounted || MordhuoAnimSpeed <= 0f || MordhuoAnimSliding || !IsHuman || IsHidden || IsDead ||
++                IsFlying || !ProfileManager.CurrentProfile.EnableFootstepsSound)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++
++            if ((int)(now - _mordhuoHoofNext) < 0)
++            {
++                return;
++            }
++
++            int soundID;
++            float interval;
++
++            if (IsRunning)
++            {
++                soundID = 0x0129 + StepSoundOffset;
++                StepSoundOffset = (StepSoundOffset + 1) % 2;
++                interval = 195f * 5f / MordhuoAnimSpeed;
++            }
++            else
++            {
++                soundID = 0x012B;
++                interval = 455f * 2.5f / MordhuoAnimSpeed;
++            }
++
++            _mordhuoHoofNext = now + (uint)Math.Clamp(interval, 120f, 1200f);
++            Client.Game.Audio.PlaySoundWithDistance(World, soundID, X, Y);
++        }
++
 +        private void PlayMordhuoFootstep(byte group, int frame)
 +        {
 +            if (MordhuoAnimSpeed <= 0f || MordhuoAnimSliding || !IsHuman || IsMounted || IsHidden || IsDead || IsFlying ||
@@ -397,7 +436,7 @@ index f6dda530d..0c0cb7d52 100644
          public void ClearSteps()
          {
              Steps.Clear();
-@@ -520,6 +737,13 @@ namespace ClassicUO.Game.GameObjects
+@@ -520,6 +776,13 @@ namespace ClassicUO.Game.GameObjects
  
          private bool NoIterateAnimIndex()
          {
@@ -411,10 +450,12 @@ index f6dda530d..0c0cb7d52 100644
              return !ExecuteAnimation
                  || (LastStepTime > Time.Ticks - Constants.WALKING_DELAY && Steps.Count == 0);
          }
-@@ -573,6 +797,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -572,6 +835,16 @@ namespace ClassicUO.Game.GameObjects
+         {
              ProcessSteps(out var dir, evalutate);
              ProcessFootstepsSound();
- 
++            PlayMordhuoHoofbeats();
++
 +            ResolveMordhuoPose();
 +
 +            if (MordhuoPoseGroup != 0xFF)
@@ -423,11 +464,10 @@ index f6dda530d..0c0cb7d52 100644
 +                AdvanceMordhuoStride();
 +                return;
 +            }
-+
+ 
              if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
              {
-                 return;
-@@ -587,6 +820,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -587,6 +860,15 @@ namespace ClassicUO.Game.GameObjects
              animations.GetAnimDirection(ref dir, ref mirror);
              int currentDelay = Constants.CHARACTER_ANIMATION_DELAY;
  
@@ -443,7 +483,7 @@ index f6dda530d..0c0cb7d52 100644
              if (id < animations.MaxAnimationCount && dir < 5)
              {
                  var frames = animations.GetAnimationFrames(
-@@ -605,6 +847,11 @@ namespace ClassicUO.Game.GameObjects
+@@ -605,6 +887,11 @@ namespace ClassicUO.Game.GameObjects
                          AnimIndex
                          + (AnimationFromServer && !_isAnimationForwardDirection ? -1 : 1);
  
@@ -455,7 +495,7 @@ index f6dda530d..0c0cb7d52 100644
                      if (AnimationFromServer)
                      {
                          currentDelay += currentDelay * (_animationInterval + 1);
-@@ -677,6 +924,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -677,6 +964,12 @@ namespace ClassicUO.Game.GameObjects
                      }
  
                      AnimIndex = (byte)(frameIndex % frames.Length);
@@ -651,10 +691,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..fefce5509
+index 000000000..823d2da4c
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,552 @@
+@@ -0,0 +1,555 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1015,15 +1055,18 @@ index 000000000..fefce5509
 +
 +            // UO's fatigue, as the server applies it before each step (MovementController.ApplyFatigue):
 +            // at 1 stamina or less, walk; at 0 and overloaded (weight over the maximum plus UO's 4-stone
-+            // allowance), stand. Predicting a run the server refuses rubber-bands.
-+            if (world.Player.Stamina <= 0 && world.Player.Weight > world.Player.WeightMax + 4)
++            // allowance), stand. Predicting a run the server refuses rubber-bands. Riders have no stamina
++            // limits (as in Mordhau).
++            bool afoot = !world.Player.IsMounted;
++
++            if (afoot && world.Player.Stamina <= 0 && world.Player.Weight > world.Player.WeightMax + 4)
 +            {
 +                input.DirX = 0;
 +                input.DirY = 0;
 +                input.Run = false;
 +                input.Dodge = false;
 +            }
-+            else if (world.Player.Stamina <= 1)
++            else if (afoot && world.Player.Stamina <= 1)
 +            {
 +                input.Run = false;
 +            }

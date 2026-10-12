@@ -1,10 +1,10 @@
-From 2a8181f873fc34be9e8e6ff9d6c8662836eabe8d Mon Sep 17 00:00:00 2001
+From ca3b8ae5ef955882bd873cd1c29632fe88863dab Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 01:07:34 -0700
+Date: Mon, 12 Oct 2026 01:23:22 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 68 commits on the mordhuo branch.
+Squashed from 69 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -40,7 +40,7 @@ Squashed from 68 commits on the mordhuo branch.
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
  Projects/UOContent/Misc/Notoriety.cs          |    18 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
- Projects/UOContent/Misc/StaminaSystem.cs      |     4 +-
+ Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    41 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   293 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   712 +
@@ -50,11 +50,11 @@ Squashed from 68 commits on the mordhuo branch.
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
- Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
+ Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   207 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
- .../Mordhuo/Movement/MovementController.cs    |   376 +
+ .../Mordhuo/Movement/MovementController.cs    |   410 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
@@ -66,7 +66,7 @@ Squashed from 68 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 60 files changed, 82656 insertions(+), 30 deletions(-)
+ 60 files changed, 82682 insertions(+), 30 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76413,10 +76413,24 @@ index 02ffc1e46..ff372351d 100644
          }
  
 diff --git a/Projects/UOContent/Misc/StaminaSystem.cs b/Projects/UOContent/Misc/StaminaSystem.cs
-index fcd5d46b0..883c1d657 100644
+index fcd5d46b0..6a7357bc4 100644
 --- a/Projects/UOContent/Misc/StaminaSystem.cs
 +++ b/Projects/UOContent/Misc/StaminaSystem.cs
-@@ -341,7 +341,9 @@ private static void ProcessPlayerMovement(int overweight, MovementEventArgs e)
+@@ -299,6 +299,13 @@ public static void EventSink_Movement(MovementEventArgs e)
+             return;
+         }
+ 
++        // MORDHUO: a realtime rider's movement costs no stamina and is never stopped by it, as in
++        // Mordhau (no horse stamina, no rider fatigue, no weight cost while mounted).
++        if (from.Mount != null && Mordhuo.MordhuoMovement.IsActive(from))
++        {
++            return;
++        }
++
+         var maxWeight = GetMaxWeight(from) + StonesOverweightAllowance;
+         var overweight = Mobile.BodyWeight + from.TotalWeight - maxWeight;
+ 
+@@ -341,7 +348,9 @@ private static void ProcessPlayerMovement(int overweight, MovementEventArgs e)
              }
          }
  
@@ -81685,10 +81699,10 @@ index 000000000..dd07e2912
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoArena.cs b/Projects/UOContent/Mordhuo/MordhuoArena.cs
 new file mode 100644
-index 000000000..ef8ed2e60
+index 000000000..a5e156fff
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoArena.cs
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,189 @@
 +using System;
 +using System.Collections.Generic;
 +using Server.Logging;
@@ -81875,23 +81889,8 @@ index 000000000..ef8ed2e60
 +    public MordhuoArenaRegion(Map map, Rectangle2D area) : base("Practice arena", map, ArenaPriority, area) =>
 +        Bounds = area;
 +
++    // Silent on entry and exit (Captain, 2026-10-12).
 +    public Rectangle2D Bounds { get; }
-+
-+    public override void OnEnter(Mobile m)
-+    {
-+        if (m.Player)
-+        {
-+            m.SendMessage(0x35, "You enter a practice arena: fighting here is no crime, and no guards come.");
-+        }
-+    }
-+
-+    public override void OnExit(Mobile m)
-+    {
-+        if (m.Player)
-+        {
-+            m.SendMessage(0x35, "You leave the practice arena.");
-+        }
-+    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
@@ -82541,14 +82540,15 @@ index 000000000..7e056f604
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..4ebd2375d
+index 000000000..2468285ef
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,410 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
++using Server.Logging;
 +using Server.Network;
 +
 +namespace Server.Mordhuo;
@@ -82560,6 +82560,8 @@ index 000000000..4ebd2375d
 +/// </summary>
 +public sealed class MovementController
 +{
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MovementController));
++
 +    // A client running slightly fast builds a queue; drain it two inputs per tick past this depth.
 +    private const int MaxBufferedInputs = 4;
 +
@@ -82670,6 +82672,34 @@ index 000000000..4ebd2375d
 +        SendSnapshots(tick);
 +    }
 +
++    private long _lastRefusalLog;
++
++    private void LogRefusedStep(int dir, bool run)
++    {
++        var m = _mobile;
++        var now = Core.TickCount;
++
++        if (now - _lastRefusalLog < 2000)
++        {
++            return;
++        }
++
++        _lastRefusalLog = now;
++        logger.Information(
++            "{Mobile} step refused at {Location} toward {Direction}{Run}: stamina {Stam}/{StamMax}, weight {Weight}/{MaxWeight}, mounted {Mounted}, frozen {Frozen}",
++            m,
++            m.Location,
++            (Direction)dir,
++            run ? " running" : "",
++            m.Stam,
++            m.StamMax,
++            Mobile.BodyWeight + m.TotalWeight,
++            m.MaxWeight,
++            m.Mounted,
++            m.Frozen || m.Paralyzed
++        );
++    }
++
 +    // UO's fatigue (StaminaSystem), decided before the step instead of refused after it: a refused
 +    // tile step reads as a wall, the body slides along it, and the client, predicting a straight run,
 +    // is pulled back (twitching, rubber-banding; 2026-10-12). At 1 stamina or less a player walks (a
@@ -82679,7 +82709,8 @@ index 000000000..4ebd2375d
 +    {
 +        var m = _mobile;
 +
-+        if (!m.Player || !m.Alive || m.AccessLevel > AccessLevel.Player)
++        // Riders have no stamina limits, as in Mordhau (Captain, 2026-10-12).
++        if (!m.Player || !m.Alive || m.AccessLevel > AccessLevel.Player || m.Mounted)
 +        {
 +            return;
 +        }
@@ -82719,7 +82750,9 @@ index 000000000..4ebd2375d
 +        }
 +
 +        // The engine refused a step the walk check allowed (a region, a spell, frozen, a mobile in
-+        // the way): stay in the old tile and lose the momentum.
++        // the way): stay in the old tile and lose the momentum. The client predicted the step, so it
++        // will be pulled back: logged, at most every 2 s, to explain any rubber-banding.
++        LogRefusedStep(result.StepDir, input.Run);
 +        _state = before;
 +        _state.VX = 0;
 +        _state.VY = 0;
