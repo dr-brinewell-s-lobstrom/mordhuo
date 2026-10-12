@@ -25,24 +25,37 @@ the spirit of Mordhau, and **aimed archery and magery**, drawn with UO's origina
 
 What MORDHUO changes from classic UO, beyond the combat above:
 
-| | |
-|---|---|
-| **Skill gain** | Every attempt at a skill, pass or fail, easy or impossible, raises it by **5.0** if it's locked up: 0 to GM in 20 uses. The **700 total** still holds: at the cap, skills locked down give way; with none locked down, nothing is gained. Your skill locks are your template |
-| **Stat gain** | Every skill attempt raises **each stat that skill trains by 1**, at GM too. 100 per stat, **225 total** (pre-T2A); your stat locks decide which give way |
-| **Death** | **Skills reset to 0 and stats to 10/10/10** |
-| **New characters** | Only the skills picked at creation; every other skill starts at 0 |
-| **Combat gains** | No hit roll, but gains where UO had them: a blow that reaches a body trains the weapon skill (Tactics and Anatomy when it lands), a parry or block with a shield trains Parrying, an arrow that hits trains Archery, and every harmful spell that lands on you trains Resisting Spells |
-| **Guards** | None: town guards never come, whatever your notoriety |
-| **Mana** | Players regenerate mana **3x faster** than UO's rate; Meditation, Intelligence and armor scale it as usual |
-| **Mounts** | Twice foot speed, as in UO. Fight from the saddle with UO's mounted animations, parry included; no dodging while mounted |
-| **Aiming** | Arrows and bolts fly along the cursor at the moment they leave the bow. Instant spells (Lightning, Harm, Explosion...) clicked on a character always land; Magic Arrow, Fireball and Energy Bolt fly and can be dodged. Targeting yourself always hits yourself |
-| **World** | Felucca only, pre-T2A: no Lost Lands, Khaldun, champion spawns or later creatures; spawns curated from ModernUO's own (`[GenWorldPreT2A`) |
-| **Practice arena** | Around the `[GenArena` chests and dummies: no crimes, no guards. The dummies teach like any target |
-| **Razor** | Supported as a plugin: put it in the client's `Data\Plugins\Razor\` |
+- **Skill gain**: Every attempt at a skill, pass or fail, easy or impossible, raises it by **5.0**
+  if it's locked up: 0 to GM in 20 uses. The **700 total** still holds: at the cap, skills locked
+  down give way; with none locked down, nothing is gained. Your skill locks are your template
+- **Stat gain**: Every skill attempt raises **each stat that skill trains by 1**, at GM too. 100 per
+  stat, **225 total** (pre-T2A); your stat locks decide which give way
+- **Death**: **Skills reset to 0 and stats to 10/10/10**
+- **New characters**: Only the skills picked at creation; every other skill starts at 0
+- **Combat gains**: No hit roll, but gains where UO had them: a blow that reaches a body trains the
+  weapon skill (Tactics and Anatomy when it lands), a parry or block with a shield trains Parrying,
+  an arrow that hits trains Archery, and every harmful spell that lands on you trains Resisting
+  Spells
+- **Guards**: None. Town guards never come, whatever your notoriety
+- **Stamina**: Running costs no stamina; it only stops it regenerating. At 1 stamina or less you can
+  only walk, and at 0 while carrying too much you can't move. Carrying too much still costs stamina,
+  as in UO
+- **Mana**: Players regenerate mana **3x faster** than UO's rate; Meditation, Intelligence and armor
+  scale it as usual
+- **Mounts**: Twice foot speed, as in UO. Fight from the saddle with UO's mounted animations, parry
+  included; no dodging while mounted
+- **Aiming**: Arrows and bolts fly along the cursor at the moment they leave the bow. Instant spells
+  (Lightning, Harm, Explosion...) clicked on a character always land; Magic Arrow, Fireball and
+  Energy Bolt fly and can be dodged. Targeting yourself always hits yourself
+- **World**: Felucca only, pre-T2A: no Lost Lands, Khaldun, champion spawns or later creatures;
+  spawns curated from ModernUO's own (`[GenWorldPreT2A`)
+- **Practice arena**: Around the `[GenArena` chests and dummies: no crimes, no guards. The dummies
+  teach like any target
+- **Razor**: Supported as a plugin: put it in the client's `Data\Plugins\Razor\`
 
 Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGainPerUse`,
-`mordhuo.statCap`, `mordhuo.resetSkillsOnDeath`, `mordhuo.resetStatsOnDeath`, `mordhuo.guardsEnabled`,
-`mordhuo.manaRegenMultiplier`), read at startup.
+`mordhuo.statCap`, `mordhuo.resetSkillsOnDeath`, `mordhuo.resetStatsOnDeath`,
+`mordhuo.guardsEnabled`, `mordhuo.manaRegenMultiplier`), read at startup.
 
 It's a set of patches on top of [ModernUO](https://github.com/modernuo/ModernUO) (server) and
 [ClassicUO](https://github.com/ClassicUO/ClassicUO) (client), plus a small shared movement library.
@@ -50,9 +63,9 @@ This repository holds **only those changes**. The installer fetches both project
 the patches were made against and applies them. No game data is included: you need your own
 Ultima Online client.
 
-**Status:** an early prototype, now running as a test shard (`server.mordhuo.com`; players download a
-ready-to-run client from <https://mordhuo.com>). Felucca only, pre-T2A rules, with the shard rules
-below.
+**Status:** an early prototype, now running as a test shard (`server.mordhuo.com`; players
+download a ready-to-run client from <https://mordhuo.com>). Felucca only, pre-T2A rules, with the
+shard rules below.
 
 ---
 
@@ -119,22 +132,29 @@ to town.
 
 The combat keys work in **war mode** (Tab). In peace mode, clicks do what they always did in UO.
 
-| Input | Action |
-|---|---|
-| **Right mouse, hold** | Move toward the cursor. Far from the character you run, close to it you walk |
-| **W A S D** | Move up, left, down and right on screen. While a key is held you keep facing the cursor, so moving away from it backpedals (slower) and moving across it strafes |
-| **Shift** | Sprint when you'd otherwise walk |
-| **Ctrl** | Crouch (standing still) |
-| **Tab** | War mode on and off |
-| **Left click** | Strike. **Hold** to charge a heavier strike; it fires when you let go. With a bow or crossbow: draw, hold to aim at full draw, release to shoot at the cursor |
-| **Wheel up / down** | Stab / overhead |
-| **Right click, quick tap** | Parry toward the cursor. Blocks blows from the front and sides, not from right behind you. Needs a weapon or shield in hand |
-| **Q** | Feint: cancel the attack you're winding up, let a bow's draw down, or break off a spell |
-| **R** | With a heater, kite or round shield: **hold** 1.5 s to raise a held block, which stays up while you move until you press R again; blows bounce off it. With **empty hands**, hold R for a quick **fist block** that stops punches. With a buckler, R throws it; with a weapon and no shield, R throws the weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for heavy ones) |
-| **Space + W/A/S/D** | Dodge: a quick 1-tile slide in that direction, for stamina |
-| **E** | Pick up the item under the cursor: on the ground (within 1.75 tiles) or in an open bag, chest or corpse |
-| **G** | Drop what's in your hand |
-| **Enter** | Open and close the chat line, so typing doesn't move you |
+- **Right mouse, hold**: Move toward the cursor. Far from the character you run, close to it you
+  walk
+- **W A S D**: Move up, left, down and right on screen. While a key is held you keep facing the
+  cursor, so moving away from it backpedals (slower) and moving across it strafes
+- **Shift**: Sprint when you'd otherwise walk
+- **Ctrl**: Crouch (standing still)
+- **Tab**: War mode on and off
+- **Left click**: Strike. **Hold** to charge a heavier strike; it fires when you let go. With a bow
+  or crossbow: draw, hold to aim at full draw, release to shoot at the cursor
+- **Wheel up / down**: Stab / overhead
+- **Right click, quick tap**: Parry toward the cursor. Blocks blows from the front and sides, not
+  from right behind you. Needs a weapon or shield in hand
+- **Q**: Feint: cancel the attack you're winding up, let a bow's draw down, or break off a spell
+- **R**: With a heater, kite or round shield: **hold** 1.5 s to raise a held block, which stays up
+  while you move until you press R again; blows bounce off it. With **empty hands**, hold R for a
+  quick **fist block** that stops punches. With a buckler, R throws it; with a weapon and no shield,
+  R throws the weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for
+  heavy ones)
+- **Space + W/A/S/D**: Dodge: a quick 1-tile slide in that direction, for stamina
+- **E**: Pick up the item under the cursor: on the ground (within 1.75 tiles) or in an open bag,
+  chest or corpse
+- **G**: Drop what's in your hand
+- **Enter**: Open and close the chat line, so typing doesn't move you
 
 **The fighting rules, briefly:**
 - **Phases.** Every attack has a windup, a release and a recovery, timed per weapon. Only the
@@ -239,13 +259,15 @@ files in `config/` into place, replacing `{{UO_DIR}}` and `{{CLIENT_VERSION}}`:
 
 ## Repository layout
 
-| Path | Contents |
-|---|---|
-| `patches/` | One patch for ModernUO and one for ClassicUO, and the upstream commits they apply to |
-| `sim/` | The shared movement library (`Mordhuo.Sim`) and its checker (`dotnet run --project sim/Mordhuo.Sim.Check`) |
-| `config/` | Configuration templates the installer fills in |
-| `tools/` | `combatpanel.py` (monitoring panel), `weapontable.py`, `mordhauprofiles.py` (rebuilds the weapon defaults from Mordhau's community weapon-stats sheet, saved as CSV), `animsheet.py` (sprite sheets of every pose and swing, from your own UO data) |
-| `install.ps1` | The installer |
+- **`patches/`**: One patch for ModernUO and one for ClassicUO, and the upstream commits they apply
+  to
+- **`sim/`**: The shared movement library (`Mordhuo.Sim`) and its checker (`dotnet run --project
+  sim/Mordhuo.Sim.Check`)
+- **`config/`**: Configuration templates the installer fills in
+- **`tools/`**: `combatpanel.py` (monitoring panel), `weapontable.py`, `mordhauprofiles.py`
+  (rebuilds the weapon defaults from Mordhau's community weapon-stats sheet, saved as CSV),
+  `animsheet.py` (sprite sheets of every pose and swing, from your own UO data)
+- **`install.ps1`**: The installer
 
 ## Licences and credits
 
