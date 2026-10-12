@@ -1,10 +1,10 @@
-From 28664a97bf93638ef2d99c5536f5cfb105d28665 Mon Sep 17 00:00:00 2001
+From b2c252faf31bd5e02ec142f2687f7324d1303071 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 22:16:11 -0700
+Date: Sun, 11 Oct 2026 22:58:30 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 55 commits on the mordhuo branch.
+Squashed from 57 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -49,21 +49,21 @@ Squashed from 55 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |    95 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   148 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   347 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
- Projects/UOContent/Skills/SkillCheck.cs       |     6 +-
+ Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
  Projects/UOContent/Spells/Base/Spell.cs       |    22 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 57 files changed, 82411 insertions(+), 25 deletions(-)
+ 57 files changed, 82471 insertions(+), 27 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -81783,10 +81783,11 @@ index 000000000..ef8ed2e60
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..4aa760b65
+index 000000000..a3cb3654e
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,148 @@
++using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
 +using Server.Mobiles;
@@ -81795,15 +81796,18 @@ index 000000000..4aa760b65
 +
 +/// <summary>
 +/// Shard rules that are MORDHUO's own rather than UO's, each a setting in modernuo.json (read at
-+/// startup): the skill gain multiplier, skills lost on death, town guards, and the training dummy
-+/// gain cap. Skills are still gained the traditional way, by using them.
++/// startup): a flat skill gain on every use, skills lost on death, town guards, and the training
++/// dummy gain cap. Skills are still gained the traditional way, by using them.
 +/// </summary>
 +public static class MordhuoRules
 +{
 +    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MordhuoRules));
 +
-+    /// <summary>Multiplies UO's chance to gain on each skill use (the gain itself stays 0.1).</summary>
-+    public static double SkillGainMultiplier { get; private set; }
++    /// <summary>
++    /// What a player gains on every attempt at a skill, pass or fail, however easy or hard, in place
++    /// of UO's gain roll (Captain, 2026-10-11). 0 restores UO's gains.
++    /// </summary>
++    public static double SkillGainPerUse { get; private set; }
 +
 +    /// <summary>A player's death sets every skill to 0.</summary>
 +    public static bool ResetSkillsOnDeath { get; private set; }
@@ -81819,18 +81823,67 @@ index 000000000..4aa760b65
 +
 +    public static void Configure()
 +    {
-+        SkillGainMultiplier = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainMultiplier", 100.0);
++        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
 +        DummyGainCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.dummyGainCap", 25.0);
 +
 +        logger.Information(
-+            "MORDHUO rules: skill gain x{Multiplier}, skills reset on death {Reset}, guards {Guards}, dummy gain cap {Cap}",
-+            SkillGainMultiplier,
++            "MORDHUO rules: skill gain {Gain} per use, skills reset on death {Reset}, guards {Guards}, dummy gain cap {Cap}",
++            SkillGainPerUse,
 +            ResetSkillsOnDeath,
 +            GuardsEnabled ? "on" : "off",
 +            DummyGainCap
 +        );
++    }
++
++    /// <summary>Players gain the flat amount instead of UO's roll; creatures and pets keep UO's gains.</summary>
++    public static bool FlatGain(Mobile m) => m.Player && SkillGainPerUse > 0;
++
++    /// <summary>
++    /// A player attempted a skill (SkillCheck's four entry points call this for every attempt, before
++    /// they return). The skill gains SkillGainPerUse if it's locked up. The 700 total still holds: at
++    /// the cap, skills locked down give up exactly the room needed, as UO's atrophy did; with none,
++    /// nothing is gained.
++    /// </summary>
++    public static void OnSkillUse(Mobile from, Skill skill)
++    {
++        if (!FlatGain(from) || !from.Alive || skill.Lock != SkillLock.Up || !MayGain(skill) ||
++            !from.Region.AllowGain(from, skill, null))
++        {
++            return;
++        }
++
++        var skills = from.Skills;
++        var toGain = Math.Min((int)Math.Round(SkillGainPerUse * 10), skill.CapFixedPoint - skill.BaseFixedPoint);
++
++        if (toGain <= 0 || skills.Cap <= 0)
++        {
++            return;
++        }
++
++        var room = skills.Cap - skills.Total;
++
++        for (var i = 0; i < skills.Length && room < toGain; i++)
++        {
++            var other = skills[i];
++
++            if (other == skill || other.Lock != SkillLock.Down || other.BaseFixedPoint <= 0)
++            {
++                continue;
++            }
++
++            var drop = Math.Min(other.BaseFixedPoint, toGain - room);
++            other.BaseFixedPoint -= drop;
++            room += drop;
++        }
++
++        toGain = Math.Min(toGain, room);
++
++        if (toGain > 0)
++        {
++            skill.BaseFixedPoint += toGain;
++        }
 +    }
 +
 +    /// <summary>Whether a use of this skill may raise it at all (the dummy cap; SkillCheck asks).</summary>
@@ -82872,10 +82925,26 @@ index 3d9e883f2..bea14fee4 100644
              return false;
          }
 diff --git a/Projects/UOContent/Skills/SkillCheck.cs b/Projects/UOContent/Skills/SkillCheck.cs
-index 59f8ebb6a..df785ae7a 100644
+index 59f8ebb6a..b640ead43 100644
 --- a/Projects/UOContent/Skills/SkillCheck.cs
 +++ b/Projects/UOContent/Skills/SkillCheck.cs
-@@ -115,7 +115,8 @@ public static bool CheckSkill(Mobile from, Skill skill, object amObj, double cha
+@@ -49,6 +49,7 @@ public static bool Mobile_SkillCheckLocation(Mobile from, SkillName skillName, d
+         }
+ 
+         var success = CheckLocation(from, skill, minSkill, maxSkill);
++        Mordhuo.MordhuoRules.OnSkillUse(from, skill); // MORDHUO: every attempt gains
+         SkillEvents.InvokeSkillUsed(from, skill, success);
+         return success;
+     }
+@@ -84,6 +85,7 @@ public static bool Mobile_SkillCheckDirectLocation(Mobile from, SkillName skillN
+         }
+ 
+         var success = CheckDirectLocation(from, skill, chance);
++        Mordhuo.MordhuoRules.OnSkillUse(from, skill); // MORDHUO: every attempt gains
+         SkillEvents.InvokeSkillUsed(from, skill, success);
+         return success;
+     }
+@@ -115,13 +117,18 @@ public static bool CheckSkill(Mobile from, Skill skill, object amObj, double cha
          var success = chance >= Utility.RandomDouble();
  
          var region = from.Region;
@@ -82883,18 +82952,36 @@ index 59f8ebb6a..df785ae7a 100644
 +        // MORDHUO: training dummies stop teaching at mordhuo.dummyGainCap.
 +        if (from.Alive && region.AllowGain(from, skill, amObj) && Mordhuo.MordhuoRules.MayGain(skill))
          {
-             if (skill.Base < 10.0) // Gain regardless of the AllowGain check
-             {
-@@ -132,6 +133,9 @@ public static bool CheckSkill(Mobile from, Skill skill, object amObj, double cha
- 
-                 gc *= skill.Info.GainFactor;
- 
-+                // MORDHUO: shard-wide gain rate (mordhuo.skillGainMultiplier).
-+                gc *= Mordhuo.MordhuoRules.SkillGainMultiplier;
+-            if (skill.Base < 10.0) // Gain regardless of the AllowGain check
++            // MORDHUO: players skip UO's gain roll and gain a flat amount on every attempt instead
++            // (MordhuoRules.OnSkillUse). Stat gains below are unchanged.
++            var rollGain = !Mordhuo.MordhuoRules.FlatGain(from);
 +
-                 if (gc < 0.01)
-                 {
-                     gc = 0.01;
++            if (rollGain && skill.Base < 10.0) // Gain regardless of the AllowGain check
+             {
+                 Gain(from, skill);
+             }
+-            else if (AllowGain(from, skill, amObj))
++            else if (rollGain && AllowGain(from, skill, amObj))
+             {
+                 var gc = (double)(from.Skills.Cap - from.Skills.Total) / from.Skills.Cap;
+                 gc += (skill.Cap - skill.Base) / skill.Cap;
+@@ -171,6 +178,7 @@ double maxSkill
+         }
+ 
+         var success = CheckTarget(from, skill, target, minSkill, maxSkill);
++        Mordhuo.MordhuoRules.OnSkillUse(from, skill); // MORDHUO: every attempt gains
+         SkillEvents.InvokeSkillUsed(from, skill, success);
+         return success;
+     }
+@@ -204,6 +212,7 @@ public static bool Mobile_SkillCheckDirectTarget(Mobile from, SkillName skillNam
+         }
+ 
+         var success = CheckDirectTarget(from, skill, target, chance);
++        Mordhuo.MordhuoRules.OnSkillUse(from, skill); // MORDHUO: every attempt gains
+         SkillEvents.InvokeSkillUsed(from, skill, success);
+         return success;
+     }
 diff --git a/Projects/UOContent/Spells/Base/Spell.cs b/Projects/UOContent/Spells/Base/Spell.cs
 index d3f666530..c4d52d954 100644
 --- a/Projects/UOContent/Spells/Base/Spell.cs
