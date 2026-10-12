@@ -1,10 +1,10 @@
-From b2c252faf31bd5e02ec142f2687f7324d1303071 Mon Sep 17 00:00:00 2001
+From 05e5836ec0c7344e607f869f58c423a70b98080d Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 11 Oct 2026 22:58:30 -0700
+Date: Sun, 11 Oct 2026 23:03:49 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 57 commits on the mordhuo branch.
+Squashed from 58 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -49,7 +49,7 @@ Squashed from 57 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   204 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   148 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   167 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
  .../Mordhuo/Movement/MovementController.cs    |   347 +
@@ -63,7 +63,7 @@ Squashed from 57 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 57 files changed, 82471 insertions(+), 27 deletions(-)
+ 57 files changed, 82490 insertions(+), 27 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -81783,10 +81783,10 @@ index 000000000..ef8ed2e60
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..a3cb3654e
+index 000000000..e6d5604d0
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,167 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81809,6 +81809,12 @@ index 000000000..a3cb3654e
 +    /// </summary>
 +    public static double SkillGainPerUse { get; private set; }
 +
++    /// <summary>
++    /// A player's total stat cap. 300 lets all three stats reach the 100 each stat may hold
++    /// (stats.statMax), so no stat has to give way (Captain, 2026-10-11). UO's default is 225.
++    /// </summary>
++    public static int StatCap { get; private set; }
++
 +    /// <summary>A player's death sets every skill to 0.</summary>
 +    public static bool ResetSkillsOnDeath { get; private set; }
 +
@@ -81824,13 +81830,15 @@ index 000000000..a3cb3654e
 +    public static void Configure()
 +    {
 +        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
++        StatCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.statCap", 300);
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
 +        DummyGainCap = ServerConfiguration.GetOrUpdateSetting("mordhuo.dummyGainCap", 25.0);
 +
 +        logger.Information(
-+            "MORDHUO rules: skill gain {Gain} per use, skills reset on death {Reset}, guards {Guards}, dummy gain cap {Cap}",
++            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, guards {Guards}, dummy gain cap {Cap}",
 +            SkillGainPerUse,
++            StatCap,
 +            ResetSkillsOnDeath,
 +            GuardsEnabled ? "on" : "off",
 +            DummyGainCap
@@ -81907,6 +81915,17 @@ index 000000000..a3cb3654e
 +        public BlowScope(bool previous) => _previous = previous;
 +
 +        public void Dispose() => _trainingOnDummy = _previous;
++    }
++
++    // The cap is saved with each character (the engine starts everyone at 225), so it's set on login:
++    // new characters on their first, existing ones on their next.
++    [OnEvent(nameof(PlayerMobile.PlayerLoginEvent))]
++    public static void OnPlayerLoginEvent(PlayerMobile m)
++    {
++        if (m.AccessLevel == AccessLevel.Player && m.StatCap != StatCap)
++        {
++            m.StatCap = StatCap;
++        }
 +    }
 +
 +    [OnEvent(nameof(PlayerMobile.PlayerDeathEvent))]
