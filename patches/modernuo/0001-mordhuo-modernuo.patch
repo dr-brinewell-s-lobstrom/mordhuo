@@ -1,10 +1,10 @@
-From ddc518be1cb28f7aa808eb6a7ab6f16fe04b41e3 Mon Sep 17 00:00:00 2001
+From fa6d6638a8ce2516e4856f559a68e5c50012f3e3 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 11:31:55 -0700
+Date: Wed, 14 Oct 2026 12:36:14 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 109 commits on the mordhuo branch.
+Squashed from 110 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -59,9 +59,9 @@ Squashed from 109 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
- Projects/UOContent/Mordhuo/LoadTest.cs        |   141 +
+ Projects/UOContent/Mordhuo/LoadTest.cs        |   185 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
- Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   401 +
+ Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
@@ -80,7 +80,7 @@ Squashed from 109 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 74 files changed, 85232 insertions(+), 37 deletions(-)
+ 74 files changed, 85282 insertions(+), 37 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -83411,10 +83411,10 @@ index 000000000..87f9a2135
 +}
 diff --git a/Projects/UOContent/Mordhuo/LoadTest.cs b/Projects/UOContent/Mordhuo/LoadTest.cs
 new file mode 100644
-index 000000000..f4157ac16
+index 000000000..9517a87dd
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/LoadTest.cs
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,185 @@
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -83427,7 +83427,8 @@ index 000000000..f4157ac16
 +/// <summary>
 +///     Monsters for load tests (MORDHUO.md, Netcode study): while Configuration/Mordhuo/loadtest.json
 +///     exists, standard zombies are kept around a point, so many per MORDHUO player online, replaced
-+///     as they die. Remove the file and they are deleted. Nothing happens without the file.
++///     as they die, while the load-test characters around them are kept alive and fighting. Remove the
++///     file and the zombies are deleted. Nothing happens without the file.
 +/// </summary>
 +public static class LoadTest
 +{
@@ -83458,9 +83459,52 @@ index 000000000..f4157ac16
 +    private static DateTime _loadedStamp;
 +    private static bool _swept;
 +
++    // Load-test characters (tools/loadbots names them "Bot ...") are kept alive while the file exists, so
++    // a combat sweep keeps fighting to the end instead of thinning out as bots die.
++    private const string BotNamePrefix = "Bot ";
++
 +    public static void Initialize()
 +    {
 +        Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), Pump);
++        Timer.StartTimer(TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), KeepBotsAlive);
++    }
++
++    private static void KeepBotsAlive()
++    {
++        if (_settings == null)
++        {
++            return;
++        }
++
++        var map = Map.Felucca;
++        var center = new Point3D(_settings.X, _settings.Y, 0);
++
++        foreach (var m in map.GetMobilesInRange(center, _settings.Radius + Core.GlobalUpdateRange))
++        {
++            if (!m.Player || m.Name?.StartsWith(BotNamePrefix, StringComparison.Ordinal) != true)
++            {
++                continue;
++            }
++
++            if (!m.Alive)
++            {
++                m.Resurrect();
++            }
++
++            // The shard's death rule sets stats to 10: put back the bots' starting 50 / 30 / 10.
++            if (m.RawStr < 50)
++            {
++                m.RawStr = 50;
++            }
++
++            if (m.RawDex < 30)
++            {
++                m.RawDex = 30;
++            }
++
++            m.Hits = m.HitsMax;
++            m.Stam = m.StamMax;
++        }
 +    }
 +
 +    private static void Pump()
@@ -83753,10 +83797,10 @@ index 000000000..a5e156fff
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoNetStats.cs b/Projects/UOContent/Mordhuo/MordhuoNetStats.cs
 new file mode 100644
-index 000000000..39e675af1
+index 000000000..6628d7683
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoNetStats.cs
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,407 @@
 +using System;
 +using System.Globalization;
 +using System.IO;
@@ -83827,6 +83871,9 @@ index 000000000..39e675af1
 +        public double LoopSleepMs;
 +        public double LoopStolenMs;
 +        public double LoopWorkMs;
++        public double LoopDeltasMs;
++        public double LoopTimersMs;
++        public double LoopNetworkMs;
 +        public long WheelLagMaxMs;
 +    }
 +
@@ -84019,6 +84066,9 @@ index 000000000..39e675af1
 +            s.LoopSleepMs = l.SleepMs;
 +            s.LoopStolenMs = l.StolenMs;
 +            s.LoopWorkMs = l.Phases.Total;
++            s.LoopDeltasMs = l.Phases[(int)LoopPhase.MobileDeltas] + l.Phases[(int)LoopPhase.ItemDeltas];
++            s.LoopTimersMs = l.Phases[(int)LoopPhase.TimerSlice];
++            s.LoopNetworkMs = l.Phases[(int)LoopPhase.NetworkSlice];
 +            s.WheelLagMaxMs = l.WheelLagMaxMs;
 +        }
 +        else
@@ -84069,7 +84119,7 @@ index 000000000..39e675af1
 +        }
 +
 +        writer.WriteLine(
-+            ",otherWire,bytesIn,packetsIn,flushes,ticks,tickMs,tickMaxMs,moveMs,combatMs,syncMs,catchUps,pumpGapMaxMs,ownerSnapshots,observerSends,cpuMs,gcPauseMs,allocBytes,gen0,gen1,gen2,loopSleepMs,loopStolenMs,loopWorkMs,wheelLagMaxMs"
++            ",otherWire,bytesIn,packetsIn,flushes,ticks,tickMs,tickMaxMs,moveMs,combatMs,syncMs,catchUps,pumpGapMaxMs,ownerSnapshots,observerSends,cpuMs,gcPauseMs,allocBytes,gen0,gen1,gen2,loopSleepMs,loopStolenMs,loopWorkMs,wheelLagMaxMs,loopDeltasMs,loopTimersMs,loopNetworkMs"
 +        );
 +
 +        logger.Information("MORDHUO net stats recording to {Path}", _csvPath);
@@ -84091,7 +84141,7 @@ index 000000000..39e675af1
 +            writer.WriteLine(
 +                string.Create(
 +                    ic,
-+                    $",{s.OtherWire},{s.BytesIn},{s.PacketsIn},{s.Flushes},{s.Ticks},{s.TickMs:F3},{s.TickMaxMs:F3},{s.MoveMs:F3},{s.CombatMs:F3},{s.SyncMs:F3},{s.CatchUps},{s.PumpGapMaxMs:F0},{s.OwnerSnapshots},{s.ObserverSends},{s.CpuMs:F1},{s.GcPauseMs:F2},{s.AllocBytes},{s.Gen0},{s.Gen1},{s.Gen2},{s.LoopSleepMs:F1},{s.LoopStolenMs:F1},{s.LoopWorkMs:F1},{s.WheelLagMaxMs}"
++                    $",{s.OtherWire},{s.BytesIn},{s.PacketsIn},{s.Flushes},{s.Ticks},{s.TickMs:F3},{s.TickMaxMs:F3},{s.MoveMs:F3},{s.CombatMs:F3},{s.SyncMs:F3},{s.CatchUps},{s.PumpGapMaxMs:F0},{s.OwnerSnapshots},{s.ObserverSends},{s.CpuMs:F1},{s.GcPauseMs:F2},{s.AllocBytes},{s.Gen0},{s.Gen1},{s.Gen2},{s.LoopSleepMs:F1},{s.LoopStolenMs:F1},{s.LoopWorkMs:F1},{s.WheelLagMaxMs},{s.LoopDeltasMs:F1},{s.LoopTimersMs:F1},{s.LoopNetworkMs:F1}"
 +                )
 +            );
 +        }
