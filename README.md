@@ -200,15 +200,15 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   NPCs attack realtime players with the same timing, so you can parry and dodge them too.
 
 **From the saddle:**
-- **Side strikes.** A rider's strike falls on the side of the horse the cursor is on, sweeping
+- **Side strikes.** A rider's strike falls on the side the horse last turned toward, sweeping
   back to front along its flank.
 - **Couching (F).** At 70 % of full gallop or faster, with a couching weapon (spear, short spear,
-  war fork, pitchfork, halberd, bardiche, large battle axe, war mace, shepherd's crook, lance), the
-  weapon lowers
-  over half a second and is held ahead. Whoever comes within its reach in a narrow cone ahead of the
-  horse is struck once, harder the faster you ride and the more squarely you meet them; a rider so
-  struck is knocked from the saddle and drops what's in their hands. The horse turns far slower
-  while couched, and the weapon lifts again below 70 % or on F.
+  war fork, pitchfork, halberd, bardiche, large battle axe, war mace, shepherd's crook, lance),
+  the weapon lowers over half a second and is held ahead. Whoever comes within its reach in a
+  narrow cone ahead of the horse is struck once, harder the faster you ride and the more squarely
+  you meet them; a rider so struck is knocked from the saddle and drops what's in their hands, and
+  someone on foot is knocked down. The horse turns far slower while couched, and the weapon lifts
+  again below 70 % or on F.
 - **Parrying a couch** on foot costs 35 stamina and turns the point aside. Without the stamina the
   guard breaks: the hit lands, your hands are emptied and you're knocked down.
 - **Jousting.** Two couched riders, each in the other's point: the one more squarely on target

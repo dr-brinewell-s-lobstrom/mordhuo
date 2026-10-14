@@ -1,10 +1,10 @@
-From 9d655d7abfdadace11dbd980daa26d7ec669b686 Mon Sep 17 00:00:00 2001
+From 4f468b9d215e47d21d66fc2f098ceb946407f8ab Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 13 Oct 2026 21:05:28 -0700
+Date: Tue, 13 Oct 2026 21:39:40 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 105 commits on the mordhuo branch.
+Squashed from 107 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -47,9 +47,9 @@ Squashed from 105 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1011 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1005 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3747 +++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3746 +++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
@@ -72,7 +72,7 @@ Squashed from 105 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 66 files changed, 84281 insertions(+), 34 deletions(-)
+ 66 files changed, 84274 insertions(+), 34 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76926,10 +76926,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..a4d1455cf
+index 000000000..d40e70b82
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1011 @@
+@@ -0,0 +1,1005 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77055,12 +77055,6 @@ index 000000000..a4d1455cf
 +
 +    /// <summary>Also added: the weapon starts at the attacker's hand, not body centre. Without it every swing fell short.</summary>
 +    public int ArmReachCm { get; set; } = 60;
-+
-+    /// <summary>
-+    ///     The dangerous outer share of the blade (the top half). A target hits
-+    ///     only where its body overlaps that band, from arm + length × (1 − this) to arm + length.
-+    /// </summary>
-+    public double BladeDangerFraction { get; set; } = 1.0 / 3;
 +
 +    /// <summary>
 +    ///     ReleaseSweep: the weapon moves through the release instead of hitting by animation frame. A
@@ -78187,10 +78181,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..0e5e9c99b
+index 000000000..520e2ab96
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,3747 @@
+@@ -0,0 +1,3746 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -79138,7 +79132,8 @@ index 000000000..0e5e9c99b
 +    }
 +
 +    // A couched point landing: the couch's damage, a rider unhorsed with both hands emptied (jousting or
-+    // idle, armed or not; Captain, 2026-10-13), someone on foot flinched; the striker's weapon comes back up.
++    // idle, armed or not; Captain, 2026-10-13), someone on foot knocked down; the striker's weapon comes
++    // back up.
 +    private static void LandCouch(
 +        Mobile m, CombatState s, MovementController c, Mobile best, double offNose, double bx, double by, uint tick, bool joust
 +    )
@@ -79165,7 +79160,8 @@ index 000000000..0e5e9c99b
 +        }
 +        else if (best.Alive)
 +        {
-+            Flinch(best, m, Protocol.AttackStab, tick);
++            // On foot, a couched point knocks you down (Captain, 2026-10-13), dummies too.
++            Knockdown(best, bx, by, tick, Config.DismountKnockbackCmPerSecond, 0, Config.DismountLockoutMs);
 +        }
 +
 +        EndCouch(m, s, tick);
@@ -79272,6 +79268,12 @@ index 000000000..0e5e9c99b
 +        if (MordhuoMovement.TryGetController(victim, out var vc))
 +        {
 +            KnockbackAlong(vc, ux, uy, knockbackCmPerSecond);
++        }
++        else if (victim is TrainingDummy && knockbackCmPerSecond > 0)
++        {
++            // A training dummy has no position between tiles to knock along: a whole tile, where one is
++            // free (a player goes about half a tile; Captain, 2026-10-13).
++            ShoveOneTile(victim, ux, uy);
 +        }
 +
 +        if (_states.TryGetValue(victim, out var v))
@@ -79629,7 +79631,9 @@ index 000000000..0e5e9c99b
 +
 +        foreach (var (m, s) in _states)
 +        {
-+            if (m.Deleted || !m.Alive || m.Map == null || m.Map == Map.Internal || !IsRealtime(m) && !s.Scripted)
++            // Only those drawn by actions keep a state that isn't scripted: a training dummy's knockdown
++            // (trampled, couched) must run its course like a player's.
++            if (m.Deleted || !m.Alive || m.Map == null || m.Map == Map.Internal || !UsesActions(m) && !s.Scripted)
 +            {
 +                s.Phase = Phase.Done;
 +            }
@@ -79983,8 +79987,9 @@ index 000000000..0e5e9c99b
 +                    {
 +                        s.Phase = Phase.Done;
 +                    }
-+                    else if (tick - s.PoseRefreshed >= Ticks(Config.StunBreathMs))
++                    else if (s.Phase == Phase.Stunned && tick - s.PoseRefreshed >= Ticks(Config.StunBreathMs))
 +                    {
++                        // Only a stun breathes: the other phases sharing this case keep their own pose.
 +                        s.PoseRefreshed = tick;
 +                        StunBreath(m, s);
 +                    }
@@ -80059,12 +80064,8 @@ index 000000000..0e5e9c99b
 +            reach = Math.Max(reach, Config.NpcMinReachTiles);
 +        }
 +
-+        // Inside the blade's safe inner part, a body overlapping nothing dangerous isn't hit. Not for a
-+        // rider, who swings down from above: the dangerous end reaches someone right against the horse,
-+        // as in Mordhau (Captain, 2026-10-13).
-+        var inner = m.Mounted ? double.MinValue
-+            : ((Config.ArmReachCm + s.Timing.LengthCm * (1.0 - Config.BladeDangerFraction)) * share - Config.BodyRadiusCm) /
-+              Config.TileCm;
++        // No safe inner part: anyone inside the arc and reach is hit, point blank and touching included
++        // (Captain, 2026-10-13: the shaft's dead zone left a war fork harmless at arm's length).
 +        var bodyRadius = Config.BodyRadiusCm / (double)Config.TileCm;
 +        var cosHalfArc = Math.Cos(Config.ArcDegrees(s.Type) * Math.PI / 360.0);
 +
@@ -80103,7 +80104,6 @@ index 000000000..0e5e9c99b
 +            var halfWidth = distance > 0 ? Math.Asin(Math.Min(1.0, bodyRadius / distance)) : Math.PI;
 +            var reason = !blade.Out ? "weapon not out yet"
 +                : distance > reach ? "out of reach"
-+                : distance < inner ? "inside the blade's reach"
 +                : distance > bodyRadius && !blade.Covers(phi, halfWidth) ? (Config.ReleaseSweep ? "not where the blade is now" : "outside the arc")
 +                : !m.InLOS(target) ? "no line of sight"
 +                : !m.CanBeHarmful(target, false) ? "can't be harmed"
@@ -80685,13 +80685,6 @@ index 000000000..0e5e9c99b
 +        // Whatever they were doing is cut off: knocked down and away.
 +        Knockdown(victim, ux, uy, tick, Config.TrampleKnockbackCmPerSecond, 0, Config.TrampleLockoutMs);
 +        victim.SendMessage("You are trampled!");
-+
-+        // A training dummy has no position between tiles to knock along: it's shoved a whole tile
-+        // the way it was hit, where one is free (a player goes about half a tile; Captain, 2026-10-13).
-+        if (victim is TrainingDummy)
-+        {
-+            ShoveOneTile(victim, ux, uy);
-+        }
 +    }
 +
 +    // One tile along (ux, uy), to the nearest of the eight neighbours, if a body fits there.
@@ -81485,9 +81478,9 @@ index 000000000..0e5e9c99b
 +    // The flank of each rider's last strike, for a press that gives none.
 +    private static readonly Dictionary<Mobile, int> _lastMountSide = [];
 +
-+    // A rider's strike: the side the client chose at the click (the cursor against the horse's heading
-+    // as drawn, to the pixel); failing that, the cursor of the last movement input against the server's
-+    // heading; dead level, the side last struck.
++    // A rider's strike: the side the client chose at the click (the way the horse last turned); failing
++    // that, the cursor of the last movement input against the server's heading; dead level, the side
++    // last struck.
 +    private static void ChooseMountedSide(Mobile m, CombatState s)
 +    {
 +        var side = _pressSide;

@@ -1,10 +1,10 @@
-From 765e26810cb0ecd2e40d7cb9b5a29271159f18a4 Mon Sep 17 00:00:00 2001
+From 8f4483af961a393979d927046951f9c77f64ff47 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 13 Oct 2026 20:47:29 -0700
+Date: Tue, 13 Oct 2026 21:32:29 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 58 commits on the mordhuo branch.
+Squashed from 59 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -21,20 +21,20 @@ Squashed from 58 commits on the mordhuo branch.
  .../Game/GameObjects/Views/MobileView.cs      |  67 +-
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  53 ++
- .../Game/Managers/MordhuoMovement.cs          | 694 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 710 ++++++++++++++++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 +++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 261 +++++++
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 409 ++++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 391 +++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  src/ClassicUO.Client/Game/World.cs            |   3 +
- src/ClassicUO.Client/Main.cs                  |  83 ++-
+ src/ClassicUO.Client/Main.cs                  |  83 +-
  .../Network/PacketHandlers.cs                 |  39 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 28 files changed, 3073 insertions(+), 29 deletions(-)
+ 28 files changed, 3071 insertions(+), 29 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
@@ -1328,10 +1328,10 @@ index 000000000..890948fdf
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..c7f213a38
+index 000000000..56bd4e052
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,694 @@
+@@ -0,0 +1,710 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1695,6 +1695,11 @@ index 000000000..c7f213a38
 +        }
 +
 +        /// <summary>The ridden mount's heading as predicted (what's on screen), when riding.</summary>
++        // The way a ridden horse last turned: 1 clockwise (right), -1 left, 0 not yet.
++        private static int _lastTurn;
++
++        public static int LastMountTurn => _lastTurn;
++
 +        public static bool TryGetMountHeading(out int heading)
 +        {
 +            heading = _state.Heading;
@@ -1861,6 +1866,17 @@ index 000000000..c7f213a38
 +                _history[_seq % HistorySize] = tickInput;
 +                MovementSim.Step(ref _state, tickInput, _params, _provider, _bodies.AsSpan(0, _bodyCount));
 +                SendInput(_seq, tickInput);
++
++                // Which way a ridden horse last turned (live steps only: a correction isn't a turn).
++                if (_state.HasHeading && _previous.HasHeading)
++                {
++                    int turned = Fixed.AngleDelta(_state.Heading, _previous.Heading);
++
++                    if (turned != 0)
++                    {
++                        _lastTurn = Math.Sign(turned);
++                    }
++                }
 +            }
 +
 +            Present(world, _accumulator / TickMs);
@@ -2933,10 +2949,10 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..4c7b37f0e 100644
+index 20953e874..d084d30ea 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,347 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,329 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -2965,30 +2981,12 @@ index 20953e874..4c7b37f0e 100644
 +        private bool _mordhuoStrikePending;
 +        private sbyte _mordhuoStrikePendingSide;
 +
-+        // A rider's strike flank, from the cursor at this instant against the horse's heading as drawn:
-+        // the horse chases the cursor, so the line from horse to cursor is the player's centreline, and a
-+        // flick of a pixel to either side at the click picks that side (Captain, 2026-10-13). The input
-+        // ticks would see the cursor up to a tick late, after the flick is back; this is the click's own.
++        // A rider's strike flank: the way the horse last turned (Captain, 2026-10-13: turned left last,
++        // strike left). The cursor against the nose failed standing still, where the nose lags the cursor
++        // it's turning toward; a turn's direction doesn't. 0 before any turn: the server picks.
 +        private sbyte MordhuoClickSide()
 +        {
-+            if (!_world.Player.IsMounted || !MordhuoMovement.TryGetMountHeading(out int heading))
-+            {
-+                return 0;
-+            }
-+
-+            long sx = Mouse.Position.X - (Camera.Bounds.X + (Camera.Bounds.Width >> 1));
-+            long sy = Mouse.Position.Y - (Camera.Bounds.Y + (Camera.Bounds.Height >> 1));
-+
-+            if (sx == 0 && sy == 0)
-+            {
-+                return 0;
-+            }
-+
-+            // Screen to tile space (screen right is tile (1, -1), screen down is tile (1, 1)), scaled up so
-+            // the integer angle keeps a pixel's worth of difference.
-+            int angle = Mordhuo.Sim.Fixed.Angle((sx + sy) * 256, (sy - sx) * 256);
-+            int delta = Mordhuo.Sim.Fixed.AngleDelta(angle, heading);
-+            return (sbyte)Math.Sign(delta);
++            return _world.Player.IsMounted ? (sbyte)MordhuoMovement.LastMountTurn : (sbyte)0;
 +        }
 +
 +        // An item a war-mode left press may be about to drag: on the ground, movable (tiledata weight
@@ -3284,7 +3282,7 @@ index 20953e874..4c7b37f0e 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +678,22 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +660,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -3307,7 +3305,7 @@ index 20953e874..4c7b37f0e 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +746,25 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +728,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -3333,7 +3331,7 @@ index 20953e874..4c7b37f0e 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +795,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +777,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -3343,7 +3341,7 @@ index 20953e874..4c7b37f0e 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1122,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1104,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -3358,7 +3356,7 @@ index 20953e874..4c7b37f0e 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1211,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1193,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -3366,7 +3364,7 @@ index 20953e874..4c7b37f0e 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1227,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1209,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -3379,7 +3377,7 @@ index 20953e874..4c7b37f0e 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1364,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1346,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -3395,7 +3393,7 @@ index 20953e874..4c7b37f0e 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1389,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1371,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
