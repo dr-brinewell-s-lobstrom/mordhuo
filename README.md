@@ -1,7 +1,8 @@
 # MORDHUO
 
 Classic, pre-T2A Ultima Online with **free 360° movement**, **realtime, skill-based melee** in
-the spirit of Mordhau, and **aimed archery and magery**, drawn with UO's original sprites.
+the spirit of Mordhau, and **aimed archery and magery**, drawn with UO's original sprites. A mod
+for ModernUO and ClassicUO, the standards in community-built open source UO server and client.
 
 - **Movement:** pixel-precise in any direction, with momentum: you ease into a run and skid
   to a stop. Bodies are solid. WASD or the mouse, strafing and backpedalling, sprint and crouch.
@@ -10,6 +11,9 @@ the spirit of Mordhau, and **aimed archery and magery**, drawn with UO's origina
   chamber, clash, hold up a shield, and throw or drop what's in your hand. There is no chance to
   miss any more: whether a blow lands is down to you (reach, range, timing, movement). Skill and
   gear still set how hard it hits, just as they always did in UO.
+- **Mounted combat:** strike from either side of your horse, couch a spear, halberd or lance at
+  a gallop and joust other riders, trample those on foot, hook riders out of the saddle and stop
+  a charge dead with a long weapon set against it.
 - **Archery:** no target to click and no hit roll. You draw, hold at full draw while you aim and
   loose at the cursor; the arrow or bolt really flies, on an arc that drops with distance, and
   hits only whoever it actually reaches. Lead your moving targets, use cover, and raise a shield
@@ -43,8 +47,13 @@ What MORDHUO changes from classic UO, beyond the combat above:
   as in UO
 - **Mana**: Players regenerate mana **3x faster** than UO's rate; Meditation, Intelligence and armor
   scale it as usual
-- **Mounts**: Twice foot speed, as in UO. Fight from the saddle with UO's mounted animations, parry
-  included; no dodging while mounted
+- **Mounts**: Twice foot speed, as in UO, easing into a gallop and turning slowly at speed (a full
+  circle in 2 s standing, 5 s at a gallop). A gallop into a wall stops the horse dead and it rears.
+  Fight from the saddle with UO's mounted animations: strikes only (a stab or overhead becomes a
+  strike), parries included; no dodging while mounted
+- **Lance**: The one weapon from after T2A (Age of Shadows), allowed for jousting: it only couches,
+  never swings, and on foot you can only walk with it. In the arena's polearm chest
+- **Ground items**: Anything left on the ground decays after **20 minutes** (UO: an hour)
 - **Aiming**: Arrows and bolts fly along the cursor at the moment they leave the bow. Instant spells
   (Lightning, Harm, Explosion...) clicked on a character always land; Magic Arrow, Fireball and
   Energy Bolt fly and can be dodged. Targeting yourself always hits yourself
@@ -56,8 +65,8 @@ What MORDHUO changes from classic UO, beyond the combat above:
 
 Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGainPerUse`,
 `mordhuo.statCap`, `mordhuo.resetSkillsOnDeath`, `mordhuo.resetStatsOnDeath`,
-`mordhuo.guardsEnabled`, `mordhuo.manaRegenMultiplier`, `mordhuo.newbieStartingItems`), read at
-startup.
+`mordhuo.guardsEnabled`, `mordhuo.manaRegenMultiplier`, `mordhuo.newbieStartingItems`,
+`mordhuo.groundDecayMinutes`), read at startup.
 
 It's a set of patches on top of [ModernUO](https://github.com/modernuo/ModernUO) (server) and
 [ClassicUO](https://github.com/ClassicUO/ClassicUO) (client), plus a small shared movement library.
@@ -153,7 +162,9 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   R throws the weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for
   heavy ones)
 - **Space + W/A/S/D**: Dodge: a quick 1-tile slide in that direction, for stamina
-- **E**: Pick up the item under the cursor: on the ground (within 1.75 tiles) or in an open bag,
+- **F**: Mounted, at a gallop, with a spear, halberd, lance or other couching weapon: couch it (F
+  again lifts it)
+- **E**: Pick up the item under the cursor: on the ground (within 2 tiles) or in an open bag,
   chest or corpse
 - **G**: Drop what's in your hand
 - **Enter**: Open and close the chat line, so typing doesn't move you
@@ -162,10 +173,14 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 - **Phases.** Every attack has a windup, a release and a recovery, timed per weapon. Only the
   release hurts, and only where the blade has actually reached.
 - **Stamina.** A missed attack costs stamina and a landed one gives some back. Stamina recovers
-  2 s after you stop fighting; sprinting or holding up a shield holds it off. Run out and a guard
-  can't hold, a blow that lands knocks your weapon away, and a punch stuns you.
-- **Parries.** A parry that catches nothing leaves you open for a moment. Attacking straight
-  after a successful parry (a **riposte**) winds up much faster.
+  1.5 s after the last thing that spent it, or the last blow you took; sprinting or holding up a
+  shield holds it off. Run out and a guard can't hold, a blow that lands knocks your weapon away
+  (you can't fight for a moment after), and a punch leaves you stunned and gasping.
+- **Parries.** A parry is up for a third of a second, as in Mordhau (longer with a shield); one
+  that catches nothing leaves you open for a moment. Attacking straight after a successful parry
+  (a **riposte**) winds up much faster.
+- **Turning.** While you attack, each weapon turns only so fast (Mordhau's turn caps): a halberd
+  can't be spun round mid-swing like a dagger.
 - **Morphs and combos.** Another attack input during a windup **morphs** it into that attack. One
   pressed during a release queues a **combo**.
 - **Chambers and clashes.** Answering a blow with the same attack at the very start of your own
@@ -182,6 +197,26 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 - **Weapons.** Each UO weapon takes the timings, reach and costs of its closest Mordhau weapon.
   NPCs attack realtime players with the same timing, so you can parry and dodge them too.
 
+**From the saddle:**
+- **Side strikes.** A rider's strike falls on the side of the horse the cursor is on, sweeping
+  back to front along its flank.
+- **Couching (F).** At 70 % of full gallop or faster, with a couching weapon (spear, short spear,
+  war fork, pitchfork, halberd, bardiche, large battle axe, war mace, shepherd's crook, lance), the
+  weapon lowers
+  over half a second and is held ahead. Whoever comes within its reach in a narrow cone ahead of the
+  horse is struck once, harder the faster you ride and the more squarely you meet them; a rider so
+  struck is knocked from the saddle and drops what's in their hands. The horse turns far slower
+  while couched, and the weapon lifts again below 70 % or on F.
+- **Parrying a couch** on foot costs 35 stamina and turns the point aside. Without the stamina the
+  guard breaks: the hit lands, your hands are emptied and you're knocked down.
+- **Jousting.** Two couched riders, each in the other's point: the one more squarely on target
+  lands, and the other goes down.
+- **Trampling.** A horse in war mode (it whinnies as you go to war) galloping into someone on foot
+  checks to a walk and knocks them down and away.
+- **Billhooks.** A landed stab with a war fork or shepherd's crook pulls a rider down.
+- **Frontal stops.** A long weapon landing from ahead on a charging horse stops it dead; it rears.
+- **Knockdowns** lie you on the ground for a second before you get up.
+
 ## Monitoring panel
 
 ```powershell
@@ -193,7 +228,7 @@ A window that shows, live:
 - each fighter's stamina, phase and animation frame
 - a to-scale timeline of every attack, parry, block and throw, with hits, parries and misses
   marked to the millisecond
-- an overhead view with reach arcs and thrown items in flight
+- an overhead view with reach arcs, a couched weapon's damage cone, and thrown items in flight
 - an event log
 
 It's the best way to learn the timings, or to tune them. It connects to the server (port 2594)
