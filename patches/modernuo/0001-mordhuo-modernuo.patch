@@ -1,10 +1,10 @@
-From fa6d6638a8ce2516e4856f559a68e5c50012f3e3 Mon Sep 17 00:00:00 2001
+From f3860cb53ab7eae16bcc15fd67cedd5d2b955ac6 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 12:36:14 -0700
+Date: Wed, 14 Oct 2026 13:16:47 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 110 commits on the mordhuo branch.
+Squashed from 111 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -59,7 +59,7 @@ Squashed from 110 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
- Projects/UOContent/Mordhuo/LoadTest.cs        |   185 +
+ Projects/UOContent/Mordhuo/LoadTest.cs        |   247 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
@@ -67,7 +67,7 @@ Squashed from 110 commits on the mordhuo branch.
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   337 +
  .../Mordhuo/Movement/MovementController.cs    |   529 +
- .../Mordhuo/Movement/NetcodeConfig.cs         |    60 +
+ .../Mordhuo/Movement/NetcodeConfig.cs         |    61 +
  .../Mordhuo/Movement/ObserverSync.cs          |   173 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
@@ -80,7 +80,7 @@ Squashed from 110 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 74 files changed, 85282 insertions(+), 37 deletions(-)
+ 74 files changed, 85345 insertions(+), 37 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -83411,13 +83411,16 @@ index 000000000..87f9a2135
 +}
 diff --git a/Projects/UOContent/Mordhuo/LoadTest.cs b/Projects/UOContent/Mordhuo/LoadTest.cs
 new file mode 100644
-index 000000000..9517a87dd
+index 000000000..55512aa2e
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/LoadTest.cs
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,247 @@
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
++using System.Text.RegularExpressions;
++using Server.Accounting;
++using Server.Commands;
 +using Server.Json;
 +using Server.Logging;
 +using Server.Mobiles;
@@ -83428,7 +83431,8 @@ index 000000000..9517a87dd
 +///     Monsters for load tests (MORDHUO.md, Netcode study): while Configuration/Mordhuo/loadtest.json
 +///     exists, standard zombies are kept around a point, so many per MORDHUO player online, replaced
 +///     as they die, while the load-test characters around them are kept alive and fighting. Remove the
-+///     file and the zombies are deleted. Nothing happens without the file.
++///     file and the zombies are deleted. Nothing happens without the file. Also clears the bots'
++///     accounts afterwards: [PurgeTestAccounts, or Configuration/Mordhuo/purge-test-accounts at startup.
 +/// </summary>
 +public static class LoadTest
 +{
@@ -83463,10 +83467,68 @@ index 000000000..9517a87dd
 +    // a combat sweep keeps fighting to the end instead of thinning out as bots die.
 +    private const string BotNamePrefix = "Bot ";
 +
++    // Load-test accounts as tools/loadbots names them: a prefix and four digits. Staff are never touched.
++    private static readonly Regex _testAccount = new(@"^(db|lb|cam)\d{4}$", RegexOptions.CultureInvariant);
++
++    // One-shot trigger for a headless server: present at startup, the test accounts are purged, the
++    // world saved, and the file removed.
++    private const string PurgeTriggerPath = "Configuration/Mordhuo/purge-test-accounts";
++
++    public static void Configure()
++    {
++        CommandSystem.Register("PurgeTestAccounts", AccessLevel.Administrator, PurgeTestAccounts_OnCommand);
++    }
++
 +    public static void Initialize()
 +    {
 +        Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), Pump);
 +        Timer.StartTimer(TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500), KeepBotsAlive);
++
++        var trigger = Path.Combine(Core.BaseDirectory, PurgeTriggerPath);
++
++        if (File.Exists(trigger))
++        {
++            Timer.StartTimer(
++                TimeSpan.FromSeconds(5),
++                () =>
++                {
++                    var count = PurgeTestAccounts();
++                    File.Delete(trigger);
++                    logger.Information("Purged {Count} load-test account(s) at startup; saving", count);
++                    World.Save();
++                }
++            );
++        }
++    }
++
++    /// <summary>Deletes every player-level account named like a load-test bot's, characters included.</summary>
++    public static int PurgeTestAccounts()
++    {
++        var doomed = new List<Account>();
++
++        foreach (var a in Accounts.GetAccounts())
++        {
++            if (a is Account account && account.AccessLevel == AccessLevel.Player && _testAccount.IsMatch(account.Username))
++            {
++                doomed.Add(account);
++            }
++        }
++
++        foreach (var account in doomed)
++        {
++            account.Delete();
++        }
++
++        return doomed.Count;
++    }
++
++    [Usage("PurgeTestAccounts")]
++    [Description("Deletes the load-test accounts (db, lb or cam and four digits, player level only) and their characters.")]
++    private static void PurgeTestAccounts_OnCommand(CommandEventArgs e)
++    {
++        var count = PurgeTestAccounts();
++        e.Mobile.SendMessage($"Deleted {count} load-test account(s) and their characters. [save to keep it.");
++        logger.Information("{Mobile} purged {Count} load-test account(s)", e.Mobile, count);
 +    }
 +
 +    private static void KeepBotsAlive()
@@ -85522,10 +85584,10 @@ index 000000000..56b3f4c12
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs b/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
 new file mode 100644
-index 000000000..3e267b491
+index 000000000..6c164d6da
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,61 @@
 +using System.IO;
 +using Server.Json;
 +
@@ -85543,9 +85605,10 @@ index 000000000..3e267b491
 +    /// <summary>
 +    ///     Simulation steps a second, 30 or 60, read once at startup. The client takes the rate from
 +    ///     Welcome and sends one input per tick, so 60 doubles every player's input and own-snapshot
-+    ///     traffic as well as the simulation's CPU.
++    ///     traffic as well as the simulation's CPU. 60 since 2026-10-14 (Captain: "60hz everywhere for
++    ///     now"), with FarEveryTicks 2: 60 Hz near, 30 far.
 +    /// </summary>
-+    public int TicksPerSecond { get; set; } = 30;
++    public int TicksPerSecond { get; set; } = 60;
 +
 +    /// <summary>
 +    ///     Other players' movement goes out as one ObserverBatch per observer per tick (protocol 6),
@@ -85567,7 +85630,7 @@ index 000000000..3e267b491
 +    public int NearRangeTiles { get; set; } = 5;
 +
 +    /// <summary>Beyond NearRangeTiles, at most one update every this many ticks. 1: every tick, like near.</summary>
-+    public int FarEveryTicks { get; set; } = 1;
++    public int FarEveryTicks { get; set; } = 2;
 +
 +    /// <summary>
 +    ///     Drop the engine's classic step and turn packets (0x77 to observers, 0x20 to the owner) where
