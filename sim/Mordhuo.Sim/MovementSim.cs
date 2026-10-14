@@ -15,22 +15,157 @@ public static class MovementSim
         ReadOnlySpan<BodyCircle> bodies = default
     )
     {
-        var dodgeStarted = UpdateDodge(ref s, input, p);
+        // A ridden mount steers by its heading (Ride); the input it gets is the heading's.
+        var steer = input;
+        var riding = input.Mounted && p.MountTurnStillMs > 0;
+        var crashed = false;
 
-        if (!dodgeStarted && s.DodgeTicks == 0 || p.DodgeTicks == 0)
+        if (riding)
         {
-            UpdateVelocity(ref s, input, p);
+            crashed = s.CrashTicks > 0;
+            Ride(ref s, ref steer, p);
+        }
+        else
+        {
+            s.HasHeading = false;
+            s.CrashTicks = 0;
+        }
+
+        var dodgeStarted = UpdateDodge(ref s, steer, p);
+
+        if (crashed)
+        {
+            s.VX = 0;
+            s.VY = 0;
+        }
+        else if (!dodgeStarted && s.DodgeTicks == 0 || p.DodgeTicks == 0)
+        {
+            UpdateVelocity(ref s, steer, p);
         }
         else
         {
             DodgeVelocity(ref s, p);
         }
 
+        var speed = Fixed.Length(s.VX, s.VY);
+        var intendedX = s.VX;
+        var intendedY = s.VY;
         CollideBodies(ref s, bodies, p);
         var result = Integrate(ref s, provider);
-        UpdateFacing(ref s, input, p);
+        result.IntendedVX = intendedX;
+        result.IntendedVY = intendedY;
+
+        if (riding)
+        {
+            if (crashed)
+            {
+                s.CrashTicks--;
+            }
+            else if (result.Blocked && p.MountCrashTicks > 0 && speed >= CrashSpeed(steer, p))
+            {
+                // Into a wall at a gallop: stopped dead, it rears; it can only turn until it settles.
+                s.CrashTicks = p.MountCrashTicks;
+                s.VX = 0;
+                s.VY = 0;
+                result.MountCrashStarted = true;
+            }
+
+            HeadingFacing(ref s, p);
+        }
+        else
+        {
+            UpdateFacing(ref s, steer, p);
+        }
+
         result.DodgeStarted = dodgeStarted;
         return result;
+    }
+
+    // A ridden mount turns toward where it's steered (at rest with nothing asked, toward the aim) no
+    // faster than its turn rate, and moves along its heading: no strafing or backpedalling on a horse.
+    // The aim is the rider's cursor: the horse neither knows nor cares what the rider is doing with it.
+    // Stopped by a crash, it may still turn but not move.
+    private static void Ride(ref MovementState s, ref MovementInput steer, in TickParams p)
+    {
+        var speed = Fixed.Length(s.VX, s.VY);
+
+        if (!s.HasHeading)
+        {
+            s.Heading = speed >= p.MinFacingSpeed ? Fixed.Angle(s.VX, s.VY) : Direction8.CenterAngle(s.Facing);
+            s.HasHeading = true;
+        }
+
+        var steered = steer.HasDirection;
+        int target;
+
+        if (steered)
+        {
+            target = Fixed.Angle(steer.DirX, steer.DirY);
+        }
+        else if (steer.HasAim && speed < p.MinFacingSpeed)
+        {
+            target = Fixed.Angle(steer.AimX, steer.AimY);
+        }
+        else
+        {
+            target = s.Heading;
+        }
+
+        var max = MountTurnPerTick(speed, steer, p);
+        var delta = Fixed.AngleDelta(target, s.Heading);
+        s.Heading = (s.Heading + (int)Math.Clamp(delta, -max, max)) & (Fixed.FullTurn - 1);
+
+        steer.FaceAim = false;
+
+        if (s.CrashTicks > 0)
+        {
+            steer.DirX = 0;
+            steer.DirY = 0;
+            steer.Run = false;
+            return;
+        }
+
+        if (steered)
+        {
+            // Binary angles run clockwise from North (0, -1).
+            var radians = s.Heading * (2 * Math.PI / Fixed.FullTurn);
+            steer.DirX = (short)Math.Round(Math.Sin(radians) * Fixed.DirUnit);
+            steer.DirY = (short)Math.Round(-Math.Cos(radians) * Fixed.DirUnit);
+        }
+    }
+
+    // Binary angle a tick: a full circle in MountTurnStillMs up to the mount's walk, then the time for
+    // a circle grows evenly to MountTurnGallopMs at full gallop.
+    private static long MountTurnPerTick(long speed, in MovementInput input, in TickParams p)
+    {
+        var walk = Mount(p.WalkSpeed, input, p);
+        var run = Mount(p.RunSpeed, input, p);
+        var u = speed <= walk || run <= walk ? 0 : Math.Min(1000, (speed - walk) * 1000 / (run - walk));
+        var circleMs = p.MountTurnStillMs + (p.MountTurnGallopMs - p.MountTurnStillMs) * u / 1000;
+
+        if (input.Couched)
+        {
+            circleMs = circleMs * p.MountCouchTurnFactor / 1000;
+        }
+        return Math.Max(1, (long)Fixed.FullTurn * 1000 / (circleMs * Fixed.TicksPerSecond));
+    }
+
+    private static long CrashSpeed(in MovementInput input, in TickParams p)
+    {
+        var walk = Mount(p.WalkSpeed, input, p);
+        var run = Mount(p.RunSpeed, input, p);
+        return walk + (run - walk) * p.MountCrashShare / 1000;
+    }
+
+    // The mount's sprite faces its heading, with the usual margin at the octant boundaries.
+    private static void HeadingFacing(ref MovementState s, in TickParams p)
+    {
+        var delta = Fixed.AngleDelta(s.Heading, Direction8.CenterAngle(s.Facing));
+
+        if (Math.Abs(delta) > 4096 + p.FacingHysteresis)
+        {
+            s.Facing = Direction8.FromAngle(s.Heading);
+        }
     }
 
     // A dodge starts on request when none is running or cooling down, along the input direction.
@@ -111,6 +246,11 @@ public static class MovementSim
         {
             var walk = Mount(p.WalkSpeed, input, p);
             var accel = Mount(speed < walk ? p.WalkAccel : p.RunAccel, input, p);
+
+            if (input.Mounted && speed >= walk && p.MountSprintPeak > 0)
+            {
+                accel = MountSprintAccel(speed, walk, Mount(p.RunSpeed, input, p), p);
+            }
             s.VX += dx * accel / Fixed.DirUnit;
             s.VY += dy * accel / Fixed.DirUnit;
 
@@ -196,13 +336,24 @@ public static class MovementSim
         s.VY = vy;
     }
 
+    // A mount from its walk to its gallop: an ease-in-out in speed (TickParams.MountSprintPeak).
+    private static long MountSprintAccel(long speed, long walk, long run, in TickParams p)
+    {
+        var u = run > walk ? Math.Clamp((speed - walk) * 1000 / (run - walk), 0, 1000) : 1000;
+        var share = Math.Max(TickParams.MountSprintFloor, 4 * u * (1000 - u) / 1000);
+        return Math.Max(1, p.MountSprintPeak * share / 1000);
+    }
+
     // Facing the aim, moving off it costs speed: no sprint outside the cone, and up to the
-    // backpedal loss moving straight away from it (none when strafing at 90°).
+    // backpedal loss moving straight away from it (none when strafing at 90°). A mount carries its
+    // rider at full pace whatever the rider is doing: swinging neither slows it nor holds it to the
+    // cone (Captain, 2026-10-13); a hit checks it instead (MordhuoCombat.OnDamaged, server side).
     private static long MaxSpeed(in MovementInput input, in TickParams p)
     {
-        var max = Mount(input.Attacking ? p.SwingSpeed : input.Run ? p.RunSpeed : p.WalkSpeed, input, p);
+        var riding = input.Mounted && input.Attacking;
+        var max = Mount(input.Attacking && !riding ? p.SwingSpeed : input.Run ? p.RunSpeed : p.WalkSpeed, input, p);
 
-        if (!input.FaceAim)
+        if (!input.FaceAim || riding)
         {
             return max;
         }

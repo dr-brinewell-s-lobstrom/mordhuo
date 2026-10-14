@@ -10,8 +10,10 @@ combat.json) and to the client's input feed. Four views:
     activity, with windup, charge, release and recovery drawn to scale, the release's frame
     boundaries, the reach share of every release tick, and hit / parry / miss markers at the
     moment they happened
-  - overhead: bodies as circles in the game's own orientation, facing, aim, and the reach wedge
-    of a release in progress
+  - overhead: bodies as circles in the game's own orientation, facing, aim, the reach wedge of a
+    release in progress, and a couch's damage cone on the mount's heading (shaded by damage share;
+    labelled centre / edge damage before armor against a player, and the speed as a share of full
+    gallop)
   - event log: every event, with timings in milliseconds
 """
 
@@ -442,6 +444,30 @@ class Panel:
             x, y = screen(s["x"], s["y"])
             br = BODY_RADIUS * scale
             colour = COLOURS.get(s.get("phase"), "#c0c0c0")
+
+            # A couch's damage cone on the mount's heading: slices shaded by their share of the damage
+            # (full on the centre line, couchEdge at the edge), outlined once lowered, filled when held.
+            if "couchx" in s:
+                reach = s["reachFull"] * scale
+                hx, hy = vector(s["couchx"], s["couchy"], 1)
+                heading = math.degrees(math.atan2(-hy, hx))
+                cone = s["couchCone"]
+                slices = 9
+                held = s.get("phase") == "Couched"
+
+                for i in range(slices):
+                    off = abs((i + 0.5) / slices * 2 - 1)  # 0 on the centre line, 1 at the edge
+                    share = 1 - (1 - s["couchEdge"]) * off
+                    level = int(60 + 150 * share) if held else int(40 + 60 * share)
+                    c.create_arc(x - reach, y - reach, x + reach, y + reach, start=heading - cone / 2 + i * cone / slices,
+                                 extent=cone / slices, fill=f"#{level:02x}{level // 3:02x}10", outline="")
+
+                c.create_arc(x - reach, y - reach, x + reach, y + reach, start=heading - cone / 2, extent=cone,
+                             style="arc", outline="#e0b050" if held else "#806030")
+                tip = vector(s["couchx"], s["couchy"], reach + 10)
+                c.create_text(x + tip[0], y + tip[1],
+                              text=f"{s['couchCentre']} / {s['couchEdgeDmg']}\n{s['couchSpeed']:.0%}",
+                              fill="#e0b050", font=("Consolas", 8))
 
             # Reach wedge of a release in progress.
             if s.get("phase") == "Release" and s.get("share", 0) > 0:

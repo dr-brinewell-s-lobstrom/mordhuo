@@ -1,34 +1,38 @@
-From b5e6e69b608a454e60d0d9ea9741058f6d21538e Mon Sep 17 00:00:00 2001
+From 28cb68dd0b3eebcee5b70c81653838746b9b0082 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 01:51:25 -0700
+Date: Tue, 13 Oct 2026 19:19:23 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 43 commits on the mordhuo branch.
+Squashed from 56 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
  src/ClassicUO.Bootstrap/src/Program.cs        |   4 +-
  src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
- .../Game/GameObjects/Mobile.cs                | 293 +++++++++
+ .../Game/GameObjects/Mobile.cs                | 402 ++++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
- .../Game/Managers/MordhuoInputFeed.cs         | 105 ++++
- .../Game/Managers/MordhuoMovement.cs          | 561 ++++++++++++++++++
- .../Game/Managers/MordhuoPluginData.cs        | 152 +++++
- .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 261 ++++++++
+ .../Game/GameObjects/Views/MobileView.cs      |  59 +-
+ .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
+ .../Game/Managers/MordhuoMountRear.cs         |  53 ++
+ .../Game/Managers/MordhuoMovement.cs          | 694 ++++++++++++++++++
+ .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 432 +++++++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 261 +++++++
+ src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 322 +++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 409 ++++++++++-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  src/ClassicUO.Client/Main.cs                  |  83 ++-
  .../Network/PacketHandlers.cs                 |  39 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 21 files changed, 2314 insertions(+), 20 deletions(-)
+ 24 files changed, 2758 insertions(+), 25 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
@@ -163,10 +167,10 @@ index c2de090aa..4a02cc1a8 100644
  
    <ItemGroup>
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-index f6dda530d..55b23791d 100644
+index f6dda530d..1a56fea3b 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-@@ -200,6 +200,43 @@ namespace ClassicUO.Game.GameObjects
+@@ -200,6 +200,65 @@ namespace ClassicUO.Game.GameObjects
          public bool IsFemale;
          public bool IsRenamable;
          public bool IsRunning;
@@ -190,6 +194,12 @@ index f6dda530d..55b23791d 100644
 +        public bool MordhuoActionSlows;
 +        public bool MordhuoActionFacesAim;
 +        public bool MordhuoActionRoots;
++        public bool MordhuoActionCouched;
++
++        // MORDHUO: drawn above the ground for a moment: dropping from the saddle, or a hop (top bit).
++        private byte _mordhuoFallHeight;
++        private int _mordhuoFallMs;
++        private uint _mordhuoFallStart;
 +        private byte _mordhuoActionGroup = 0xFF;
 +        private byte _mordhuoActionFirst;
 +        private byte _mordhuoActionLast;
@@ -197,6 +207,22 @@ index f6dda530d..55b23791d 100644
 +        private int _mordhuoActionDuration;
 +        private bool _mordhuoActionEndAligned;
 +        private const int MORDHUO_ACTION_HOLD_LIMIT_MS = 3000;
++
++        // MORDHUO: octants the rider is drawn turned from the mount's facing, clockwise positive: toward
++        // the flank of a mounted side strike. Set by every action; 0 when none.
++        public sbyte MordhuoRiderTurn;
++
++        // MORDHUO: the mount's own action (a rear), 0xFF when none.
++        private byte _mordhuoMountGroup = 0xFF;
++        private ushort _mordhuoMountBody;
++        private byte _mordhuoMountFirst;
++        private byte _mordhuoMountLast;
++        private uint _mordhuoMountStart;
++        private int _mordhuoMountDuration;
++
++        // MORDHUO: a gait frame counter for the mount while the rider holds a pose: the pose fixes
++        // AnimIndex, which the mount is otherwise drawn from, and its legs would stop mid-gallop.
++        private int _mordhuoMountStride;
 +
 +        // MORDHUO: the hidden walk cycle that keeps footsteps going under a pose.
 +        private int _mordhuoStrideFrame;
@@ -210,7 +236,7 @@ index f6dda530d..55b23791d 100644
          public long LastStepSoundTime;
          public NotorietyFlag NotorietyFlag;
          public RaceType Race;
-@@ -262,6 +299,225 @@ namespace ClassicUO.Game.GameObjects
+@@ -262,6 +321,312 @@ namespace ClassicUO.Game.GameObjects
              ProcessAnimation(true);
          }
  
@@ -237,15 +263,49 @@ index f6dda530d..55b23791d 100644
 +
 +        // MORDHUO: the server's Action packet. Plays first..last of a group evenly over the duration
 +        // (backwards when first > last) and holds the last frame until the next one; group 0xFF ends.
-+        public void PlayMordhuoAction(byte group, byte first, byte last, int durationMs, bool slows, bool endAligned = false, bool facesAim = false, bool roots = false)
++        // MORDHUO: knocked from the saddle, the body drops from height to the ground over ms; with the
++        // height's top bit set, it hops up to the height and back instead (a mount turning a lance aside).
++        public void PlayMordhuoFall(byte height, int ms)
++        {
++            _mordhuoFallHeight = height;
++            _mordhuoFallMs = ms;
++            _mordhuoFallStart = Time.Ticks;
++        }
++
++        /// <summary>Pixels above its ground position the mobile is drawn at this moment (PlayMordhuoFall).</summary>
++        public int MordhuoFallOffset()
++        {
++            if (_mordhuoFallMs <= 0)
++            {
++                return 0;
++            }
++
++            uint elapsed = Time.Ticks - _mordhuoFallStart;
++
++            if (elapsed >= _mordhuoFallMs)
++            {
++                _mordhuoFallMs = 0;
++                return 0;
++            }
++
++            float t = elapsed / (float)_mordhuoFallMs;
++            int height = _mordhuoFallHeight & 0x7F;
++
++            // A drop falls as under gravity from rest; a hop rises and falls back on a parabola.
++            return (int)MathF.Round((_mordhuoFallHeight & 0x80) != 0 ? height * 4f * t * (1f - t) : height * (1f - t * t));
++        }
++
++        public void PlayMordhuoAction(byte group, byte first, byte last, int durationMs, bool slows, bool endAligned = false, bool facesAim = false, bool roots = false, bool couched = false)
 +        {
 +            MordhuoActionFacesAim = group != 0xFF && facesAim;
++            MordhuoActionCouched = group != 0xFF && couched;
 +            MordhuoActionRoots = group != 0xFF && roots;
 +
 +            if (group == 0xFF)
 +            {
 +                _mordhuoActionGroup = 0xFF;
 +                MordhuoActionSlows = false;
++                MordhuoRiderTurn = 0;
 +
 +                // A classic animation that arrived during the action would replay now; drop it.
 +                if (AnimationFromServer)
@@ -265,6 +325,56 @@ index f6dda530d..55b23791d 100644
 +            MordhuoActionSlows = slows;
 +        }
 +
++        // MORDHUO: the server's Action packet for the mount (ActionMount): first..last of the mount's own
++        // group over the duration, then back to its gait.
++        public void PlayMordhuoMountAction(byte group, byte first, byte last, int durationMs, ushort body)
++        {
++            _mordhuoMountGroup = group;
++            _mordhuoMountBody = body;
++            _mordhuoMountFirst = first;
++            _mordhuoMountLast = last;
++            _mordhuoMountStart = Time.Ticks;
++            _mordhuoMountDuration = Math.Max(1, durationMs);
++        }
++
++        // MORDHUO: what the mount is drawn with instead of the rider's group and frame: its own action
++        // while one plays (body: the creature body to draw it from, 0 for the mount's own); under a
++        // rider's pose while moving, its gait at its own pace (frames modulo the cycle).
++        // position: how far through its own action, in frames (0 to last-first), between frame centres.
++        public bool TryGetMordhuoMountFrame(byte gaitGroup, int gaitFrames, out byte group, out byte frame, out ushort body, out float position)
++        {
++            group = gaitGroup;
++            frame = 0;
++            body = 0;
++            position = 0f;
++
++            if (_mordhuoMountGroup != 0xFF)
++            {
++                uint elapsed = Time.Ticks - _mordhuoMountStart;
++
++                if (elapsed < _mordhuoMountDuration)
++                {
++                    int span = Math.Abs(_mordhuoMountLast - _mordhuoMountFirst);
++                    int index = Math.Min(span, (int)((span + 1) * (long)elapsed / _mordhuoMountDuration));
++                    group = _mordhuoMountGroup;
++                    frame = (byte)(_mordhuoMountLast >= _mordhuoMountFirst ? _mordhuoMountFirst + index : _mordhuoMountFirst - index);
++                    body = _mordhuoMountBody;
++                    position = Math.Clamp((span + 1) * (float)elapsed / _mordhuoMountDuration - 0.5f, 0f, span);
++                    return true;
++                }
++
++                _mordhuoMountGroup = 0xFF;
++            }
++
++            if (MordhuoPoseGroup != 0xFF && MordhuoAnimSpeed > 0f && !MordhuoAnimSliding && gaitFrames > 0)
++            {
++                frame = (byte)(_mordhuoMountStride % gaitFrames);
++                return true;
++            }
++
++            return false;
++        }
++
 +        // An action beats the crouch; either beats the normal animation.
 +        private void ResolveMordhuoPose()
 +        {
@@ -282,6 +392,8 @@ index f6dda530d..55b23791d 100644
 +                    MordhuoActionSlows = false;
 +                    MordhuoActionFacesAim = false;
 +                    MordhuoActionRoots = false;
++                    MordhuoActionCouched = false;
++                    MordhuoRiderTurn = 0;
 +                }
 +                else
 +                {
@@ -403,6 +515,7 @@ index f6dda530d..55b23791d 100644
 +            int delay = (int)Math.Clamp(Constants.CHARACTER_ANIMATION_DELAY * designSpeed / MordhuoAnimSpeed, 30f, 1000f);
 +            _mordhuoStrideNext = now + (uint)delay;
 +            _mordhuoStrideFrame = (_mordhuoStrideFrame + 1) % 10;
++            _mordhuoMountStride++;
 +            PlayMordhuoFootstep(IsRunning ? (byte)2 : (byte)0, _mordhuoStrideFrame);
 +        }
 +
@@ -436,7 +549,7 @@ index f6dda530d..55b23791d 100644
          public void ClearSteps()
          {
              Steps.Clear();
-@@ -520,6 +776,13 @@ namespace ClassicUO.Game.GameObjects
+@@ -520,6 +885,13 @@ namespace ClassicUO.Game.GameObjects
  
          private bool NoIterateAnimIndex()
          {
@@ -450,7 +563,7 @@ index f6dda530d..55b23791d 100644
              return !ExecuteAnimation
                  || (LastStepTime > Time.Ticks - Constants.WALKING_DELAY && Steps.Count == 0);
          }
-@@ -572,6 +835,16 @@ namespace ClassicUO.Game.GameObjects
+@@ -572,6 +944,16 @@ namespace ClassicUO.Game.GameObjects
          {
              ProcessSteps(out var dir, evalutate);
              ProcessFootstepsSound();
@@ -467,7 +580,7 @@ index f6dda530d..55b23791d 100644
  
              if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
              {
-@@ -587,6 +860,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -587,6 +969,15 @@ namespace ClassicUO.Game.GameObjects
              animations.GetAnimDirection(ref dir, ref mirror);
              int currentDelay = Constants.CHARACTER_ANIMATION_DELAY;
  
@@ -483,7 +596,7 @@ index f6dda530d..55b23791d 100644
              if (id < animations.MaxAnimationCount && dir < 5)
              {
                  var frames = animations.GetAnimationFrames(
-@@ -605,6 +887,11 @@ namespace ClassicUO.Game.GameObjects
+@@ -605,6 +996,11 @@ namespace ClassicUO.Game.GameObjects
                          AnimIndex
                          + (AnimationFromServer && !_isAnimationForwardDirection ? -1 : 1);
  
@@ -495,7 +608,7 @@ index f6dda530d..55b23791d 100644
                      if (AnimationFromServer)
                      {
                          currentDelay += currentDelay * (_animationInterval + 1);
-@@ -677,6 +964,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -677,6 +1073,12 @@ namespace ClassicUO.Game.GameObjects
                      }
  
                      AnimIndex = (byte)(frameIndex % frames.Length);
@@ -578,6 +691,118 @@ index 4b3508540..c3026fc02 100644
              ushort hue = Hue;
  
              if (ProfileManager.CurrentProfile.NoColorObjectsOutOfRange && Distance > World.ClientViewRange)
+diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
+index 3fe3530f7..0376545c0 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
+@@ -151,6 +151,9 @@ namespace ClassicUO.Game.GameObjects
+             ProcessSteps(out byte dir);
+             byte layerDir = dir;
+ 
++            // MORDHUO: dropping from the saddle, or a hop.
++            drawY -= MordhuoFallOffset();
++
+             Client.Game.UO.Animations.GetAnimDirection(ref dir, ref IsFlipped);
+ 
+             ushort graphic = GetGraphicForAnimation();
+@@ -175,6 +178,38 @@ namespace ClassicUO.Game.GameObjects
+                         mountOffsetY = mountInfo.OffsetY;
+                     }
+ 
++                    // MORDHUO: the mount keeps its own gait under the rider's pose, or plays its own action.
++                    // The ridden sprite (0x350 for horses) is numbered like the rider (23 walk, 24 gallop, 25
++                    // stand, 26 the rider attacking), so the rider's pose group would reach it too: its gait is
++                    // the group it would have with no pose.
++                    byte mountIndex = animIndex;
++                    byte mountGroupOverride = 0xFF;
++                    ushort rearBody = 0;
++                    float rearPosition = 0f;
++                    byte riderPose = MordhuoPoseGroup;
++                    MordhuoPoseGroup = 0xFF;
++                    byte gaitGroup = GetGroupForAnimation(this, mountGraphic);
++                    MordhuoPoseGroup = riderPose;
++                    var gait = Client.Game.UO.Animations.GetAnimationFrames(mountGraphic, gaitGroup, dir, out _, out _, false, false);
++
++                    if (TryGetMordhuoMountFrame(gaitGroup, gait.Length, out byte poseGroup, out byte poseFrame, out ushort poseBody, out float posePosition))
++                    {
++                        // Its own action is drawn from the creature's body when the ridden sprite lacks the group.
++                        if (poseBody != 0 && poseBody != mountGraphic &&
++                            Client.Game.UO.Animations.GetAnimationFrames(mountGraphic, poseGroup, dir, out _, out _, false, false).Length == 0)
++                        {
++                            mountGraphic = poseBody;
++                            rearBody = poseBody;
++                            rearPosition = posePosition;
++                        }
++
++                        if (Client.Game.UO.Animations.GetAnimationFrames(mountGraphic, poseGroup, dir, out _, out _, false, false).Length > 0)
++                        {
++                            mountGroupOverride = poseGroup;
++                            mountIndex = poseFrame;
++                        }
++                    }
++
+                     if (hasShadow)
+                     {
+                         DrawInternal(
+@@ -200,7 +235,7 @@ namespace ClassicUO.Game.GameObjects
+                             charSitting
+                         );
+ 
+-                        animGroupMount = GetGroupForAnimation(this, mountGraphic);
++                        animGroupMount = mountGroupOverride != 0xFF ? mountGroupOverride : GetGroupForAnimation(this, mountGraphic);
+ 
+                         DrawInternal(
+                             batcher,
+@@ -210,7 +245,7 @@ namespace ClassicUO.Game.GameObjects
+                             drawY,
+                             hueVec,
+                             IsFlipped,
+-                            animIndex,
++                            mountIndex,
+                             true,
+                             mountGraphic,
+                             animGroupMount,
+@@ -227,7 +262,7 @@ namespace ClassicUO.Game.GameObjects
+                     }
+                     else
+                     {
+-                        animGroupMount = GetGroupForAnimation(this, mountGraphic);
++                        animGroupMount = mountGroupOverride != 0xFF ? mountGroupOverride : GetGroupForAnimation(this, mountGraphic);
+                     }
+ 
+                     DrawInternal(
+@@ -238,7 +273,7 @@ namespace ClassicUO.Game.GameObjects
+                         drawY,
+                         hueVec,
+                         IsFlipped,
+-                        animIndex,
++                        mountIndex,
+                         false,
+                         mountGraphic,
+                         animGroupMount,
+@@ -254,6 +289,22 @@ namespace ClassicUO.Game.GameObjects
+                     );
+ 
+                     drawY += mountOffsetY;
++
++                    // MORDHUO: in a mounted side strike the rider (and what they wear) is drawn turned toward
++                    // the flank being struck; the mount keeps its own facing.
++                    if (MordhuoRiderTurn != 0 && MordhuoPoseGroup != 0xFF)
++                    {
++                        layerDir = (byte)((layerDir + MordhuoRiderTurn) & 7);
++                        dir = layerDir;
++                        Client.Game.UO.Animations.GetAnimDirection(ref dir, ref IsFlipped);
++                    }
++
++                    // MORDHUO: the rider rises and shifts with the saddle while the horse rears.
++                    if (rearBody != 0 && Managers.MordhuoMountRear.TryGetRiderOffset(rearBody, dir, rearPosition, out float riderDx, out float riderDy))
++                    {
++                        drawX += (int)MathF.Round(IsFlipped ? -riderDx : riderDx);
++                        drawY -= (int)MathF.Round(riderDy);
++                    }
+                 }
+             }
+             else
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
 new file mode 100644
 index 000000000..d020a75c9
@@ -689,12 +914,71 @@ index 000000000..d020a75c9
 +        private static string B(bool value) => value ? "true" : "false";
 +    }
 +}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
+new file mode 100644
+index 000000000..890948fdf
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
+@@ -0,0 +1,53 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO: where the saddle goes while a horse rears (its group 5, the crash at a gallop). The rear is
++// drawn from the horse creature's own body, so the rider, drawn at the ridden sprite's saddle height,
++// is moved by how far the horse's body rises and shifts in each frame: the centre of mass of the
++// frame's opaque pixels against the standing frame's (group 2), per stored direction, measured off
++// the 7.0.114 data with the project's tools/animdump ("com") and written by tools/mountrear.py. Pixels,
++// x across the stored (unmirrored) sprite, y up.
++
++using System;
++using System.Collections.Generic;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoMountRear
++    {
++        private const int Frames = 5;
++
++        // Per body: for stored directions 0-4, frames 0-4, (dx, dy).
++        private static readonly Dictionary<ushort, short[]> _offsets = new()
++        {
++            [0x00C8] = [0, 2, 0, 16, 0, 24, 0, 22, 0, 18, -1, 2, 8, 10, 8, 18, 7, 16, 8, 14, -1, 1, 13, 4, 13, 11, 10, 11, 12, 9, 0, 2, 10, 1, 10, 8, 8, 7, 10, 6, 0, 2, 0, -2, 0, 2, 0, 3, 0, 3],
++            [0x00CC] = [0, 3, 0, 15, 0, 23, 0, 21, 0, 18, -1, 2, 8, 10, 8, 18, 7, 16, 8, 14, 0, 1, 13, 4, 13, 11, 10, 11, 12, 9, 0, 2, 10, 1, 10, 7, 8, 7, 10, 5, 0, 2, 0, -1, 0, 2, 0, 3, 0, 2],
++            [0x00E2] = [0, 2, 0, 16, 0, 24, 0, 22, 0, 18, -1, 2, 9, 10, 8, 18, 7, 16, 8, 14, -1, 1, 13, 4, 13, 11, 10, 11, 12, 9, 0, 2, 10, 1, 10, 8, 8, 7, 10, 6, 0, 2, 0, -1, 0, 2, 0, 3, 0, 3],
++            [0x00E4] = [0, 3, 0, 15, 0, 24, 0, 21, 0, 18, -1, 2, 9, 10, 8, 18, 7, 16, 8, 14, 0, 1, 13, 4, 13, 11, 10, 11, 12, 9, 0, 2, 10, 1, 10, 7, 9, 7, 10, 5, 0, 2, 0, -1, 0, 2, 0, 3, 0, 2],
++        };
++
++        /// <summary>
++        ///     The rider's offset at a point in the rear: position runs 0 to 4 through the frames and is
++        ///     interpolated between them, so the rider rises smoothly. dir is the stored direction (0-4).
++        /// </summary>
++        public static bool TryGetRiderOffset(ushort body, byte dir, float position, out float dx, out float dy)
++        {
++            dx = 0;
++            dy = 0;
++
++            if (dir >= 5 || !_offsets.TryGetValue(body, out short[] table))
++            {
++                return false;
++            }
++
++            position = Math.Clamp(position, 0f, Frames - 1);
++            int a = (int)position;
++            int b = Math.Min(a + 1, Frames - 1);
++            float t = position - a;
++            int ia = (dir * Frames + a) * 2;
++            int ib = (dir * Frames + b) * 2;
++            dx = table[ia] + (table[ib] - table[ia]) * t;
++            dy = table[ia + 1] + (table[ib + 1] - table[ia + 1]) * t;
++            return true;
++        }
++    }
++}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..8fd0a535b
+index 000000000..c7f213a38
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,561 @@
+@@ -0,0 +1,694 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -909,6 +1193,14 @@ index 000000000..8fd0a535b
 +                authoritative.DodgeDirY = p.ReadInt16BE();
 +            }
 +
++            // Appended by servers with ridden mounts: the heading and a crash in progress.
++            if (p.Remaining >= 4)
++            {
++                authoritative.Heading = p.ReadUInt16BE();
++                authoritative.HasHeading = p.ReadUInt8() != 0;
++                authoritative.CrashTicks = p.ReadUInt8();
++            }
++
 +            if (serial != world.Player.Serial)
 +            {
 +                MordhuoRemoteMovement.OnSnapshot(
@@ -953,7 +1245,75 @@ index 000000000..8fd0a535b
 +            ushort duration = p.ReadUInt16BE();
 +            byte flags = p.ReadUInt8();
 +
-+            world.Mobiles.Get(serial)?.PlayMordhuoAction(
++            // The mount's own frames (a rear): the rider's pose and aim are untouched.
++            if ((flags & Protocol.ActionMount) != 0)
++            {
++                ushort body = 0;
++
++                if (p.Remaining >= 9)
++                {
++                    p.Skip(7);
++                    body = p.ReadUInt16BE();
++                }
++
++                world.Mobiles.Get(serial)?.PlayMordhuoMountAction(group, first, last, duration, body);
++                return;
++            }
++
++            // Appended: how the aim behaves under this action (a windup's turn cap, a release's held aim;
++            // only the player's own matters), then the mount body (mount actions only) and how far the rider
++            // is drawn turned from the mount (a mounted side strike).
++            byte aimMode = Protocol.AimFree;
++            int turnCap = 0;
++            short aimX = 0, aimY = 0;
++            sbyte riderTurn = 0;
++
++            if (group != Protocol.ActionEnd && p.Remaining >= 7)
++            {
++                aimMode = p.ReadUInt8();
++                turnCap = p.ReadUInt16BE();
++                aimX = p.ReadInt16BE();
++                aimY = p.ReadInt16BE();
++
++                if (p.Remaining >= 3)
++                {
++                    p.Skip(2);
++                    riderTurn = p.ReadInt8();
++                }
++            }
++
++            // Appended: knocked from the saddle, the body drops from a height to the ground (or hops).
++            byte fallHeight = 0;
++            ushort fallMs = 0;
++
++            if (group != Protocol.ActionEnd && p.Remaining >= 3)
++            {
++                fallHeight = p.ReadUInt8();
++                fallMs = p.ReadUInt16BE();
++            }
++
++            // Any new action of the player's replaces the last one's aim.
++            if (world.Player != null && serial == world.Player.Serial)
++            {
++                _aimMode = aimMode;
++                _turnCap = turnCap;
++                _aimX = aimX;
++                _aimY = aimY;
++            }
++
++            Mobile mobile = world.Mobiles.Get(serial);
++
++            if (mobile != null)
++            {
++                mobile.MordhuoRiderTurn = riderTurn;
++
++                if (fallHeight != 0 && fallMs != 0)
++                {
++                    mobile.PlayMordhuoFall(fallHeight, fallMs);
++                }
++            }
++
++            mobile?.PlayMordhuoAction(
 +                group,
 +                first,
 +                last,
@@ -961,20 +1321,31 @@ index 000000000..8fd0a535b
 +                (flags & Protocol.ActionSlows) != 0,
 +                (flags & Protocol.ActionEndAligned) != 0,
 +                (flags & Protocol.ActionFacesAim) != 0,
-+                (flags & Protocol.ActionRoots) != 0
++                (flags & Protocol.ActionRoots) != 0,
++                (flags & Protocol.ActionCouched) != 0
 +            );
 +        }
 +
 +        // Combat inputs (MORDHUO.md Phase 4): the server runs the attack and answers with Actions.
-+        public static void SendAttackPress(byte type)
++        // side: a rider's strike flank, chosen at the click (-1 left, 1 right, 0 none; GameScene's
++        // MordhuoClickSide), appended so the server needn't guess it from an older movement input.
++        public static void SendAttackPress(byte type, sbyte side = 0)
 +        {
-+            var writer = new StackDataWriter(5);
++            var writer = new StackDataWriter(6);
 +            writer.WriteUInt8(Protocol.PacketId);
-+            writer.WriteUInt16BE(5);
++            writer.WriteUInt16BE(6);
 +            writer.WriteUInt8(Protocol.AttackPress);
 +            writer.WriteUInt8(type);
++            writer.WriteInt8(side);
 +            NetClient.Socket.Send(writer.BufferWritten);
 +            writer.Dispose();
++        }
++
++        /// <summary>The ridden mount's heading as predicted (what's on screen), when riding.</summary>
++        public static bool TryGetMountHeading(out int heading)
++        {
++            heading = _state.Heading;
++            return Active && _state.HasHeading;
 +        }
 +
 +        public static void SendAttackRelease() => SendEmpty(Protocol.AttackRelease);
@@ -984,6 +1355,11 @@ index 000000000..8fd0a535b
 +        public static void SendParry() => SendEmpty(Protocol.AttackParry);
 +
 +        public static void SendDropHeld() => SendEmpty(Protocol.DropHeld);
++
++        // The lance's art, both facings (0x26C0, 0x26CA).
++        private static bool IsLance(Item item) => item != null && (item.Graphic == 0x26C0 || item.Graphic == 0x26CA);
++
++        public static void SendCouch() => SendEmpty(Protocol.Couch);
 +
 +        public static void SendShieldKey(bool down)
 +        {
@@ -1008,6 +1384,33 @@ index 000000000..8fd0a535b
 +
 +        // A dodge asked for between ticks, sent with the next one.
 +        private static bool _dodgePending;
++
++        // The aim under the player's current action, as the server holds it (Protocol.AimFree etc.).
++        private static byte _aimMode;
++        private static int _turnCap;
++        private static short _aimX, _aimY;
++
++        // An attack winding up turns toward the cursor no faster than its turn cap, a release holds its
++        // aim, as the server does (MordhuoCombat.TurnAim); the turned aim is what's predicted and sent.
++        private static void ShapeAim(World world, ref MovementInput input)
++        {
++            // A rider's mount steers by the cursor whatever the rider does (the server's strike aim is its own).
++            if (_aimMode == Protocol.AimFree || !world.Player.MordhuoActionFacesAim || !input.HasAim || world.Player.IsMounted)
++            {
++                return;
++            }
++
++            if (_aimMode == Protocol.AimTurnCapped)
++            {
++                AimTurn.Step(_aimX, _aimY, input.AimX, input.AimY, _turnCap, out _aimX, out _aimY);
++            }
++
++            if (_aimX != 0 || _aimY != 0)
++            {
++                input.AimX = _aimX;
++                input.AimY = _aimY;
++            }
++        }
 +
 +        public static void Update(World world, MovementInput input)
 +        {
@@ -1053,6 +1456,15 @@ index 000000000..8fd0a535b
 +            // Riding scales speed as the server does; it decides from its own record of the mount.
 +            input.Mounted = world.Player.IsMounted;
 +
++            // A lance on foot: no faster than a walk (the server holds the same rule).
++            if (!input.Mounted && IsLance(world.Player.FindItemByLayer(Layer.OneHanded) ?? world.Player.FindItemByLayer(Layer.TwoHanded)))
++            {
++                input.Run = false;
++            }
++
++            // A couched lance slows the mount's turning (the server sets the same from its combat state).
++            input.Couched = world.Player.MordhuoActionCouched;
++
 +            // UO's fatigue, as the server applies it before each step (MovementController.ApplyFatigue).
 +            // Overloaded (weight over the maximum plus UO's 4-stone allowance), a step costs 5 stamina
 +            // plus 1 per 25 stones over (twice that running), and one that would leave 0 is refused:
@@ -1085,6 +1497,7 @@ index 000000000..8fd0a535b
 +                _previous = _state;
 +                _seq++;
 +                var tickInput = input;
++                ShapeAim(world, ref tickInput);
 +
 +                if (_dodgePending)
 +                {
@@ -1243,13 +1656,17 @@ index 000000000..8fd0a535b
 +
 +            public ClientStepProvider(World world) => _world = world;
 +
++            // Terrain and items only, as the server's CheckMovement: bodies are the sim's circles.
 +            public bool CanStep(int x, int y, int z, int dir, out int newZ)
 +            {
 +                var direction = (Direction)dir;
 +                int nx = x;
 +                int ny = y;
 +                sbyte nz = (sbyte)z;
-+                bool ok = _world.Player.Pathfinder.CanWalk(ref direction, ref nx, ref ny, ref nz) && (int)direction == dir;
++                Pathfinder pathfinder = _world.Player.Pathfinder;
++                pathfinder.IgnoreGameCharacters = true;
++                bool ok = pathfinder.CanWalk(ref direction, ref nx, ref ny, ref nz) && (int)direction == dir;
++                pathfinder.IgnoreGameCharacters = false;
 +                newZ = nz;
 +                return ok;
 +            }
@@ -2119,6 +2536,32 @@ index 000000000..8a0fa5b25
 +        }
 +    }
 +}
+diff --git a/src/ClassicUO.Client/Game/Pathfinder.cs b/src/ClassicUO.Client/Game/Pathfinder.cs
+index be688af83..803e3ad72 100644
+--- a/src/ClassicUO.Client/Game/Pathfinder.cs
++++ b/src/ClassicUO.Client/Game/Pathfinder.cs
+@@ -52,6 +52,12 @@ namespace ClassicUO.Game
+ 
+         public bool FastRotation { get; set; }
+ 
++        // MORDHUO: no mobile is an obstacle to the walk check. Continuous movement keeps bodies apart
++        // with its own circles, as the server does; UO's rule that characters block below full stamina
++        // also caught the player's own mobile when prediction replayed a step into the tile it was drawn
++        // on, and the replay slid sideways (the twitch, 2026-10-13).
++        public bool IgnoreGameCharacters { get; set; }
++
+ 
+         private bool CreateItemList(List<PathObject> list, int x, int y, int stepState)
+         {
+@@ -62,7 +68,7 @@ namespace ClassicUO.Game
+                 return false;
+             }
+ 
+-            bool ignoreGameCharacters = ProfileManager.CurrentProfile.IgnoreStaminaCheck || stepState == (int) PATH_STEP_STATE.PSS_DEAD_OR_GM || _world.Player.IgnoreCharacters || !(_world.Player.Stamina < _world.Player.StaminaMax && _world.Map.Index == 0);
++            bool ignoreGameCharacters = IgnoreGameCharacters || ProfileManager.CurrentProfile.IgnoreStaminaCheck || stepState == (int) PATH_STEP_STATE.PSS_DEAD_OR_GM || _world.Player.IgnoreCharacters || !(_world.Player.Stamina < _world.Player.StaminaMax && _world.Map.Index == 0);
+ 
+             bool isGM = _world.Player.Graphic == 0x03DB;
+ 
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameScene.cs b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
 index 0f6fe42c7..c62abfaa8 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameScene.cs
@@ -2137,10 +2580,10 @@ index 0f6fe42c7..c62abfaa8 100644
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..ff11e9141 100644
+index 20953e874..4c7b37f0e 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,281 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,347 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -2159,8 +2602,58 @@ index 20953e874..ff11e9141 100644
 +            _mordhuoShieldWasDown,
 +            _mordhuoPickupWasDown,
 +            _mordhuoDropWasDown,
-+            _mordhuoDodgeWasDown;
++            _mordhuoDodgeWasDown,
++            _mordhuoCouchWasDown;
 +        private uint _mordhuoRightDownTime;
++
++        // War mode, left press over an item on the ground: a drag picks it up, as in peace mode, and never
++        // swings; let go without dragging and it's a light strike (Captain, 2026-10-13: a drag pickup must
++        // not also swing). No charge from a press on an item.
++        private bool _mordhuoStrikePending;
++        private sbyte _mordhuoStrikePendingSide;
++
++        // A rider's strike flank, from the cursor at this instant against the horse's heading as drawn:
++        // the horse chases the cursor, so the line from horse to cursor is the player's centreline, and a
++        // flick of a pixel to either side at the click picks that side (Captain, 2026-10-13). The input
++        // ticks would see the cursor up to a tick late, after the flick is back; this is the click's own.
++        private sbyte MordhuoClickSide()
++        {
++            if (!_world.Player.IsMounted || !MordhuoMovement.TryGetMountHeading(out int heading))
++            {
++                return 0;
++            }
++
++            long sx = Mouse.Position.X - (Camera.Bounds.X + (Camera.Bounds.Width >> 1));
++            long sy = Mouse.Position.Y - (Camera.Bounds.Y + (Camera.Bounds.Height >> 1));
++
++            if (sx == 0 && sy == 0)
++            {
++                return 0;
++            }
++
++            // Screen to tile space (screen right is tile (1, -1), screen down is tile (1, 1)), scaled up so
++            // the integer angle keeps a pixel's worth of difference.
++            int angle = Mordhuo.Sim.Fixed.Angle((sx + sy) * 256, (sy - sx) * 256);
++            int delta = Mordhuo.Sim.Fixed.AngleDelta(angle, heading);
++            return (sbyte)Math.Sign(delta);
++        }
++
++        // An item a war-mode left press may be about to drag: on the ground, movable (tiledata weight
++        // 255 marks the immovable), not a corpse or a multi.
++        private static bool MordhuoDraggable(Item item)
++        {
++            return item != null && !item.IsDestroyed && item.OnGround && !item.IsMulti && !item.IsCorpse
++                && !item.IsLocked && item.ItemData.Weight < 255;
++        }
++
++        // The press on an item came up without a drag: a light strike, on the side chosen at the press.
++        private void MordhuoStrikeNow()
++        {
++            _mordhuoStrikePending = false;
++            SelectedObject.LastLeftDownObject = null;
++            MordhuoMovement.SendAttackPress(Mordhuo.Sim.Protocol.AttackStrike, _mordhuoStrikePendingSide);
++            MordhuoMovement.SendAttackRelease();
++        }
 +
 +        // E pickups: the server's lift interval (Mobile.ActionDelay), the last pickup, a press waiting for it.
 +        private const uint MORDHUO_PICKUP_INTERVAL_MS = 500;
@@ -2270,6 +2763,12 @@ index 20953e874..ff11e9141 100644
 +            MordhuoInputFeed.War = _world.Player.InWarMode;
 +            MordhuoInputFeed.Chat = UIManager.SystemChat.IsActive;
 +
++            // The drag took the item: no swing. The button coming up undragged is OnLeftMouseUp's (a strike).
++            if (_mordhuoStrikePending && Client.Game.UO.GameCursor.ItemHold.Enabled)
++            {
++                _mordhuoStrikePending = false;
++            }
++
 +            // Q feints, on the press.
 +            bool q = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_Q);
 +
@@ -2316,6 +2815,16 @@ index 20953e874..ff11e9141 100644
 +            }
 +
 +            _mordhuoPickupWasDown = e;
++
++            // F couches the weapon on a galloping mount, or lifts it (war mode; the server decides).
++            bool f = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_F);
++
++            if (f && !_mordhuoCouchWasDown && MordhuoCombatInput())
++            {
++                MordhuoMovement.SendCouch();
++            }
++
++            _mordhuoCouchWasDown = f;
 +
 +            bool g = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_G);
 +            MordhuoInputFeed.G = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_G);
@@ -2422,24 +2931,45 @@ index 20953e874..ff11e9141 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +612,13 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +678,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
 +            if (MordhuoCombatInput())
 +            {
++                if (SelectedObject.Object is Item hovered && MordhuoDraggable(hovered))
++                {
++                    // OnMouseDragging picks up LastLeftDownObject once the pointer moves far enough.
++                    SelectedObject.LastLeftDownObject = hovered;
++                    _mordhuoStrikePending = true;
++                    _mordhuoStrikePendingSide = MordhuoClickSide();
++                    return true;
++                }
++
 +                _mordhuoAttackHeld = true;
-+                MordhuoMovement.SendAttackPress(Mordhuo.Sim.Protocol.AttackStrike);
++                MordhuoMovement.SendAttackPress(Mordhuo.Sim.Protocol.AttackStrike, MordhuoClickSide());
 +                return true;
 +            }
 +
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +671,13 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +746,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
++            if (_mordhuoStrikePending)
++            {
++                if (!Client.Game.UO.GameCursor.ItemHold.Enabled)
++                {
++                    MordhuoStrikeNow();
++                    return true;
++                }
++
++                // The drag took the item: this release drops it, as any other would.
++                _mordhuoStrikePending = false;
++            }
++
 +            if (_mordhuoAttackHeld)
 +            {
 +                _mordhuoAttackHeld = false;
@@ -2450,7 +2980,7 @@ index 20953e874..ff11e9141 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +708,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +795,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -2460,7 +2990,7 @@ index 20953e874..ff11e9141 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1035,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1122,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -2475,7 +3005,7 @@ index 20953e874..ff11e9141 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1124,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1211,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -2483,7 +3013,7 @@ index 20953e874..ff11e9141 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1140,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1227,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -2496,7 +3026,7 @@ index 20953e874..ff11e9141 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1277,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1364,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -2512,13 +3042,13 @@ index 20953e874..ff11e9141 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1302,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1389,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
 +            if (!Keyboard.Ctrl && UIManager.IsMouseOverWorld && MordhuoCombatInput())
 +            {
-+                MordhuoMovement.SendAttackPress(up ? Mordhuo.Sim.Protocol.AttackStab : Mordhuo.Sim.Protocol.AttackOverhead);
++                MordhuoMovement.SendAttackPress(up ? Mordhuo.Sim.Protocol.AttackStab : Mordhuo.Sim.Protocol.AttackOverhead, MordhuoClickSide());
 +                return true;
 +            }
 +

@@ -82,11 +82,41 @@ public sealed class MovementParams
     /// </summary>
     public int MountSpeedModifier { get; set; } = 2000;
 
+    /// <summary>
+    ///     How long a mount takes from its walk to its gallop, in ms, on an ease-in-out curve: slow to
+    ///     get going, quickest in the middle, settling gently onto full speed (Captain, 2026-10-13: about
+    ///     two seconds, smoothly). 0 keeps the on-foot ramp (RunAccel), mount-scaled.
+    /// </summary>
+    public int MountSprintMs { get; set; } = 2000;
+
+    /// <summary>
+    ///     A ridden mount turns, a full circle, in MountTurnStillMs at a walk or standing, easing to
+    ///     MountTurnGallopMs at full gallop over the walk-to-gallop span (Captain, 2026-10-13: 2 s and
+    ///     5 s). It turns toward where it's steered, or at rest toward the cursor, and moves along its
+    ///     heading. 0 turns the heading off (the mount turns as a body on foot).
+    /// </summary>
+    public int MountTurnStillMs { get; set; } = 2000;
+
+    public int MountTurnGallopMs { get; set; } = 5000;
+
+    /// <summary>
+    ///     Running into something solid at MountCrashShare (per mille of the walk-to-gallop span) or
+    ///     faster stops a mount dead for MountCrashMs: it rears and neighs, and can only turn (at its
+    ///     standing rate). 0 turns crashes off.
+    /// </summary>
+    public int MountCrashMs { get; set; } = 1500;
+
+    public int MountCrashShare { get; set; } = 900;
+
+    /// <summary>A couched lance makes the mount turn this many times slower, per mille (4000: 8 s a circle standing, 20 s at gallop).</summary>
+    public int MountCouchTurnFactor { get; set; } = 4000;
+
     public int[] ToArray() =>
     [
         WalkSpeed, RunSpeed, WalkAccel, RunAccel, BrakingDecel, Friction, TurnFriction,
         FacingHysteresisDegrees, MinFacingSpeed, BackpedalModifier, SprintConeDegrees, SwingMoveModifier,
-        BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost, MountSpeedModifier
+        BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost, MountSpeedModifier, MountSprintMs,
+        MountTurnStillMs, MountTurnGallopMs, MountCrashMs, MountCrashShare, MountCouchTurnFactor
     ];
 
     public static MovementParams FromArray(int[] v) =>
@@ -111,10 +141,20 @@ public sealed class MovementParams
             DodgeMs = v.Length > 14 ? v[14] : 375,
             DodgeCooldownMs = v.Length > 15 ? v[15] : 150,
             DodgeStaminaCost = v.Length > 16 ? v[16] : 10,
-            MountSpeedModifier = v.Length > 17 ? v[17] : 2000
+            MountSpeedModifier = v.Length > 17 ? v[17] : 2000,
+
+            // A server from before the curve ramps a mount as on foot.
+            MountSprintMs = v.Length > 18 ? v[18] : 0,
+
+            // A server from before the mount's heading: no turn limit, no crashes.
+            MountTurnStillMs = v.Length > 19 ? v[19] : 0,
+            MountTurnGallopMs = v.Length > 20 ? v[20] : 0,
+            MountCrashMs = v.Length > 21 ? v[21] : 0,
+            MountCrashShare = v.Length > 22 ? v[22] : 900,
+            MountCouchTurnFactor = v.Length > 23 ? v[23] : 1000
         };
 
-    public const int ArrayLength = 18;
+    public const int ArrayLength = 24;
 }
 
 /// <summary>MovementParams converted once to per-tick fixed-point values.</summary>
@@ -139,9 +179,26 @@ public readonly struct TickParams
     public readonly long DodgeDecel;
     public readonly long MountModifier; // per mille
 
+    // The mounted walk-to-gallop curve: the acceleration at its steepest, per tick², and the share of it
+    // (per mille) at either end, so the horse never stalls at the start or creeps at the top.
+    public readonly long MountSprintPeak;
+    public const int MountSprintFloor = 200;
+
+    // A ridden mount's turning: a full circle in this many ms standing or walking, and at full gallop.
+    public readonly int MountTurnStillMs;
+    public readonly int MountTurnGallopMs;
+    public readonly int MountCrashTicks;
+    public readonly int MountCrashShare; // per mille of the walk-to-gallop span
+    public readonly int MountCouchTurnFactor; // per mille
+
     public TickParams(MovementParams p)
     {
         MountModifier = p.MountSpeedModifier;
+        MountTurnStillMs = Math.Max(0, p.MountTurnStillMs);
+        MountTurnGallopMs = Math.Max(MountTurnStillMs, p.MountTurnGallopMs);
+        MountCrashTicks = (int)Math.Max(0, ((long)p.MountCrashMs * Fixed.TicksPerSecond + 500) / 1000);
+        MountCrashShare = p.MountCrashShare;
+        MountCouchTurnFactor = Math.Max(1000, p.MountCouchTurnFactor);
         const long t = Fixed.TicksPerSecond;
         WalkSpeed = p.WalkSpeed * Fixed.One / (1000 * t);
         RunSpeed = p.RunSpeed * Fixed.One / (1000 * t);
@@ -162,5 +219,29 @@ public readonly struct TickParams
         DodgeCooldownTicks = (int)Math.Max(0, (p.DodgeCooldownMs * t + 500) / 1000);
         DodgeStartSpeed = DodgeTicks > 0 ? 2L * p.DodgeDistance * Fixed.One / (1000L * (DodgeTicks + 1)) : 0;
         DodgeDecel = DodgeTicks > 0 ? DodgeStartSpeed / DodgeTicks : 0;
+
+        // Acceleration at a share u of the way from walk to gallop is the peak times
+        // max(floor, 4u(1-u)). Covering the whole span at that rate takes span/peak times the integral
+        // of 1/max(floor, 4u(1-u)) over 0..1, so the peak is solved for MountSprintMs.
+        var span = (RunSpeed - WalkSpeed) * MountModifier / 1000;
+        var sprintTicks = p.MountSprintMs * t / 1000.0;
+        MountSprintPeak = span > 0 && sprintTicks > 0
+            ? Math.Max(1, (long)Math.Round(span * SprintCurveIntegral() / sprintTicks))
+            : 0;
+    }
+
+    // Midpoint rule; the curve is fixed, so this is a constant (about 1.97).
+    private static double SprintCurveIntegral()
+    {
+        const int n = 1000;
+        var sum = 0.0;
+
+        for (var i = 0; i < n; i++)
+        {
+            var u = (i + 0.5) / n;
+            sum += 1.0 / Math.Max(MountSprintFloor / 1000.0, 4 * u * (1 - u));
+        }
+
+        return sum / n;
     }
 }

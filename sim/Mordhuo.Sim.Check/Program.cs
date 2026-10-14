@@ -34,6 +34,17 @@ Check("a wall stops a dodge at the tile edge", DodgeWall());
 Report("mounted walk / run", $"{MountedTop(false):F2} / {MountedTop(true):F2} tiles/s");
 Check("mounted: walk 5 and run 10 tiles/s (UO: 200 and 100 ms a tile)", MountedSpeeds());
 Check("mounted: no dodge", MountedNoDodge());
+Check("turn cap: 180 degrees at 250/s takes 22 ticks (0.72 s)", TurnCapTicks(250) == 22);
+Report("mounted walk to gallop (5 to 9.9 tiles/s)", MountedSprintReport());
+Check("mounted: walk to gallop takes about 2 s", Math.Abs(MountedSprintSeconds() - 2.0) < 0.15);
+Check("mounted: swinging doesn't slow the horse", MountedSwingSpeed());
+Report("mounted: a full turn standing / at full gallop", $"{MountedCircleSeconds(false):F2} / {MountedCircleSeconds(true):F2} s");
+Check("mounted: a full turn takes 2 s standing and 5 s at full gallop",
+    Math.Abs(MountedCircleSeconds(false) - 2.0) < 0.1 && Math.Abs(MountedCircleSeconds(true) - 5.0) < 0.15);
+Check("mounted: a wall at a gallop stops it dead for MountCrashMs; it still turns", MountedCrash());
+Check("mounted: a wall at a walk is no crash", !MountedWalkCrash());
+Check("mounted: standing, the horse turns to the cursor through a rider's attack", MountedStandingSwing());
+Check("mounted: a couched lance turns the horse 4x slower", Math.Abs(MountedCouchedCircleSeconds() - 8.0) < 0.2);
 
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 1;
@@ -365,6 +376,228 @@ double MountedTop(bool run)
 }
 
 bool MountedSpeeds() => Math.Abs(MountedTop(false) - 5.0) < 0.05 && Math.Abs(MountedTop(true) - 10.0) < 0.05;
+
+// From a steady mounted walk, gallop: seconds to 99 % of gallop speed, and the speed each half second.
+double MountedSprintSeconds() => MountedSprint(out _);
+
+string MountedSprintReport()
+{
+    var seconds = MountedSprint(out var samples);
+    return $"{seconds:F2} s; every 0.5 s: {samples}";
+}
+
+double MountedSprint(out string samples)
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var walk = MovementInput.FromVector(1, 0, false);
+    walk.Mounted = true;
+
+    for (var i = 0; i < 60; i++)
+    {
+        MovementSim.Step(ref s, walk, p, open);
+    }
+
+    var gallop = MovementInput.FromVector(1, 0, true);
+    gallop.Mounted = true;
+    var target = p.RunSpeed * p.MountModifier / 1000 * 99 / 100;
+    var list = new System.Collections.Generic.List<string>();
+    var reached = -1.0;
+
+    for (var tick = 1; tick <= 150; tick++)
+    {
+        MovementSim.Step(ref s, gallop, p, open);
+
+        if (tick % 15 == 0)
+        {
+            list.Add($"{TilesPerSecond(s.VX):F1}");
+        }
+
+        if (reached < 0 && s.VX >= target)
+        {
+            reached = tick / (double)Fixed.TicksPerSecond;
+        }
+    }
+
+    samples = string.Join(" ", list);
+    return reached;
+}
+
+bool MountedSwingSpeed()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var input = MovementInput.FromVector(1, 0, true).WithAim(0, 1, true);
+    input.Mounted = true;
+    input.Attacking = true;
+
+    for (var i = 0; i < 150; i++)
+    {
+        MovementSim.Step(ref s, input, p, open);
+    }
+
+    return Math.Abs(TilesPerSecond(Fixed.Length(s.VX, s.VY)) - 10.0) < 0.05;
+}
+
+// Ticks for an aim turned at the cap to come round from east to west.
+int TurnCapTicks(double degreesPerSecond)
+{
+    short x = Fixed.DirUnit, y = 0;
+
+    for (var tick = 1; tick <= 300; tick++)
+    {
+        AimTurn.Step(x, y, -Fixed.DirUnit, 1, degreesPerSecond, out x, out y);
+
+        if (x == -Fixed.DirUnit && y == 1)
+        {
+            return tick;
+        }
+    }
+
+    return -1;
+}
+
+// Seconds for a ridden mount's heading to come round a full circle, steered always 90 degrees to its
+// right: standing (aim only, no direction) or at a steady full gallop (held at speed each tick).
+double MountedCircleSeconds(bool gallop)
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var input = MovementInput.FromVector(1, 0, true);
+    input.Mounted = true;
+
+    // Gallop up to speed (or, standing, one tick to take up a heading).
+    for (var i = 0; i < (gallop ? 150 : 1); i++)
+    {
+        MovementSim.Step(ref s, gallop ? input : default(MovementInput) with { Mounted = true }, p, open);
+    }
+
+    var turned = 0L;
+    var last = s.Heading;
+    var run = p.RunSpeed * p.MountModifier / 1000;
+
+    for (var tick = 1; tick <= 600; tick++)
+    {
+        var right = (s.Heading + Fixed.FullTurn / 4) * (2 * Math.PI / Fixed.FullTurn);
+        var x = (long)(Math.Sin(right) * 4096);
+        var y = (long)(-Math.Cos(right) * 4096);
+        var step = gallop ? MovementInput.FromVector(x, y, true) : default(MovementInput).WithAim(x, y, false);
+        step.Mounted = true;
+
+        if (gallop)
+        {
+            // Hold the speed so the rate measured is the gallop's.
+            var heading = s.Heading * (2 * Math.PI / Fixed.FullTurn);
+            s.VX = (long)(Math.Sin(heading) * run);
+            s.VY = (long)(-Math.Cos(heading) * run);
+        }
+
+        MovementSim.Step(ref s, step, p, open);
+        turned += Fixed.AngleDelta(s.Heading, last);
+        last = s.Heading;
+
+        if (turned >= Fixed.FullTurn)
+        {
+            return tick / (double)Fixed.TicksPerSecond;
+        }
+    }
+
+    return -1;
+}
+
+bool MountedCrash()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var input = MovementInput.FromVector(1, 0, true);
+    input.Mounted = true;
+    var wall = new WallAtX(130);
+    var started = 0;
+
+    for (var i = 0; i < 300 && started == 0; i++)
+    {
+        if (MovementSim.Step(ref s, input, p, wall).MountCrashStarted)
+        {
+            started = i;
+        }
+    }
+
+    if (started == 0 || s.CrashTicks != p.MountCrashTicks)
+    {
+        return false;
+    }
+
+    // Stopped: steering away doesn't move it until the crash is over, but the heading turns.
+    var away = MovementInput.FromVector(-1, 0, true);
+    away.Mounted = true;
+    var x = s.X;
+    var heading = s.Heading;
+
+    for (var i = 0; i < p.MountCrashTicks; i++)
+    {
+        MovementSim.Step(ref s, away, p, wall);
+    }
+
+    var stood = s.X == x && s.Heading != heading;
+    MovementSim.Step(ref s, away, p, wall);
+    return stood && s.CrashTicks == 0 && s.X < x;
+}
+
+double MountedCouchedCircleSeconds()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    MovementSim.Step(ref s, default(MovementInput) with { Mounted = true }, p, open);
+    var turned = 0L;
+    var last = s.Heading;
+
+    for (var tick = 1; tick <= 900; tick++)
+    {
+        var right = (s.Heading + Fixed.FullTurn / 4) * (2 * Math.PI / Fixed.FullTurn);
+        var step = default(MovementInput).WithAim((long)(Math.Sin(right) * 4096), (long)(-Math.Cos(right) * 4096), false)
+            with { Mounted = true, Couched = true };
+        MovementSim.Step(ref s, step, p, open);
+        turned += Fixed.AngleDelta(s.Heading, last);
+        last = s.Heading;
+
+        if (turned >= Fixed.FullTurn)
+        {
+            return tick / (double)Fixed.TicksPerSecond;
+        }
+    }
+
+    return -1;
+}
+
+bool MountedStandingSwing()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var idle = default(MovementInput) with { Mounted = true };
+    MovementSim.Step(ref s, idle, p, open);
+    var heading = s.Heading;
+    var swing = default(MovementInput).WithAim(0, 4096, false) with { Mounted = true, Attacking = true };
+
+    for (var i = 0; i < 60; i++)
+    {
+        MovementSim.Step(ref s, swing, p, open);
+    }
+
+    // East to south, a quarter turn at the standing rate (2 s a circle), and it stays there.
+    return s.Heading == Fixed.FullTurn / 2 && heading == Fixed.FullTurn / 4;
+}
+
+bool MountedWalkCrash()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var input = MovementInput.FromVector(1, 0, false);
+    input.Mounted = true;
+    var wall = new WallAtX(110);
+
+    for (var i = 0; i < 300; i++)
+    {
+        if (MovementSim.Step(ref s, input, p, wall).MountCrashStarted)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 bool MountedNoDodge()
 {

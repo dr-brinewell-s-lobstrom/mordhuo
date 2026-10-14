@@ -1,10 +1,10 @@
-From ce8b6df132dc2f1f3a8eaeab99674cf294be66de Mon Sep 17 00:00:00 2001
+From 2ed56cc899d67ae5ce91d721eac15a0196aafb1f Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 12 Oct 2026 02:16:40 -0700
+Date: Tue, 13 Oct 2026 19:59:51 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 71 commits on the mordhuo branch.
+Squashed from 100 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -32,6 +32,7 @@ Squashed from 71 commits on the mordhuo branch.
  .../FeatureFlags/ContentFeatureFlags.cs       |     9 +-
  .../Engines/Veteran Rewards/RewardSystem.cs   |     3 +-
  .../UOContent/Items/Containers/Container.cs   |     5 +-
+ .../UOContent/Items/Deeds/NewPlayerTicket.cs  |    10 +
  .../UOContent/Items/Shields/BaseShield.cs     |     6 +
  .../UOContent/Items/Weapons/BaseWeapon.cs     |    28 +-
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |     3 +-
@@ -42,20 +43,20 @@ Squashed from 71 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |    18 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
- Projects/UOContent/Mobiles/PlayerMobile.cs    |    41 +-
- .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   293 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   712 +
- .../Mordhuo/Combat/MordhauDefaults.cs         |   237 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  2655 ++
+ Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
+ .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   299 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   995 +
+ .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3714 +++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   214 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   255 +
- .../Mordhuo/Movement/MovementController.cs    |   414 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   264 +
+ .../Mordhuo/Movement/MovementController.cs    |   479 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
@@ -67,7 +68,7 @@ Squashed from 71 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 61 files changed, 82699 insertions(+), 34 deletions(-)
+ 62 files changed, 84153 insertions(+), 34 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76230,6 +76231,27 @@ index 77620db3c..c2d963dfb 100644
          {
              Open(from);
          }
+diff --git a/Projects/UOContent/Items/Deeds/NewPlayerTicket.cs b/Projects/UOContent/Items/Deeds/NewPlayerTicket.cs
+index 3893cbe2c..3bec0a638 100644
+--- a/Projects/UOContent/Items/Deeds/NewPlayerTicket.cs
++++ b/Projects/UOContent/Items/Deeds/NewPlayerTicket.cs
+@@ -20,6 +20,16 @@ public NewPlayerTicket() : base(0x14EF)
+ 
+     public override double DefaultWeight => 1.0;
+ 
++    // MORDHUO: young players came with UO:R; tickets handed out before the shard was pre-UO:R go away.
++    [AfterDeserialization]
++    private void AfterDeserialization()
++    {
++        if (!Core.UOR)
++        {
++            Timer.DelayCall(Delete);
++        }
++    }
++
+     public override int LabelNumber => 1062094; // a young player ticket
+ 
+     public override bool DisplayLootType => false;
 diff --git a/Projects/UOContent/Items/Shields/BaseShield.cs b/Projects/UOContent/Items/Shields/BaseShield.cs
 index 1f9a229ce..5edd241ab 100644
 --- a/Projects/UOContent/Items/Shields/BaseShield.cs
@@ -76485,7 +76507,7 @@ index fcd5d46b0..6a7357bc4 100644
              return;
          }
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index a138371ba..16b4651c7 100644
+index a138371ba..2df9aa503 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
 @@ -573,6 +573,42 @@ public override int HitsMax
@@ -76552,12 +76574,22 @@ index a138371ba..16b4651c7 100644
              TransformationSpellHelper.UnderTransformation(shoved, typeof(WraithFormSpell)) ||
              base.CheckShove(shoved);
  
+@@ -2372,6 +2411,9 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
+ 
+             StaminaSystem.FatigueOnDamage(this, amount);
+ 
++            // MORDHUO: damage restarts the stamina regen delay; a rider is checked to a walk.
++            Mordhuo.Combat.MordhuoCombat.OnDamaged(this, amount);
++
+             ReceivedHonorContext?.OnTargetDamaged(from, amount);
+             SentHonorContext?.OnSourceDamaged(from, amount);
+ 
 diff --git a/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
 new file mode 100644
-index 000000000..11bb87ae1
+index 000000000..edd999639
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,299 @@
 +using System;
 +using System.Collections.Generic;
 +using ModernUO.Serialization;
@@ -76707,15 +76739,17 @@ index 000000000..11bb87ae1
 +    }
 +
 +    public override bool OnDragDrop(Mobile from, Item dropped) =>
-+        CanStore(from) ? base.OnDragDrop(from, dropped) : RefuseDrop(from);
++        CanStore(from, dropped) ? base.OnDragDrop(from, dropped) : RefuseDrop(from);
 +
 +    public override bool OnDragDropInto(Mobile from, Item item, Point3D p) =>
-+        CanStore(from) ? base.OnDragDropInto(from, item, p) : RefuseDrop(from);
++        CanStore(from, item) ? base.OnDragDropInto(from, item, p) : RefuseDrop(from);
 +
 +    public override bool OnStackAttempt(Mobile from, Item stack, Item dropped) =>
-+        CanStore(from) ? base.OnStackAttempt(from, stack, dropped) : RefuseDrop(from);
++        CanStore(from, dropped) ? base.OnStackAttempt(from, stack, dropped) : RefuseDrop(from);
 +
-+    private static bool CanStore(Mobile from) => from.AccessLevel >= AccessLevel.GameMaster;
++    // Staff store anything; players may only rearrange what they lifted from this same chest.
++    private bool CanStore(Mobile from, Item item) =>
++        from.AccessLevel >= AccessLevel.GameMaster || item.GetBounce()?.Parent == this;
 +
 +    private static bool RefuseDrop(Mobile from)
 +    {
@@ -76744,6 +76778,7 @@ index 000000000..11bb87ae1
 +    private const int Reagents = 100;
 +    private const int Bandages = 200;
 +    private const int Potions = 10;
++    private const int GoldCoins = 1000;
 +
 +    private static readonly ArenaStockEntry[][] _stock =
 +    [
@@ -76769,7 +76804,10 @@ index 000000000..11bb87ae1
 +        // FencingAndPolearms
 +        [
 +            E(() => new Kryss()), E(() => new ShortSpear()), E(() => new Spear()), E(() => new WarFork()),
-+            E(() => new Pitchfork()), E(() => new Bardiche()), E(() => new Halberd())
++            E(() => new Pitchfork()), E(() => new Bardiche()), E(() => new Halberd()),
++
++            // Not pre-T2A (Age of Shadows): the Captain's exception, for couching (2026-10-13).
++            E(() => new Lance { Hue = Combat.MordhuoCombat.Config.LanceHue })
 +        ],
 +        // Archery
 +        [
@@ -76813,9 +76851,9 @@ index 000000000..11bb87ae1
 +            E(() => new SulfurousAsh(), Reagents), E(() => new SpidersSilk(), Reagents),
 +            E(() => new Spellbook(ulong.MaxValue))
 +        ],
-+        // BandagesAndPotions
++        // BandagesAndPotions, and gold
 +        [
-+            E(() => new Bandage(), Bandages),
++            E(() => new Gold(), GoldCoins), E(() => new Bandage(), Bandages),
 +            E(() => new LesserHealPotion(), Potions), E(() => new HealPotion(), Potions),
 +            E(() => new GreaterHealPotion(), Potions), E(() => new LesserCurePotion(), Potions),
 +            E(() => new CurePotion(), Potions), E(() => new GreaterCurePotion(), Potions),
@@ -76844,7 +76882,7 @@ index 000000000..11bb87ae1
 +            ArenaSupply.LeatherArmor       => "studded and leather armor",
 +            ArenaSupply.Shields            => "shields",
 +            ArenaSupply.Reagents           => "reagents",
-+            ArenaSupply.BandagesAndPotions => "bandages and potions",
++            ArenaSupply.BandagesAndPotions => "bandages, potions and gold",
 +            _                              => "supplies"
 +        };
 +
@@ -76853,10 +76891,10 @@ index 000000000..11bb87ae1
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..9a9eab1b7
+index 000000000..87cd2a8f9
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,712 @@
+@@ -0,0 +1,995 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -76898,6 +76936,13 @@ index 000000000..9a9eab1b7
 +    ///     through (blades); the swing rewinds from the moment of contact, within the same timings.
 +    /// </summary>
 +    public bool StopOnHit { get; set; }
++
++    /// <summary>
++    ///     Mordhau TurnCaps (yaw): how fast, in degrees a second, the attack's aim may swing toward the
++    ///     cursor while it winds up or charges. The release holds its aim; afterwards facing snaps back
++    ///     to the cursor. 0: no cap.
++    /// </summary>
++    public double TurnCapDegreesPerSecond { get; set; }
 +}
 +
 +/// <summary>
@@ -77031,22 +77076,19 @@ index 000000000..9a9eab1b7
 +    /// <summary>
 +    ///     Pressing a different attack input during a windup or charge morphs the attack into that
 +    ///     type, at this stamina cost (Mordhau's sheet: Morph Cost 7 for every weapon). The new
-+    ///     attack keeps the windup's progress as a fraction, plus MorphExtraMs.
++    ///     attack winds up in full from the morph, plus MorphExtraMs.
 +    /// </summary>
 +    public int MorphStaminaCost { get; set; } = 7;
 +
-+    /// <summary>Added to a morphed attack's remaining windup. 0 keeps the progress exactly; raise it if morphs feel too strong.</summary>
++    /// <summary>Added to a morphed attack's windup; raise it if morphs feel too strong.</summary>
 +    public int MorphExtraMs { get; set; }
 +
 +    /// <summary>
 +    ///     No morph in the last this-many ms before the release (Mordhau BP_StabMotion MorphWindow
 +    ///     0.15 s, read as a cutoff: a window from the windup start that short made morphing all but
-+    ///     impossible). Also the shortest a morphed attack can take to release.
++    ///     impossible).
 +    /// </summary>
 +    public int MorphCutoffMs { get; set; } = 150;
-+
-+    /// <summary>The longest a morphed attack can take from the morph to its release (Mordhau MaxMorphTotalTime 0.425 s).</summary>
-+    public int MaxMorphTotalMs { get; set; } = 425;
 +
 +    /// <summary>
 +    ///     Chamber: a blow that reaches someone within this long of starting their own windup, of
@@ -77165,6 +77207,16 @@ index 000000000..9a9eab1b7
 +    public int TreeHitSound { get; set; } = 0x13E;
 +
 +    /// <summary>
++    ///     A successful parry: the ring of a blade on stone (WorldHitSound's), or with a wooden shield
++    ///     (WoodenShields) a wooden knock (Captain, 2026-10-13).
++    /// </summary>
++    public int ParrySound { get; set; } = 0x23C;
++
++    public int ParryWoodSound { get; set; } = 0x13E;
++
++    public string[] WoodenShields { get; set; } = ["WoodenShield", "WoodenKiteShield"];
++
++    /// <summary>
 +    ///     Throw (R with a buckler, or with no shield: the weapon). A windup, then the item leaves
 +    ///     the hand at eye level, slightly upward, under real gravity, its speed set so it lands
 +    ///     at its range: from ThrowRangeLightTiles for the lightest items to ThrowRangeHeavyTiles
@@ -77180,9 +77232,9 @@ index 000000000..9a9eab1b7
 +
 +    /// <summary>
 +    ///     Realtime players, staff too, lift ground items within this distance in tiles, from their
-+    ///     exact position to the item's tile centre (tighter than UO's 2-tile check).
++    ///     exact position to the item's tile centre (2.75 felt too far; Captain, 2026-10-13).
 +    /// </summary>
-+    public double PickupRangeTiles { get; set; } = 1.75;
++    public double PickupRangeTiles { get; set; } = 2.0;
 +
 +    /// <summary>
 +    ///     A practice arena (no crimes, no guards) reaches this many tiles beyond the outermost
@@ -77353,8 +77405,12 @@ index 000000000..9a9eab1b7
 +
 +    public int OverheadMissRecoveryMs { get; set; } = 550;
 +
-+    /// <summary>How long a parry, once raised, catches attacks. A guess; tune in play.</summary>
-+    public int ParryWindowMs { get; set; } = 300;
++    /// <summary>
++    ///     How long a parry catches blows, from the press: Mordhau's 325 ms (compiled into the game, not in
++    ///     its files), plus a shield's ParryWindowBonusMs (its ParryWindowOffset: kite 50, round 100). The
++    ///     pose is up exactly this long (Captain, 2026-10-13).
++    /// </summary>
++    public int ParryWindowMs { get; set; } = 325;
 +
 +    /// <summary>A parry that caught nothing locks out the next parry (and attacks) this long.</summary>
 +    public int ParryMissRecoveryMs { get; set; } = 450;
@@ -77415,6 +77471,210 @@ index 000000000..9a9eab1b7
 +    public double DisarmSpeedTilesPerSecond { get; set; } = 1.0;
 +
 +    /// <summary>
++    ///     After being disarmed, no attack, parry, block, throw or dodge for this long (Mordhau's fumble
++    ///     on a disarm: no instant answer with fists or a sidearm). Captain, 2026-10-13.
++    /// </summary>
++    public int DisarmLockoutMs { get; set; } = 800;
++
++    /// <summary>
++    ///     A mount rearing after a crash at a gallop: frames 0 to this of the mount's animation group
++    ///     (horses: group 5, up on the hind legs by frame 2, down by 4), over MountCrashMs (movement.json).
++    /// </summary>
++    public int MountRearGroup { get; set; } = 5;
++
++    /// <summary>
++    ///     Couching (F, mounted at CouchMinSpeedShare of the mount's full gallop or faster, a CouchWeapons
++    ///     weapon): the weapon is lowered over CouchLowerMs, then held out forward, its point striking whoever
++    ///     comes within its reach inside CouchConeDegrees of the horse's heading, once (CouchDamageMultiplier),
++    ///     a rider knocked from the saddle besides. Held
++    ///     until it strikes, the mount falls below CouchMinSpeedShare again, or F; the mount turns
++    ///     MountCouchTurnFactor slower meanwhile (movement.json).
++    /// </summary>
++    public bool CouchEnabled { get; set; } = true;
++
++    /// <summary>
++    ///     The couched point's cone, centred on the mount's heading (its continuous direction of travel, not
++    ///     the 8 drawn facings). No side: a couch strikes ahead, and the squarer the meeting the harder, as
++    ///     billiard balls (Captain, 2026-10-13): full damage on the centre line, falling
++    ///     linearly with the angle off the nose to CouchConeEdgeShare of the damage (before armor) at the edge.
++    /// </summary>
++    public int CouchConeDegrees { get; set; } = 30;
++
++    public double CouchConeEdgeShare { get; set; } = 0.5;
++
++    public double CouchMinSpeedShare { get; set; } = 0.70;
++
++    /// <summary>
++    ///     F to fully couched. Mordhau's 750 ms assumes its 3D sight lines: on UO's screen a rider had to
++    ///     start lowering with the target nearly off screen, so 50 % faster (Captain, 2026-10-13).
++    /// </summary>
++    public int CouchLowerMs { get; set; } = 500;
++
++    /// <summary>
++    ///     The weapons that couch: Mordhau profiles, or UO weapon classes (the shepherd's crook, a farm tool,
++    ///     though the quarterstaff profile it shares doesn't). Only Mordhau's couching weapons (Captain,
++    ///     2026-10-13: lance, spear, halberd, billhook, poleaxe, polehammer, bardiche, eveningstar, shortspear,
++    ///     partisan, estoc and the farm tools; those UO has a weapon for).
++    /// </summary>
++    public string[] CouchWeapons { get; set; } =
++        ["Spear", "Halberd", "Pole Axe", "Bardiche", "Short Spear", "Eveningstar", "Estoc", "ShepherdsCrook", "Lance"];
++
++    /// <summary>
++    ///     A couching weapon's own rule in place of CouchDamageMultiplier and CouchSpeedCurve, by UO class:
++    ///     [multiplier, curve at CouchDamageStartShare, midway, at full gallop]. The lance (Mordhau's best
++    ///     couch, devastating at any speed) rolls only 17-18 in UO, so the common multiplier would make it
++    ///     weaker than a halberd: x5.81 on a flatter curve lands a grandmaster's lance about 59 / 70 / 75
++    ///     through full plate (Captain, 2026-10-13; x7.75 and 89 / 103 / 110 before the cut below).
++    /// </summary>
++    public Dictionary<string, double[]> CouchOverrides { get; set; }
++
++    /// <summary>
++    ///     Weapons drawn couched with the two-handed mounted attack's pose (group 29) whatever hand they're held
++    ///     in: the lance, drawn with the spear's animation (Body.def; its own Age of Shadows animation has no
++    ///     lowered lance in either mounted attack), stays upright in the one-handed one (26).
++    /// </summary>
++    public string[] CouchTwoHandedPose { get; set; } = ["Lance"];
++
++    /// <summary>A weapon's own couch frame of the mounted attack (5-frame), by UO class, over CouchFrameOneHanded / TwoHanded.</summary>
++    public Dictionary<string, int> CouchFrameOverrides { get; set; }
++
++    /// <summary>
++    ///     The lance's hue, set on those the arena chest gives: drawn with the spear's animation, it would
++    ///     otherwise look like one in hand. 1153, UO's brightest white, the "glowing" hue.
++    /// </summary>
++    public int LanceHue { get; set; } = 1153;
++
++    /// <summary>
++    ///     Weapons only for couching: they never swing, mounted or not, and on foot their bearer can't go
++    ///     faster than a walk (the client predicts the same; Captain, 2026-10-13: the lance).
++    /// </summary>
++    public string[] MountedOnlyWeapons { get; set; } = ["Lance"];
++
++    /// <summary>
++    ///     Couched damage is the weapon's own hit, made steady, times this (at full gallop), then armor as for
++    ///     any blow: the middle of the weapon's damage range (no roll: UO's 5-49 halberd would land 1 to 199
++    ///     through plate), scaled by Tactics, Anatomy, Strength and quality as UO does, halved against a
++    ///     player as pre-AOS UO does, then this, then the armor piece struck (and a shield) absorbs. Calibrated
++    ///     at 4.64 so a grandmaster (Tactics, Anatomy and Str 100) with a halberd at full gallop landed 100
++    ///     through full plate on average (Captain: a full-gallop couched halberd against the best armor is
++    ///     100), then cut by a quarter (Captain, 2026-10-13: Mordhau's victims see a charge coming from much
++    ///     farther than UO's screen allows, so a rider roaming couched would flatten anyone who parries
++    ///     poorly): about 67 through full plate, 97 unarmored.
++    /// </summary>
++    public double CouchDamageMultiplier { get; set; } = 3.48;
++
++    /// <summary>
++    ///     The share of CouchDamageMultiplier by speed: [at CouchDamageStartShare of full gallop or slower,
++    ///     midway, at full gallop], linear between (the halberd's 75/90/100 in Mordhau).
++    /// </summary>
++    public double[] CouchSpeedCurve { get; set; } = [0.75, 0.90, 1.0];
++
++    public double CouchDamageStartShare { get; set; } = 0.75;
++
++    /// <summary>
++    ///     The mounted attack frame a couch is held at: its farthest reach, read off the sprites with the
++    ///     couching weapons (tools/couchframes.py): group 26 (one-handed) frame 2, the arm straight out;
++    ///     group 29 (two-handed) frame 3, the weapon lowered forward (2 holds it high; Captain, 2026-10-13).
++    ///     Ending a couch rewinds from there to rest at twice the lowering speed (CouchLowerMs / 2).
++    /// </summary>
++    public int CouchFrameOneHanded { get; set; } = 2;
++
++    public int CouchFrameTwoHanded { get; set; } = 3;
++
++    /// <summary>
++    ///     Someone on foot parrying (or holding a shield up against) a couched point pays this much stamina
++    ///     to absorb it; the mount loses no speed, only hops (CouchParryHopPx over CouchParryHopMs). Without
++    ///     the stamina the point lands: the couched hit, a stun (StunMs), and both hands emptied (Captain,
++    ///     2026-10-13).
++    /// </summary>
++    public int CouchParryStaminaCost { get; set; } = 35;
++
++    public int CouchParryHopPx { get; set; } = 6;
++
++    public int CouchParryHopMs { get; set; } = 250;
++
++    /// <summary>
++    ///     A strike or stab with a weapon at least FrontalStopMinLengthCm long, landing from inside
++    ///     FrontalStopConeDegrees ahead of a mount moving at its walk or faster, stops the mount dead as a
++    ///     wall at a gallop does (rear, whinny, turn only); the rider takes the blow plus FrontalStopBonusMin
++    ///     at the mount's walk rising to FrontalStopBonusMax at full gallop (Captain, 2026-10-13).
++    /// </summary>
++    public bool FrontalStopEnabled { get; set; } = true;
++
++    public int FrontalStopMinLengthCm { get; set; } = 120;
++
++    public int FrontalStopConeDegrees { get; set; } = 60;
++
++    public double FrontalStopBonusMin { get; set; } = 0.075;
++
++    public double FrontalStopBonusMax { get; set; } = 0.15;
++
++    /// <summary>A landed stab with one of these hooks a rider off the mount, toward the attacker (Captain: the war fork's hook, and the shepherd's crook).</summary>
++    public string[] BillhookWeapons { get; set; } = ["WarFork", "ShepherdsCrook"];
++
++    /// <summary>
++    ///     A knockdown: a rider knocked from the saddle (couch, joust, billhook), someone trampled, a guard
++    ///     broken by a couched point. Falling (DismountBackwardGroup when pushed back, DismountForwardGroup
++    ///     when pulled forward, the death falls: frames 0 to DismountLastFrame over DismountFallMs), lying
++    ///     there KnockdownLieMs, getting up over DismountRiseMs (the fall run backward); no fighting for
++    ///     DismountLockoutMs, and nothing at all while down. A rider is also pushed away at
++    ///     DismountKnockbackCmPerSecond and drawn dropping DismountFallHeightPx from the saddle over DismountDropMs.
++    /// </summary>
++    public int DismountKnockbackCmPerSecond { get; set; } = 500;
++
++    public int DismountFallHeightPx { get; set; } = 22;
++
++    public int DismountDropMs { get; set; } = 350;
++
++    public int DismountBackwardGroup { get; set; } = 21;
++
++    public int DismountForwardGroup { get; set; } = 22;
++
++    public int DismountLastFrame { get; set; } = 5;
++
++    public int DismountFallMs { get; set; } = 600;
++
++    /// <summary>Lying on the ground, between the fall and getting up (Captain, 2026-10-13: briefly, then up in 1 s).</summary>
++    public int KnockdownLieMs { get; set; } = 1000;
++
++    public int DismountRiseMs { get; set; } = 600;
++
++    public int DismountLockoutMs { get; set; } = 1800;
++
++    /// <summary>A ridden mount faster than its walk tramples someone on foot it runs into (CheckTrample).</summary>
++    public bool TrampleEnabled { get; set; } = true;
++
++    /// <summary>Trample damage, from just past the mount's walk to its full gallop.</summary>
++    public int TrampleDamageMin { get; set; } = 5;
++
++    public int TrampleDamageMax { get; set; } = 10;
++
++    /// <summary>The one trampled is knocked down (KnockdownLieMs), and can't attack, parry, block, throw or dodge this long, from the impact.</summary>
++    public int TrampleLockoutMs { get; set; } = 1300;
++
++    /// <summary>The trampled body's push away from the mount: 600 cm/s slides about half a tile (half a dodge).</summary>
++    public int TrampleKnockbackCmPerSecond { get; set; } = 600;
++
++    /// <summary>
++    ///     A rider's strike goes out to one side of the horse, chosen by the cursor being left or right of
++    ///     the horse's heading when it's pressed, and sweeps that flank from back to front, against the
++    ///     horse's motion: its aim is held square to the heading on that side, turning with the horse
++    ///     (Mordhau's horse swings; Captain, 2026-10-13). Off: a rider's strike aims at the cursor.
++    /// </summary>
++    public bool MountedSideStrikes { get; set; } = true;
++
++    /// <summary>The rider is drawn turned one facing (45 degrees) toward the side being struck, the horse keeps its own.</summary>
++    public bool MountedSideTurnsRider { get; set; } = true;
++
++    /// <summary>A rider's side strike plays its swing frames backwards, to read back to front.</summary>
++    public bool MountedSideReverseSwing { get; set; } = true;
++
++    public int MountRearLastFrame { get; set; } = 4;
++
++    /// <summary>Scales every attack's TurnCapDegreesPerSecond (tuning at UO's scale); 0 turns turn caps off.</summary>
++    public double TurnCapScale { get; set; } = 1.0;
++
++    /// <summary>
 +    ///     A fumble: an attack tried with no stamina, or a bow clicked before it's ready, plays two frames
 +    ///     and back over this long and ties the fighter up; with no stamina it also restarts the regen
 +    ///     delay, as a whiff would.
@@ -77424,19 +77684,29 @@ index 000000000..9a9eab1b7
 +    /// <summary>A punch landing on someone with no stamina left stuns them this long: no moving, no acting.</summary>
 +    public int StunMs { get; set; } = 2500;
 +
++    /// <summary>
++    ///     A stun on the feet is drawn huffing and puffing, rooted: the crouch (StunPoseGroup) swaying between
++    ///     its frames StunPoseFrames [first, second] (its 2nd and 3rd; Captain, 2026-10-13), each way over StunBreathMs.
++    /// </summary>
++    public int StunPoseGroup { get; set; } = 32;
++
++    public int[] StunPoseFrames { get; set; } = [1, 2];
++
++    public int StunBreathMs { get; set; } = 450;
++
 +    /// <summary>A blade stopped by a wall or tree recoils the attacker this hard, away from the obstacle.</summary>
 +    public int KnockbackWorldCmPerSecond { get; set; } = 250;
 +
 +    /// <summary>
 +    ///     Stamina regeneration for realtime players, which replaces pre-AOS UO's one point per 7 s.
-+    ///     It starts this long after the last swing's release or the last parry (measured at
-+    ///     2 s in Mordhau; its StaminaRegenDelay 1.3 is evidently not the whole story),
-+    ///     so continuous fighting doesn't regenerate.
++    ///     It starts this long after the last thing that touched stamina: a swing's release, a parry
++    ///     or block, any stamina spent, or damage taken (Captain, 2026-10-13: 1.5 s; measured at 2 s
++    ///     in Mordhau, whose StaminaRegenDelay is 1.3), so continuous fighting doesn't regenerate.
 +    /// </summary>
-+    public int StaminaRegenDelayMs { get; set; } = 2000;
++    public int StaminaRegenDelayMs { get; set; } = 1500;
 +
-+    /// <summary>Running freezes regeneration; it resumes this long after the run stops (measured at 1 s in Mordhau).</summary>
-+    public int SprintRegenDelayMs { get; set; } = 1000;
++    /// <summary>Running freezes regeneration; it resumes this long after the run stops (Captain, 2026-10-13: the same 1.5 s).</summary>
++    public int SprintRegenDelayMs { get; set; } = 1500;
 +
 +    /// <summary>Then this share of max stamina per regen tick (Mordhau StaminaRegenPerTick 6, of 100)...</summary>
 +    public int StaminaRegenPercentPerTick { get; set; } = 6;
@@ -77461,7 +77731,7 @@ index 000000000..9a9eab1b7
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 3;
++    private const int CurrentProfileVersion = 5;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -77534,30 +77804,81 @@ index 000000000..9a9eab1b7
 +        var path = Path.Combine(Core.BaseDirectory, ConfigPath);
 +        var config = JsonConfig.Deserialize<CombatConfig>(path) ?? new CombatConfig();
 +        config.Weapons ??= MordhauDefaults.Weapons();
++
++        // A weapon mapped since the file was made (the lance) gets its generated profile; tuned ones stay.
++        foreach (var (weapon, profile) in MordhauDefaults.Weapons())
++        {
++            config.Weapons.TryAdd(weapon, profile);
++        }
 +        config.Profiles ??= MordhauDefaults.Profiles();
 +        config.ReleaseReach ??= DefaultReleaseReach();
 +        config.Shields ??= DefaultShields();
 +        config.Ranged ??= DefaultRanged();
++        config.CouchOverrides ??= new Dictionary<string, double[]> { ["Lance"] = [5.81, 0.85, 0.95, 1.0] };
++        config.CouchFrameOverrides ??= new Dictionary<string, int>();
 +        config.SpellMissileSpeeds ??= new Dictionary<string, double>
 +        {
 +            ["MagicArrowSpell"] = 11, ["FireballSpell"] = 9, ["EnergyBoltSpell"] = 14
 +        };
 +
-+        // Versions 2 and 3 added HitStaminaReward and StopOnHit: take the generated values, keep everything else as tuned.
++        // Versions 2, 3 and 4 added HitStaminaReward, StopOnHit and TurnCapDegreesPerSecond: each is taken
++        // from the generated values once, when the file is older than it; everything else stays as tuned.
++        // Version 5 moves changed defaults (below).
 +        if (config.ProfileVersion < CurrentProfileVersion)
 +        {
++            var from = config.ProfileVersion;
++
 +            foreach (var (name, defaults) in MordhauDefaults.Profiles())
 +            {
-+                if (config.Profiles.TryGetValue(name, out var p))
++                if (!config.Profiles.TryGetValue(name, out var p))
++                {
++                    continue;
++                }
++
++                if (from < 2)
 +                {
 +                    p.Strike.HitStaminaReward = defaults.Strike.HitStaminaReward;
 +                    p.Stab.HitStaminaReward = defaults.Stab.HitStaminaReward;
 +                    p.Overhead.HitStaminaReward = defaults.Overhead.HitStaminaReward;
++                }
 +
-+                    // Version 3 added StopOnHit.
++                if (from < 3)
++                {
 +                    p.Strike.StopOnHit = defaults.Strike.StopOnHit;
 +                    p.Stab.StopOnHit = defaults.Stab.StopOnHit;
 +                    p.Overhead.StopOnHit = defaults.Overhead.StopOnHit;
++                }
++
++                if (from < 4)
++                {
++                    p.Strike.TurnCapDegreesPerSecond = defaults.Strike.TurnCapDegreesPerSecond;
++                    p.Stab.TurnCapDegreesPerSecond = defaults.Stab.TurnCapDegreesPerSecond;
++                    p.Overhead.TurnCapDegreesPerSecond = defaults.Overhead.TurnCapDegreesPerSecond;
++                }
++            }
++
++            // Version 5: values whose defaults changed (2026-10-13) move to the new default, only where a
++            // file still holds the old one.
++            if (from < 5)
++            {
++                if (config.ParryWindowMs == 300)
++                {
++                    config.ParryWindowMs = 325;
++                }
++
++                if (System.Math.Abs(config.PickupRangeTiles - 1.75) < 1e-9)
++                {
++                    config.PickupRangeTiles = 2.0;
++                }
++
++                if (config.StaminaRegenDelayMs == 2000)
++                {
++                    config.StaminaRegenDelayMs = 1500;
++                }
++
++                if (config.SprintRegenDelayMs == 1000)
++                {
++                    config.SprintRegenDelayMs = 1500;
 +                }
 +            }
 +
@@ -77571,10 +77892,10 @@ index 000000000..9a9eab1b7
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs b/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
 new file mode 100644
-index 000000000..0bebd731b
+index 000000000..1e7de360d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,238 @@
 +// Generated by tools/mordhauprofiles.py from ref/mordhau-weapons-2026-10-10.csv (MORDHUO.md §8.6).
 +// Regenerate rather than edit: these are first-run defaults; tuning happens in combat.json.
 +
@@ -77589,183 +77910,183 @@ index 000000000..0bebd731b
 +        {
 +            ["Dagger"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 400, ComboMs = 625, ReleaseMs = 400, RecoveryMs = 700, LengthCm = 45, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 6 },
-+                Stab = new AttackTiming { WindupMs = 425, ComboMs = 650, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 45, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 6 },
-+                Overhead = new AttackTiming { WindupMs = 400, ComboMs = 625, ReleaseMs = 400, RecoveryMs = 700, LengthCm = 45, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 6 }
++                Strike = new AttackTiming { WindupMs = 400, ComboMs = 625, ReleaseMs = 400, RecoveryMs = 700, LengthCm = 45, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 6, TurnCapDegreesPerSecond = 325 },
++                Stab = new AttackTiming { WindupMs = 425, ComboMs = 650, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 45, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 6, TurnCapDegreesPerSecond = 325 },
++                Overhead = new AttackTiming { WindupMs = 400, ComboMs = 625, ReleaseMs = 400, RecoveryMs = 700, LengthCm = 45, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 6, TurnCapDegreesPerSecond = 325 }
 +            },
 +            ["Short Sword"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 60, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 7 },
-+                Stab = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 7 },
-+                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 60, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 7 }
++                Strike = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 60, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 7, TurnCapDegreesPerSecond = 325 },
++                Stab = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 7, TurnCapDegreesPerSecond = 325 },
++                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 60, StaminaCost = 5, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 7, TurnCapDegreesPerSecond = 325 }
 +            },
 +            ["Cleaver"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 450, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 45, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 7 },
-+                Stab = new AttackTiming { WindupMs = 500, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 45, StaminaCost = 6, HitStaminaReward = 5, StaminaDrain = 13, DrainNegation = 7 },
-+                Overhead = new AttackTiming { WindupMs = 450, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 45, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 7 }
++                Strike = new AttackTiming { WindupMs = 450, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 45, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 7, TurnCapDegreesPerSecond = 300 },
++                Stab = new AttackTiming { WindupMs = 500, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 45, StaminaCost = 6, HitStaminaReward = 5, StaminaDrain = 13, DrainNegation = 7, TurnCapDegreesPerSecond = 300 },
++                Overhead = new AttackTiming { WindupMs = 450, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 45, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 7, TurnCapDegreesPerSecond = 300 }
 +            },
 +            ["Quarter Staff"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, StopOnHit = true },
-+                Stab = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, StopOnHit = true },
-+                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, StopOnHit = true }
++                Strike = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, TurnCapDegreesPerSecond = 325, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, TurnCapDegreesPerSecond = 325, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 725, ReleaseMs = 425, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 10, TurnCapDegreesPerSecond = 325, StopOnHit = true }
 +            },
 +            ["Training Sword"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 550, ComboMs = 750, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 12 },
-+                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 12 },
-+                Overhead = new AttackTiming { WindupMs = 550, ComboMs = 750, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 12 }
++                Strike = new AttackTiming { WindupMs = 550, ComboMs = 750, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 12, TurnCapDegreesPerSecond = 300 },
++                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 12, TurnCapDegreesPerSecond = 300 },
++                Overhead = new AttackTiming { WindupMs = 550, ComboMs = 750, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 12, TurnCapDegreesPerSecond = 300 }
 +            },
 +            ["Arming Sword"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11 },
-+                Stab = new AttackTiming { WindupMs = 500, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 11 },
-+                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11 }
++                Strike = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11, TurnCapDegreesPerSecond = 325 },
++                Stab = new AttackTiming { WindupMs = 500, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 11, TurnCapDegreesPerSecond = 325 },
++                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11, TurnCapDegreesPerSecond = 325 }
 +            },
 +            ["Axe"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 500, ComboMs = 550, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 11 },
-+                Stab = new AttackTiming { WindupMs = 450, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 11, StopOnHit = true },
-+                Overhead = new AttackTiming { WindupMs = 500, ComboMs = 550, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 11 }
++                Strike = new AttackTiming { WindupMs = 500, ComboMs = 550, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 11, TurnCapDegreesPerSecond = 287.5 },
++                Stab = new AttackTiming { WindupMs = 450, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 11, TurnCapDegreesPerSecond = 312.5, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 500, ComboMs = 550, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 11, TurnCapDegreesPerSecond = 287.5 }
 +            },
 +            ["Warhammer"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11, StopOnHit = true },
-+                Stab = new AttackTiming { WindupMs = 500, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 11, StopOnHit = true },
-+                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11, StopOnHit = true }
++                Strike = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11, TurnCapDegreesPerSecond = 287.5, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 500, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 11, TurnCapDegreesPerSecond = 312.5, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11, TurnCapDegreesPerSecond = 287.5, StopOnHit = true }
 +            },
 +            ["Falchion"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 500, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12 },
-+                Stab = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 12 },
-+                Overhead = new AttackTiming { WindupMs = 500, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12 }
++                Strike = new AttackTiming { WindupMs = 500, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12, TurnCapDegreesPerSecond = 287.5 },
++                Stab = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 12, TurnCapDegreesPerSecond = 312.5 },
++                Overhead = new AttackTiming { WindupMs = 500, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 75, StaminaCost = 6, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12, TurnCapDegreesPerSecond = 287.5 }
 +            },
 +            ["Heavy Handaxe"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 650, ComboMs = 725, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 70, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12 },
-+                Stab = new AttackTiming { WindupMs = 625, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 70, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12 },
-+                Overhead = new AttackTiming { WindupMs = 650, ComboMs = 725, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 70, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12 }
++                Strike = new AttackTiming { WindupMs = 650, ComboMs = 725, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 70, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12, TurnCapDegreesPerSecond = 262.5 },
++                Stab = new AttackTiming { WindupMs = 625, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 70, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12, TurnCapDegreesPerSecond = 287.5 },
++                Overhead = new AttackTiming { WindupMs = 650, ComboMs = 725, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 70, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12, TurnCapDegreesPerSecond = 262.5 }
 +            },
 +            ["Mace"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, StopOnHit = true },
-+                Stab = new AttackTiming { WindupMs = 475, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13, StopOnHit = true },
-+                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, StopOnHit = true }
++                Strike = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 275, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 475, ComboMs = 725, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13, TurnCapDegreesPerSecond = 300, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 60, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 275, StopOnHit = true }
 +            },
 +            ["Rapier"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 450, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 89, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 10 },
-+                Stab = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 89, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 18, DrainNegation = 10 },
-+                Overhead = new AttackTiming { WindupMs = 450, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 89, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 10 }
++                Strike = new AttackTiming { WindupMs = 450, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 89, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 10, TurnCapDegreesPerSecond = 325 },
++                Stab = new AttackTiming { WindupMs = 475, ComboMs = 700, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 89, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 18, DrainNegation = 10, TurnCapDegreesPerSecond = 325 },
++                Overhead = new AttackTiming { WindupMs = 450, ComboMs = 675, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 89, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 15, DrainNegation = 10, TurnCapDegreesPerSecond = 325 }
 +            },
 +            ["Short Spear"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 12 },
-+                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 12 },
-+                Overhead = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 12 }
++                Strike = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 12, TurnCapDegreesPerSecond = 262.5 },
++                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 12, TurnCapDegreesPerSecond = 275 },
++                Overhead = new AttackTiming { WindupMs = 550, ComboMs = 775, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 16, DrainNegation = 12, TurnCapDegreesPerSecond = 262.5 }
 +            },
 +            ["Bastard Sword"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 575, ComboMs = 800, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 90, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 287.5 },
++                Stab = new AttackTiming { WindupMs = 575, ComboMs = 800, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 90, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 325 },
++                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 7, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 287.5 }
 +            },
 +            ["Messer"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 98, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 98, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 98, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 98, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 250 },
++                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 98, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13, TurnCapDegreesPerSecond = 275 },
++                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 675, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 98, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 250 }
 +            },
 +            ["Billhook"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 600, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 130, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12 },
-+                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 130, StaminaCost = 11, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12 },
-+                Overhead = new AttackTiming { WindupMs = 600, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 130, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12 }
++                Strike = new AttackTiming { WindupMs = 600, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 130, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12, TurnCapDegreesPerSecond = 245 },
++                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 130, StaminaCost = 11, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12, TurnCapDegreesPerSecond = 270 },
++                Overhead = new AttackTiming { WindupMs = 600, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 130, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 12, TurnCapDegreesPerSecond = 245 }
 +            },
 +            ["Longsword"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 550, ComboMs = 725, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12 },
-+                Stab = new AttackTiming { WindupMs = 625, ComboMs = 875, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12 },
-+                Overhead = new AttackTiming { WindupMs = 550, ComboMs = 725, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12 }
++                Strike = new AttackTiming { WindupMs = 550, ComboMs = 725, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12, TurnCapDegreesPerSecond = 253.75 },
++                Stab = new AttackTiming { WindupMs = 625, ComboMs = 875, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12, TurnCapDegreesPerSecond = 285 },
++                Overhead = new AttackTiming { WindupMs = 550, ComboMs = 725, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 105, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12, TurnCapDegreesPerSecond = 253.75 }
 +            },
 +            ["War Axe"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 625, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 65, StaminaCost = 12, HitStaminaReward = 5, StaminaDrain = 20, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 575, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 65, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13, StopOnHit = true },
-+                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 65, StaminaCost = 12, HitStaminaReward = 5, StaminaDrain = 20, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 625, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 65, StaminaCost = 12, HitStaminaReward = 5, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 262.5 },
++                Stab = new AttackTiming { WindupMs = 575, ComboMs = 825, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 65, StaminaCost = 7, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13, TurnCapDegreesPerSecond = 312.5, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 65, StaminaCost = 12, HitStaminaReward = 5, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 262.5 }
 +            },
 +            ["Estoc"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 525, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 16, DrainNegation = 12 },
-+                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 375, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12 },
-+                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 16, DrainNegation = 12 }
++                Strike = new AttackTiming { WindupMs = 525, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 16, DrainNegation = 12, TurnCapDegreesPerSecond = 275 },
++                Stab = new AttackTiming { WindupMs = 600, ComboMs = 825, ReleaseMs = 375, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 12, TurnCapDegreesPerSecond = 270 },
++                Overhead = new AttackTiming { WindupMs = 525, ComboMs = 700, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 120, StaminaCost = 8, HitStaminaReward = 10, StaminaDrain = 16, DrainNegation = 12, TurnCapDegreesPerSecond = 275 }
 +            },
 +            ["Battle Axe"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 9, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 550, ComboMs = 800, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 90, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13, StopOnHit = true },
-+                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 9, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 9, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 245 },
++                Stab = new AttackTiming { WindupMs = 550, ComboMs = 800, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 90, StaminaCost = 8, HitStaminaReward = 5, StaminaDrain = 17, DrainNegation = 13, TurnCapDegreesPerSecond = 300, StopOnHit = true },
++                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 9, HitStaminaReward = 5, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 245 }
 +            },
 +            ["Pole Axe"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 600, ComboMs = 775, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 650, ComboMs = 875, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 600, ComboMs = 775, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 600, ComboMs = 775, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 250 },
++                Stab = new AttackTiming { WindupMs = 650, ComboMs = 875, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 300 },
++                Overhead = new AttackTiming { WindupMs = 600, ComboMs = 775, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 250 }
 +            },
 +            ["Exec Sword"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 650, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 650, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 650, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 240 },
++                Stab = new AttackTiming { WindupMs = 625, ComboMs = 850, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 110, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 262.5 },
++                Overhead = new AttackTiming { WindupMs = 650, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 110, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 240 }
 +            },
 +            ["Greatsword"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 575, ComboMs = 775, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 650, ComboMs = 900, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 575, ComboMs = 775, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 575, ComboMs = 775, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 245 },
++                Stab = new AttackTiming { WindupMs = 650, ComboMs = 900, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 270 },
++                Overhead = new AttackTiming { WindupMs = 575, ComboMs = 775, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 120, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 245 }
 +            },
 +            ["Maul"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13, StopOnHit = true },
-+                Stab = new AttackTiming { WindupMs = 650, ComboMs = 925, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 11, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13, StopOnHit = true }
++                Strike = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13, TurnCapDegreesPerSecond = 255, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 650, ComboMs = 925, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 60, StaminaCost = 11, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 262.5 },
++                Overhead = new AttackTiming { WindupMs = 725, ComboMs = 900, ReleaseMs = 475, RecoveryMs = 900, LengthCm = 60, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 24, DrainNegation = 13, TurnCapDegreesPerSecond = 255, StopOnHit = true }
 +            },
 +            ["Bardiche"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 105, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 600, ComboMs = 850, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 105, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 105, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 105, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 245 },
++                Stab = new AttackTiming { WindupMs = 600, ComboMs = 850, ReleaseMs = 350, RecoveryMs = 700, LengthCm = 105, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 18, DrainNegation = 13, TurnCapDegreesPerSecond = 275 },
++                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 800, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 105, StaminaCost = 10, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 245 }
 +            },
 +            ["Eveningstar"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13, StopOnHit = true },
-+                Stab = new AttackTiming { WindupMs = 625, ComboMs = 900, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 90, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13, StopOnHit = true }
++                Strike = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13, TurnCapDegreesPerSecond = 237.5, StopOnHit = true },
++                Stab = new AttackTiming { WindupMs = 625, ComboMs = 900, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 90, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 13, TurnCapDegreesPerSecond = 270 },
++                Overhead = new AttackTiming { WindupMs = 675, ComboMs = 850, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 90, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 21, DrainNegation = 13, TurnCapDegreesPerSecond = 237.5, StopOnHit = true }
 +            },
 +            ["Spear"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 625, ComboMs = 950, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 180, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11 },
-+                Stab = new AttackTiming { WindupMs = 650, ComboMs = 925, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 180, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11 },
-+                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 950, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 180, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11 }
++                Strike = new AttackTiming { WindupMs = 625, ComboMs = 950, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 180, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11, TurnCapDegreesPerSecond = 237.5 },
++                Stab = new AttackTiming { WindupMs = 650, ComboMs = 925, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 180, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 11, TurnCapDegreesPerSecond = 240 },
++                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 950, ReleaseMs = 475, RecoveryMs = 700, LengthCm = 180, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 17, DrainNegation = 11, TurnCapDegreesPerSecond = 237.5 }
 +            },
 +            ["Zweihander"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 650, ComboMs = 800, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 675, ComboMs = 900, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 135, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 650, ComboMs = 800, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 650, ComboMs = 800, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 240 },
++                Stab = new AttackTiming { WindupMs = 675, ComboMs = 900, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 135, StaminaCost = 12, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 262.5 },
++                Overhead = new AttackTiming { WindupMs = 650, ComboMs = 800, ReleaseMs = 525, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 20, DrainNegation = 13, TurnCapDegreesPerSecond = 240 }
 +            },
 +            ["Halberd"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 625, ComboMs = 825, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Stab = new AttackTiming { WindupMs = 675, ComboMs = 925, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 },
-+                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 825, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13 }
++                Strike = new AttackTiming { WindupMs = 625, ComboMs = 825, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 245 },
++                Stab = new AttackTiming { WindupMs = 675, ComboMs = 925, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 262.5 },
++                Overhead = new AttackTiming { WindupMs = 625, ComboMs = 825, ReleaseMs = 500, RecoveryMs = 700, LengthCm = 135, StaminaCost = 13, HitStaminaReward = 10, StaminaDrain = 19, DrainNegation = 13, TurnCapDegreesPerSecond = 245 }
 +            },
 +            ["Fists"] = new WeaponProfile
 +            {
-+                Strike = new AttackTiming { WindupMs = 475, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 35, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 },
-+                Stab = new AttackTiming { WindupMs = 450, ComboMs = 625, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 35, StaminaCost = 5, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 },
-+                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 35, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4 }
++                Strike = new AttackTiming { WindupMs = 475, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 35, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4, TurnCapDegreesPerSecond = 325 },
++                Stab = new AttackTiming { WindupMs = 450, ComboMs = 625, ReleaseMs = 325, RecoveryMs = 700, LengthCm = 35, StaminaCost = 5, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4, TurnCapDegreesPerSecond = 325 },
++                Overhead = new AttackTiming { WindupMs = 475, ComboMs = 650, ReleaseMs = 450, RecoveryMs = 700, LengthCm = 35, StaminaCost = 9, HitStaminaReward = 10, StaminaDrain = 10, DrainNegation = 4, TurnCapDegreesPerSecond = 325 }
 +            },
 +        };
 +
@@ -77810,14 +78131,15 @@ index 000000000..0bebd731b
 +            ["Bardiche"] = "Bardiche",
 +            ["Halberd"] = "Halberd",
 +            ["Fists"] = "Fists",
++            ["Lance"] = "Spear",
 +        };
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..e7be02b80
+index 000000000..a54d03992
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,2655 @@
+@@ -0,0 +1,3714 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -77868,6 +78190,9 @@ index 000000000..e7be02b80
 +    private static readonly List<(Mobile Mobile, CombatState State)> _added = [];
 +    private static readonly List<Mobile> _finished = [];
 +
++    // No fighting until this tick: disarmed (DisarmLockoutMs), trampled (TrampleLockoutMs).
++    private static readonly Dictionary<Mobile, uint> _lockedUntil = [];
++
 +    public static CombatConfig Config { get; private set; }
 +
 +    public static void Configure()
@@ -77904,11 +78229,36 @@ index 000000000..e7be02b80
 +
 +    // ------------------------------------------------------------------ inputs
 +
-+    public static void OnAttackPress(Mobile m, int type)
++    public static void OnAttackPress(Mobile m, int type, int side = 0)
 +    {
 +        if (type is < Protocol.AttackStrike or > Protocol.AttackOverhead || !CanAct(m))
 +        {
 +            return;
++        }
++
++        // Only the left button's strike can be held to charge; a wheel notch has no release.
++        var held = type == Protocol.AttackStrike;
++
++        // A couch-only weapon (the lance) never swings.
++        if (MountedOnly(m.Weapon as BaseWeapon))
++        {
++            if (m.Mounted)
++            {
++                m.SendMessage("A lance is only couched: press F at a gallop.");
++            }
++            else
++            {
++                m.SendMessage("A lance is for the saddle.");
++            }
++
++            return;
++        }
++
++        // A rider only strikes: no overhead or stab from the saddle, which has one attack animation
++        // (Captain, 2026-10-13). The wheel's strike is a light one, never held.
++        if (m.Mounted && type is Protocol.AttackOverhead or Protocol.AttackStab)
++        {
++            type = Protocol.AttackStrike;
 +        }
 +
 +        // A bow or crossbow draws instead (aimed archery): any attack input.
@@ -77935,15 +78285,27 @@ index 000000000..e7be02b80
 +            if (s.Phase == Phase.Release)
 +            {
 +                s.QueuedType = type;
-+                s.QueuedHeld = type == Protocol.AttackStrike;
++                s.QueuedHeld = held;
++                s.QueuedSide = side;
 +                return;
 +            }
 +
 +            if (s.Phase == Phase.Recovery && ElapsedMs(s, MordhuoMovement.CurrentTick) <= Config.RecoveryQueueWindowMs)
 +            {
-+                StartCombo(m, s, type, type == Protocol.AttackStrike);
++                _pressSide = side;
++                StartCombo(m, s, type, held);
 +                return;
 +            }
++        }
++
++        // Later in recovery it's too late to chain: the press is held, and a fresh attack (an ordinary
++        // windup, not a combo's) starts the moment the recovery ends (Mordhau's input buffer).
++        if (s is { Phase: Phase.Recovery, Scripted: false })
++        {
++            s.QueuedType = type;
++            s.QueuedHeld = held;
++            s.QueuedSide = side;
++            return;
 +        }
 +
 +        // A different attack input during a windup or charge morphs it.
@@ -77960,10 +78322,11 @@ index 000000000..e7be02b80
 +            return;
 +        }
 +
-+        StartAttack(m, type, false, null);
++        _pressSide = side;
++        StartAttack(m, type, false, null, held);
 +    }
 +
-+    // The attack becomes the new type, keeping the windup's progress as a fraction (Mordhau morph).
++    // The attack becomes the new type and winds up in full from here (Mordhau morph).
 +    private static void Morph(Mobile m, CombatState s, int type)
 +    {
 +        var timing = Config.ProfileFor(s.Weapon)?.Get(type);
@@ -77989,11 +78352,10 @@ index 000000000..e7be02b80
 +            windupEnd = 1;
 +        }
 +
++        // The new attack winds up in full from the morph, drawn from its first frame: morph to an overhead
++        // and the overhead takes as long as one started fresh (Captain, 2026-10-13).
 +        var windupMs = s.Riposte ? (int)(timing.WindupMs * (1.0 - Config.RiposteWindupReduction)) : timing.WindupMs;
-+        var doneMs = (int)(windupMs * progress);
-+        // Never instant (a morph from a charge or late in the windup still takes MorphCutoffMs), and
-+        // never longer than Mordhau's MaxMorphTotalTime from the morph to the release.
-+        var remainingMs = Math.Clamp(windupMs - doneMs + Config.MorphExtraMs, Config.MorphCutoffMs, Config.MaxMorphTotalMs);
++        var remainingMs = windupMs + Config.MorphExtraMs;
 +
 +        s.Type = type;
 +        s.Timing = timing;
@@ -78001,14 +78363,13 @@ index 000000000..e7be02b80
 +        s.WindupEnd = windupEnd;
 +        s.ReleaseEnd = releaseEnd;
 +        s.EndAligned = endAligned;
-+        s.WindupMs = doneMs + remainingMs;
++        s.WindupMs = remainingMs;
 +        s.Held = type == Protocol.AttackStrike && s.Held;
 +        s.Phase = Phase.Windup;
-+        s.PhaseStarted = doneMs == 0 ? tick : tick - Ticks(doneMs);
++        s.PhaseStarted = tick;
 +        s.PhaseEnds = tick + Ticks(remainingMs);
 +
-+        var frame = CurrentFrame(s, tick);
-+        SendAction(m, group, Math.Max(0, frame), windupEnd, remainingMs, true, endAligned, true);
++        SendAction(m, group, 0, windupEnd, remainingMs, true, endAligned, true, false, s);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -78025,7 +78386,7 @@ index 000000000..e7be02b80
 +    public static bool StartScriptedAttack(Mobile m, int type, Mobile target) =>
 +        m.Alive && !m.Frozen && !m.Paralyzed && StartAttack(m, type, true, target);
 +
-+    private static bool StartAttack(Mobile m, int type, bool scripted, Mobile target)
++    private static bool StartAttack(Mobile m, int type, bool scripted, Mobile target, bool held = false)
 +    {
 +        // Busy, unless just after a successful parry: then this attack is a riposte.
 +        var riposte = false;
@@ -78048,7 +78409,7 @@ index 000000000..e7be02b80
 +
 +        var s = current ?? new CombatState();
 +        s.Reset();
-+        BeginAttack(m, s, type, weapon, timing, scripted, target, riposte, false, !scripted && type == Protocol.AttackStrike);
++        BeginAttack(m, s, type, weapon, timing, scripted, target, riposte, false, !scripted && held);
 +
 +        if (current == null)
 +        {
@@ -78125,12 +78486,19 @@ index 000000000..e7be02b80
 +        {
 +            AimAt(m, target, s);
 +        }
++        else if (combo && (s.AimX != 0 || s.AimY != 0))
++        {
++            // A combo carries on from where the last swing pointed, still under the turn cap.
++            TurnAim(m, s);
++        }
 +        else
 +        {
 +            TrackAim(m, s);
 +        }
 +
-+        SendAction(m, group, 0, windupEnd, windupMs, true, endAligned, true);
++        ChooseMountedSide(m, s);
++
++        SendAction(m, group, 0, windupEnd, windupMs, true, endAligned, true, false, s);
 +
 +        // Not drawn by actions (a monster): its own swing is the tell. Played before the state is
 +        // registered, since a registered attacker's classic swing is suppressed (no replay at the hit).
@@ -78164,7 +78532,10 @@ index 000000000..e7be02b80
 +            return;
 +        }
 +
++        var (aimX, aimY) = (s.AimX, s.AimY);
 +        s.Reset();
++        s.AimX = aimX;
++        s.AimY = aimY;
 +        BeginAttack(m, s, type, weapon, timing, false, null, false, true, held);
 +    }
 +
@@ -78226,7 +78597,7 @@ index 000000000..e7be02b80
 +        s.Phase = Phase.Feint;
 +        s.PhaseEnds = tick + Ticks(ms);
 +        s.PhaseStarted = tick;
-+        SendAction(m, s.Group, frame, 0, ms, false);
++        SendAction(m, s.Group, frame, 0, ms, false, false, false, false, s.MountSide != 0 ? s : null);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -78238,9 +78609,10 @@ index 000000000..e7be02b80
 +
 +    /// <summary>
 +    ///     Right-button tap: raise a parry toward the aim. Allowed when idle, while flinching, right
-+    ///     after a successful parry, or out of a windup or charge (feinted into the parry, at the
-+    ///     feint's cost); not during a release, recovery, feint, or a missed parry's lockout. A parry
-+    ///     needs a weapon or shield in hand: empty hands only punch (and fist-block on R).
++    ///     after a successful parry, during a recovery or a feint, or out of a windup or charge
++    ///     (feinted into the parry, for the feint's cost or whatever stamina is left); never during a
++    ///     release, the one committed phase, or a missed parry's lockout. A parry needs a weapon or
++    ///     shield in hand: empty hands only punch (and fist-block on R).
 +    /// </summary>
 +    public static void OnParry(Mobile m)
 +    {
@@ -78255,21 +78627,9 @@ index 000000000..e7be02b80
 +        {
 +            if (s.Phase is Phase.Windup or Phase.Charge)
 +            {
-+                if (ComboLocked(s))
-+                {
-+                    return;
-+                }
-+
-+                var cost = Cost(Config.FeintStaminaCost);
-+
-+                if (m.Stam < cost)
-+                {
-+                    return;
-+                }
-+
-+                SpendStamina(m, cost);
++                SpendStamina(m, Math.Min(m.Stam, Cost(Config.FeintStaminaCost)));
 +            }
-+            else if (s.Phase is not (Phase.Flinch or Phase.Parried))
++            else if (s.Phase is not (Phase.Flinch or Phase.Parried or Phase.Recovery or Phase.Feint))
 +            {
 +                return;
 +            }
@@ -78282,11 +78642,14 @@ index 000000000..e7be02b80
 +            _states[m] = s;
 +        }
 +
++        // Active from the press for the window (Mordhau's, the shield's ParryWindowOffset on top); the pose
++        // comes up within it and is held to its end.
++        var windowMs = Config.ParryWindowMs + (Config.ShieldFor(m)?.ParryWindowBonusMs ?? 0);
 +        s.Phase = Phase.Parry;
-+        s.PhaseEnds = tick + Ticks(Config.ParryRaiseMs + Config.ParryWindowMs + (Config.ShieldFor(m)?.ParryWindowBonusMs ?? 0));
++        s.PhaseEnds = tick + Ticks(windowMs);
 +        s.PhaseStarted = tick;
 +        TrackAim(m, s);
-+        SendAction(m, Config.ParryGroup, Config.ParryFirstFrame, Config.ParryLastFrame, Config.ParryRaiseMs, false, true);
++        SendAction(m, Config.ParryGroup, Config.ParryFirstFrame, Config.ParryLastFrame, Math.Min(Config.ParryRaiseMs, windowMs), false, true);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -78372,6 +78735,520 @@ index 000000000..e7be02b80
 +        {
 +            var w = MordhuoTelemetry.Begin("shieldup", tick, m, null);
 +            w.WriteBoolean("fist", fist);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    /// <summary>F: couch the weapon on a mount faster than its walk, or lift it again (Config.CouchEnabled).</summary>
++    public static void OnCouch(Mobile m)
++    {
++        var tick = MordhuoMovement.CurrentTick;
++        _states.TryGetValue(m, out var s);
++
++        if (s?.Phase is Phase.Couched or Phase.CouchLower)
++        {
++            EndCouch(m, s, tick);
++            return;
++        }
++
++        if (!Config.CouchEnabled || !CanAct(m) || !m.Mounted || s != null && s.Phase is not (Phase.Done or Phase.Parried) ||
++            !MordhuoMovement.TryGetController(m, out var c) || GallopShare(c) < Config.CouchMinSpeedShare)
++        {
++            return;
++        }
++
++        if (!TryProfile(m, Protocol.AttackStab, out var weapon, out var timing) || weapon is Fists or null ||
++            !CanCouch(weapon))
++        {
++            m.SendMessage("That weapon can't be couched.");
++            return;
++        }
++
++        if (s != null)
++        {
++            s.Reset();
++        }
++        else
++        {
++            s = new CombatState();
++            _states[m] = s;
++        }
++
++        m.RevealingAction();
++        s.Phase = Phase.CouchLower;
++        s.PhaseStarted = tick;
++        s.PhaseEnds = tick + Ticks(Config.CouchLowerMs);
++        s.Type = Protocol.AttackStab;
++        s.Weapon = weapon;
++        s.Timing = timing;
++        s.Group = TwoHandedCouch(weapon) ? 14 : AnimationGroup(weapon, Protocol.AttackStab);
++        (s.WindupEnd, s.ReleaseEnd) = Segments(s.Group);
++        s.PoseRefreshed = tick;
++        s.CouchFrame = CouchFrame(weapon);
++        SendAction(m, s.Group, 0, s.CouchFrame, Config.CouchLowerMs, false, true, false, false, null, couched: true);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("couch", tick, m, null);
++            w.WriteString("weapon", weapon.GetType().Name);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // The weapon held out at its farthest reach: the mounted attack's frame for it (CouchFrameOneHanded on
++    // group 26, CouchFrameTwoHanded on 29), as the 7-frame stab frame that maps onto it.
++    private static void CouchPose(Mobile m, CombatState s) =>
++        SendAction(m, s.Group, s.CouchFrame, s.CouchFrame, 1, false, false, false, false, null, couched: true);
++
++    // The mounted (5-frame) couch frame as the 7-frame swing frame that becomes it (SevenToFive).
++    private static int CouchFrame(BaseWeapon weapon)
++    {
++        if (!Config.CouchFrameOverrides.TryGetValue(weapon.GetType().Name, out var mounted))
++        {
++            mounted = weapon.Layer == Layer.TwoHanded || TwoHandedCouch(weapon) ? Config.CouchFrameTwoHanded : Config.CouchFrameOneHanded;
++        }
++
++        return Array.IndexOf(SevenToFive, Math.Clamp(mounted, 0, 4));
++    }
++
++    // Every way a couch ends (a strike, a turned point, F, the mount slowing): the weapon goes back from
++    // where it's held to rest, at twice the speed it came down, with no more of the swing; a turned point
++    // makes the mount hop.
++    private static void EndCouch(Mobile m, CombatState s, uint tick, bool hop = false)
++    {
++        var ms = Math.Max(1, Config.CouchLowerMs / 2);
++        var from = s.Phase == Phase.CouchLower ? Math.Clamp(CurrentLowerFrame(s, tick), 0, s.CouchFrame) : s.CouchFrame;
++        s.Phase = Phase.Recovery;
++        s.PhaseStarted = tick;
++        s.PhaseEnds = tick + Ticks(ms);
++        s.QueuedType = -1;
++        SendAction(
++            m, s.Group, from, 0, ms, false, false, false, false, null,
++            fallHeight: hop ? Config.CouchParryHopPx | HopFlag : 0, fallMs: hop ? Config.CouchParryHopMs : 0
++        );
++    }
++
++    // How far a couch has come down, as the 7-frame swing frame (end-aligned over CouchLowerMs).
++    private static int CurrentLowerFrame(CombatState s, uint tick) =>
++        (int)Math.Min(s.CouchFrame, (long)ElapsedMs(s, tick) * s.CouchFrame / Math.Max(1, Config.CouchLowerMs));
++
++    // A mount's speed as a share of its full gallop.
++    private static double GallopShare(MovementController c)
++    {
++        var p = MordhuoMovement.TickParams;
++        var run = p.RunSpeed * p.MountModifier / 1000;
++        return run > 0 ? Fixed.Length(c.State.VX, c.State.VY) / (double)run : 0;
++    }
++
++    // A rider going to war (war mode, or mounting in it): the mount whinnies, riled up; only now does it
++    // trample (Mordhau has no peace mode; Captain, 2026-10-13). Its idle call (a horse's horse2.wav), not
++    // the rear's anger (horse1) or the trample's attack (horse3).
++    public static void OnMountRiledUp(Mobile m)
++    {
++        var sound = (m.Mount as Mobile)?.GetIdleSound() ?? -1;
++        m.PlaySound(sound > 0 ? sound : 0xA9);
++    }
++
++    // Mounting with a couching weapon in hand: how to couch it.
++    public static void OnMounted(Mobile m)
++    {
++        if (Config.CouchEnabled && CanCouch(m.Weapon as BaseWeapon))
++        {
++            m.SendMessage("Press F to couch your weapon into a lancing position.");
++        }
++    }
++
++    // A weapon only for couching (MountedOnlyWeapons): no swing at all, and on foot no faster than a walk.
++    private static bool MountedOnly(BaseWeapon weapon) =>
++        weapon != null && Array.IndexOf(Config.MountedOnlyWeapons, weapon.GetType().Name) >= 0;
++
++    // Drawn couched with the two-handed mounted attack's pose, whatever hand it's held in (CouchTwoHandedPose).
++    private static bool TwoHandedCouch(BaseWeapon weapon) => Array.IndexOf(Config.CouchTwoHandedPose, weapon.GetType().Name) >= 0;
++
++    // Does this weapon couch: its UO class or its Mordhau profile in CouchWeapons.
++    private static bool CanCouch(BaseWeapon weapon) =>
++        weapon != null && (Array.IndexOf(Config.CouchWeapons, weapon.GetType().Name) >= 0 ||
++                           Config.Weapons.TryGetValue(weapon.GetType().Name, out var profile) &&
++                           Array.IndexOf(Config.CouchWeapons, profile) >= 0);
++
++    // The couched point's damage, armor taken off (CouchDamageMultiplier): the middle of the weapon's
++    // range, UO's skill, strength and quality scaling, halved against a player, times the speed's share of
++    // the multiplier and the meeting's squareness (offNose: the target's angle off the heading, as a share
++    // of the cone's half-width), then the armor piece struck and a shield, as for any blow.
++    private static int CouchDamageFor(Mobile attacker, Mobile target, BaseWeapon weapon, MovementController c, double offNose) =>
++        Math.Max(0, weapon.AbsorbDamage(attacker, target, CouchRawDamage(attacker, target is Mobiles.PlayerMobile, weapon, c, offNose)));
++
++    // The couched point's damage before armor (CouchDamageFor).
++    private static int CouchRawDamage(Mobile attacker, bool targetIsPlayer, BaseWeapon weapon, MovementController c, double offNose)
++    {
++        weapon.GetBaseDamageRange(attacker, out var min, out var max);
++        var middle = (min + max) / 2.0;
++
++        // UO's damage level (ruin to vanquishing), as GetBaseDamage adds it before T2A's change.
++        if (!Core.AOS && weapon.DamageLevel != WeaponDamageLevel.Regular)
++        {
++            middle += Core.T2A ? 2 * (int)weapon.DamageLevel - 1 : (int)weapon.DamageLevel;
++        }
++
++        var damage = (int)weapon.ScaleDamageOld(attacker, middle, false);
++
++        if (targetIsPlayer || attacker is not Mobiles.PlayerMobile)
++        {
++            damage /= 2;
++        }
++
++        // The weapon's own rule (the lance), else the common multiplier and curve.
++        double multiplier;
++        double[] curve;
++
++        if (Config.CouchOverrides.TryGetValue(weapon.GetType().Name, out var own) && own is { Length: 4 })
++        {
++            multiplier = own[0];
++            curve = [own[1], own[2], own[3]];
++        }
++        else
++        {
++            multiplier = Config.CouchDamageMultiplier;
++            curve = Config.CouchSpeedCurve is { Length: 3 } k ? k : [0.75, 0.90, 1.0];
++        }
++
++        var start = Config.CouchDamageStartShare;
++        var u = Math.Clamp((GallopShare(c) - start) / Math.Max(0.01, 1 - start), 0, 1) * 2;
++        var share = u <= 1 ? curve[0] + (curve[1] - curve[0]) * u : curve[1] + (curve[2] - curve[1]) * (u - 1);
++
++        var square = 1 - (1 - Config.CouchConeEdgeShare) * Math.Clamp(offNose, 0, 1);
++        return (int)(damage * multiplier * share * square);
++    }
++
++    // The couched point: whoever comes within the weapon's reach inside the cone ahead of the horse is
++    // struck, once; a parry or held block stops it as it would a stab.
++    // The couched point's reach, in tiles.
++    private static double CouchReach(CombatState s) =>
++        (Config.ArmReachCm + s.Timing.LengthCm + Config.BodyRadiusCm) / (double)Config.TileCm;
++
++    // Whether the couched point of m reaches target: within its reach, inside the cone on the mount's
++    // heading, in sight. offNose: the target's angle off the heading as a share of the cone's half-width
++    // (0 on the centre line, 1 at the edge); (ux, uy): the unit vector from m to the target.
++    private static bool CouchPoint(
++        Mobile m, CombatState s, MovementController c, Mobile target, out double distance, out double ux, out double uy,
++        out double offNose
++    )
++    {
++        distance = 0;
++        ux = uy = offNose = 0;
++
++        if (!c.State.HasHeading)
++        {
++            return false;
++        }
++
++        var radians = c.State.Heading * (2 * Math.PI / Fixed.FullTurn);
++        var hx = Math.Sin(radians);
++        var hy = -Math.Cos(radians);
++        var halfCone = Config.CouchConeDegrees * Math.PI / 360.0;
++        MordhuoMovement.GetPosition(m, out var ax, out var ay);
++        MordhuoMovement.GetPosition(target, out var tx, out var ty);
++        var dx = (tx - ax) / (double)Fixed.One;
++        var dy = (ty - ay) / (double)Fixed.One;
++        distance = Math.Sqrt(dx * dx + dy * dy);
++
++        if (distance > CouchReach(s) || distance <= 0)
++        {
++            return false;
++        }
++
++        ux = dx / distance;
++        uy = dy / distance;
++        var off = Math.Acos(Math.Clamp(ux * hx + uy * hy, -1, 1));
++
++        if (off > halfCone || !m.InLOS(target))
++        {
++            return false;
++        }
++
++        offNose = off / Math.Max(1e-6, halfCone);
++        return true;
++    }
++
++    private static void CheckCouchHit(Mobile m, CombatState s, MovementController c, uint tick)
++    {
++        if (!c.State.HasHeading)
++        {
++            return;
++        }
++
++        Mobile best = null;
++        var bestDistance = double.MaxValue;
++        double bx = 0, by = 0, bestOffNose = 0;
++
++        foreach (var target in m.Map.GetMobilesInRange(m.Location, (int)Math.Ceiling(CouchReach(s)) + 1))
++        {
++            if (target == m || !target.Alive || !m.CanSee(target) || !m.CanBeHarmful(target, false) ||
++                !CouchPoint(m, s, c, target, out var distance, out var ux, out var uy, out var offNose) ||
++                distance >= bestDistance)
++            {
++                continue;
++            }
++
++            best = target;
++            bestDistance = distance;
++            bx = ux;
++            by = uy;
++            bestOffNose = offNose;
++        }
++
++        if (best == null)
++        {
++            return;
++        }
++
++        // Two couched riders meeting, each in the other's point (Mordhau aims the tips; the cones stand in):
++        // the point nearer its own centre line lands, and the other rider goes down with empty hands
++        // (Captain, 2026-10-13). The damage is a couch's as on foot: doubled mass would be absurd.
++        // The loser is unhorsed and emptied as any rider a couch strikes.
++        var joust = false;
++
++        if (best.Mounted && _states.TryGetValue(best, out var o) && o.Phase == Phase.Couched && o.Weapon != null &&
++            MordhuoMovement.TryGetController(best, out var oc) &&
++            CouchPoint(best, o, oc, m, out _, out var ox, out var oy, out var theirOffNose))
++        {
++            if (theirOffNose < bestOffNose)
++            {
++                o.Hit = true;
++                o.Weapon.CheckHit(best, m);
++                LandCouch(best, o, oc, m, theirOffNose, ox, oy, tick, true);
++                return;
++            }
++
++            joust = true;
++        }
++
++        s.Hit = true;
++        s.Weapon.CheckHit(m, best);
++
++        // On foot, a parry or a held shield facing the point can take it, for CouchParryStaminaCost.
++        if (!best.Mounted && GuardFacing(best, m, out var guard))
++        {
++            if (best.Stam >= Cost(Config.CouchParryStaminaCost))
++            {
++                SpendStamina(best, Cost(Config.CouchParryStaminaCost));
++                CheckParrying(best);
++                best.FixedEffect(ParryFlashEffect, 10, 16);
++                best.PlaySound(ParrySoundFor(best));
++
++                if (guard.Phase == Phase.Parry)
++                {
++                    guard.Phase = Phase.Parried;
++                    guard.PhaseEnds = tick + Ticks(Config.ParrySuccessRecoveryMs);
++                    guard.PhaseStarted = tick;
++                }
++
++                // The point is turned aside; the mount keeps its speed and only hops.
++                EndCouch(m, s, tick, true);
++
++                if (MordhuoTelemetry.Active)
++                {
++                    var w = MordhuoTelemetry.Begin("couchparry", tick, m, best);
++                    w.WriteNumber("stam", best.Stam);
++                    MordhuoTelemetry.End();
++                }
++
++                return;
++            }
++
++            // Too spent to absorb it: the point lands, the guard is smashed, both hands emptied, knocked down.
++            SpendStamina(best, best.Stam);
++            best.SendMessage("Your guard is broken!");
++            var before = best.Hits;
++            m.DoHarmful(best);
++            m.PlaySound(s.Weapon.HitSound);
++            best.Damage(CouchDamageFor(m, best, s.Weapon, c, bestOffNose), m);
++
++            if (best.Alive)
++            {
++                DropHands(best);
++                Knockdown(best, bx, by, tick, Config.KnockbackFlinchCmPerSecond, 0, Config.DismountLockoutMs);
++            }
++
++            if (MordhuoTelemetry.Active)
++            {
++                var w = MordhuoTelemetry.Begin("couchhit", tick, m, best);
++                w.WriteNumber("dmg", before - best.Hits);
++                w.WriteBoolean("guardbroken", true);
++                MordhuoTelemetry.End();
++            }
++
++            EndCouch(m, s, tick);
++            return;
++        }
++
++        LandCouch(m, s, c, best, bestOffNose, bx, by, tick, joust);
++    }
++
++    // A couched point landing: the couch's damage, a rider unhorsed with both hands emptied (jousting or
++    // idle, armed or not; Captain, 2026-10-13), someone on foot flinched; the striker's weapon comes back up.
++    private static void LandCouch(
++        Mobile m, CombatState s, MovementController c, Mobile best, double offNose, double bx, double by, uint tick, bool joust
++    )
++    {
++        var hitsBefore = best.Hits;
++        m.DoHarmful(best);
++        m.PlaySound(s.Weapon.HitSound);
++        best.Damage(CouchDamageFor(m, best, s.Weapon, c, offNose), m);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("couchhit", tick, m, best);
++            w.WriteNumber("dmg", hitsBefore - best.Hits);
++            w.WriteBoolean("unhorsed", best.Mounted);
++            w.WriteBoolean("joust", joust);
++            w.WriteNumber("offNose", Math.Round(offNose, 2));
++            MordhuoTelemetry.End();
++        }
++
++        if (best.Alive && best.Mounted)
++        {
++            DropHands(best);
++            Dismount(best, bx, by, tick);
++        }
++        else if (best.Alive)
++        {
++            Flinch(best, m, Protocol.AttackStab, tick);
++        }
++
++        EndCouch(m, s, tick);
++    }
++
++    // Whatever is in either hand falls (MordhuoThrow.Disarm).
++    private static void DropHands(Mobile m)
++    {
++        foreach (var layer in new[] { Layer.OneHanded, Layer.TwoHanded })
++        {
++            if (m.FindItemOnLayer(layer) is { } held)
++            {
++                MordhuoThrow.Disarm(m, held);
++            }
++        }
++    }
++
++    // A raised parry or held shield (not fists) facing the attacker: outside its blind cone.
++    private static bool GuardFacing(Mobile defender, Mobile attacker, out CombatState d)
++    {
++        if (!_states.TryGetValue(defender, out d) || d.Phase is not (Phase.Parry or Phase.ShieldHeld) || d.FistBlock ||
++            !Unit(d.AimX, d.AimY, out var px, out var py))
++        {
++            return false;
++        }
++
++        MordhuoMovement.GetPosition(defender, out var dx0, out var dy0);
++        MordhuoMovement.GetPosition(attacker, out var ax0, out var ay0);
++
++        return !Unit(ax0 - dx0, ay0 - dy0, out var tx, out var ty) ||
++               tx * px + ty * py >= -Math.Cos(Config.ParryBlindConeDegrees * Math.PI / 360.0);
++    }
++
++    // Steel on steel, or on a wooden shield, wood.
++    private static int ParrySoundFor(Mobile defender) =>
++        defender.FindItemOnLayer(Layer.TwoHanded) is BaseShield shield && Array.IndexOf(Config.WoodenShields, shield.GetType().Name) >= 0
++            ? Config.ParryWoodSound
++            : Config.ParrySound;
++
++    // In an action's fall height: a hop (up and back down) rather than a drop.
++    private const int HopFlag = 0x80;
++
++    // A strike or stab from a long weapon landing on a moving mount from ahead stops it dead (FrontalStopEnabled);
++    // pace runs 0 at the mount's walk to 1 at its full gallop.
++    private static bool FrontalStop(Mobile m, CombatState s, Mobile target, out double pace)
++    {
++        pace = 0;
++
++        if (!Config.FrontalStopEnabled || s.Type == Protocol.AttackOverhead || s.Timing.LengthCm < Config.FrontalStopMinLengthCm ||
++            !target.Mounted || !MordhuoMovement.TryGetController(target, out var tc) || !tc.State.HasHeading)
++        {
++            return false;
++        }
++
++        var p = MordhuoMovement.TickParams;
++        var walk = p.WalkSpeed * p.MountModifier / 1000;
++        var run = p.RunSpeed * p.MountModifier / 1000;
++        var speed = Fixed.Length(tc.State.VX, tc.State.VY);
++
++        if (speed < walk - walk / 20)
++        {
++            return false;
++        }
++
++        MordhuoMovement.GetPosition(target, out var tx, out var ty);
++        MordhuoMovement.GetPosition(m, out var ax, out var ay);
++        var radians = tc.State.Heading * (2 * Math.PI / Fixed.FullTurn);
++
++        if (!Unit(ax - tx, ay - ty, out var ux, out var uy) ||
++            ux * Math.Sin(radians) - uy * Math.Cos(radians) < Math.Cos(Config.FrontalStopConeDegrees * Math.PI / 360.0))
++        {
++            return false;
++        }
++
++        pace = Math.Clamp((double)(speed - walk) / Math.Max(1, run - walk), 0, 1);
++        return true;
++    }
++
++    // Knocked from the saddle: the mount is left standing; the rider is pushed away along (ux, uy), drawn
++    // dropping to the ground, falls (backward or forward by the push against their facing), lies a moment and
++    // gets up, unable to move or act until then, and to fight until DismountLockoutMs.
++    private static void Dismount(Mobile victim, double ux, double uy, uint tick)
++    {
++        var mount = victim.Mount;
++
++        if (mount == null)
++        {
++            return;
++        }
++
++        mount.Rider = null;
++        Knockdown(victim, ux, uy, tick, Config.DismountKnockbackCmPerSecond, Config.DismountFallHeightPx, Config.DismountLockoutMs);
++        victim.SendMessage("You are knocked from your mount!");
++    }
++
++    // Knocked to the ground (KnockdownLieMs): pushed along (ux, uy), falling back or forward as that
++    // push meets the facing, lying there, then up (Phase.Stunned with Downed); fallHeight: drawn dropping
++    // from a saddle.
++    private static void Knockdown(Mobile victim, double ux, double uy, uint tick, int knockbackCmPerSecond, int fallHeight, int lockoutMs)
++    {
++        var dir = (int)(victim.Direction & Direction.Mask);
++        var backward = ux * Direction8.Dx(dir) + uy * Direction8.Dy(dir) < 0;
++
++        if (MordhuoMovement.TryGetController(victim, out var vc))
++        {
++            KnockbackAlong(vc, ux, uy, knockbackCmPerSecond);
++        }
++
++        if (_states.TryGetValue(victim, out var v))
++        {
++            v.Reset();
++        }
++        else
++        {
++            v = new CombatState();
++            _added.Add((victim, v));
++        }
++
++        v.Phase = Phase.Stunned;
++        v.PhaseStarted = tick;
++        v.PhaseEnds = tick + Ticks(Config.DismountFallMs + Config.KnockdownLieMs + Config.DismountRiseMs);
++        v.Scripted = false;
++        v.Downed = true;
++        v.Group = backward ? Config.DismountBackwardGroup : Config.DismountForwardGroup;
++        SendAction(
++            victim, v.Group, 0, Config.DismountLastFrame, Config.DismountFallMs, true, false, false, true, null,
++            fallHeight: fallHeight, fallMs: fallHeight > 0 ? Config.DismountDropMs : 0
++        );
++        LockOut(victim, tick, lockoutMs);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("knockdown", tick, victim, null);
++            w.WriteBoolean("backward", backward);
++            w.WriteBoolean("unhorsed", fallHeight > 0);
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -78491,6 +79368,12 @@ index 000000000..e7be02b80
 +            input.Attacking = true;
 +        }
 +
++        // A saddle-only weapon on foot: no faster than a walk.
++        if (!m.Mounted && MountedOnly(m.Weapon as BaseWeapon))
++        {
++            input.Run = false;
++        }
++
 +        if (!_states.TryGetValue(m, out var s))
 +        {
 +            return;
@@ -78501,7 +79384,16 @@ index 000000000..e7be02b80
 +            case Phase.Windup:
 +            case Phase.Charge:
 +                {
++                    // Facing turns with the attack's capped aim, not the cursor (TurnAim). A rider's mount steers
++                    // by the cursor whatever the rider does: its input aim is left alone.
 +                    input.Attacking = true;
++
++                    if ((s.AimX != 0 || s.AimY != 0) && !m.Mounted)
++                    {
++                        input.AimX = s.AimX;
++                        input.AimY = s.AimY;
++                    }
++
 +                    input.FaceAim = input.HasAim;
 +                    break;
 +                }
@@ -78513,8 +79405,13 @@ index 000000000..e7be02b80
 +                    }
 +
 +                    input.Attacking = true;
-+                    input.AimX = s.AimX;
-+                    input.AimY = s.AimY;
++
++                    if (!m.Mounted)
++                    {
++                        input.AimX = s.AimX;
++                        input.AimY = s.AimY;
++                    }
++
 +                    input.FaceAim = input.HasAim;
 +                    break;
 +                }
@@ -78522,6 +79419,12 @@ index 000000000..e7be02b80
 +            case Phase.Fumble:
 +                {
 +                    input.Attacking = true;
++                    break;
++                }
++            case Phase.CouchLower:
++            case Phase.Couched:
++                {
++                    input.Couched = true;
 +                    break;
 +                }
 +            case Phase.Stunned:
@@ -78559,6 +79462,26 @@ index 000000000..e7be02b80
 +
 +        return !_states.TryGetValue(m, out var s) ||
 +               s.Phase is Phase.Done or Phase.Recovery or Phase.ParryRecovery or Phase.ShieldRecovery or Phase.Parried;
++    }
++
++    /// <summary>
++    ///     A mount ran into something at a gallop (the sim stops it dead for MountCrashMs): it rears
++    ///     (the horse's group 5, up on its hind legs and down again) and neighs.
++    /// </summary>
++    public static void OnMountCrash(Mobile m)
++    {
++        var ms = MordhuoMovement.Params.MountCrashMs;
++        SendAction(m, Config.MountRearGroup, 0, Config.MountRearLastFrame, ms, false, false, false, false, null, false, true);
++
++        var sound = (m.Mount as Mobile)?.GetAngerSound() ?? -1;
++        m.PlaySound(sound > 0 ? sound : 0xA8);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("mountcrash", MordhuoMovement.CurrentTick, m, null);
++            w.WriteNumber("ms", ms);
++            MordhuoTelemetry.End();
++        }
 +    }
 +
 +    public static void OnDodge(Mobile m)
@@ -78624,10 +79547,34 @@ index 000000000..e7be02b80
 +        }
 +    }
 +
++    /// <summary>
++    ///     A realtime player took damage: stamina regeneration waits its full delay again, even
++    ///     mid-regen (Captain, 2026-10-13). A rider hit by a blow, missile or spell is checked from a
++    ///     gallop to a walk and must build back up through the whole sprint curve (MountSprintMs);
++    ///     poison ticks don't check the horse.
++    /// </summary>
++    public static void OnDamaged(Mobile m, int amount)
++    {
++        if (amount <= 0 || !MordhuoMovement.TryGetController(m, out var c))
++        {
++            return;
++        }
++
++        c.LastStaminaUse = MordhuoMovement.CurrentTick;
++
++        if (m.Mounted && !m.Poisoned)
++        {
++            c.CapSpeed(MordhuoMovement.TickParams.WalkSpeed * MordhuoMovement.TickParams.MountModifier / 1000);
++        }
++    }
++
 +    // ------------------------------------------------------------------ tick
 +
 +    public static void Tick(uint tick)
 +    {
++        // A press that didn't start an attack leaves no side behind for another.
++        _pressSide = 0;
++
 +        foreach (var (m, s) in _states)
 +        {
 +            if (m.Deleted || !m.Alive || m.Map == null || m.Map == Map.Internal || !IsRealtime(m) && !s.Scripted)
@@ -78678,7 +79625,7 @@ index 000000000..e7be02b80
 +        {
 +            case Phase.Windup:
 +                {
-+                    TrackAim(m, s);
++                    TurnAim(m, s);
 +
 +                    if (!due)
 +                    {
@@ -78699,7 +79646,7 @@ index 000000000..e7be02b80
 +                }
 +            case Phase.Charge:
 +                {
-+                    TrackAim(m, s);
++                    TurnAim(m, s);
 +                    var heldMs = (int)(tick - s.ChargeStarted) * 1000 / Fixed.TicksPerSecond;
 +
 +                    if (s.Held && heldMs < Config.ChargeMaxHoldMs)
@@ -78713,6 +79660,11 @@ index 000000000..e7be02b80
 +                }
 +            case Phase.Release:
 +                {
++                    if (s.MountSide != 0)
++                    {
++                        SideAim(m, s);
++                    }
++
 +                    if (!s.Hit)
 +                    {
 +                        CheckHit(m, s, tick);
@@ -78750,6 +79702,7 @@ index 000000000..e7be02b80
 +                    // A queued attack chains straight on, skipping recovery.
 +                    if (s.QueuedType >= 0)
 +                    {
++                        _pressSide = s.QueuedSide;
 +                        StartCombo(m, s, s.QueuedType, s.QueuedHeld);
 +                        return;
 +                    }
@@ -78765,16 +79718,71 @@ index 000000000..e7be02b80
 +                        return;
 +                    }
 +
-+                    // Caught nothing: lower the guard slowly; no parry or attack until it's down.
++                    // Caught nothing: the guard drops with the window, and no parry or attack follows
++                    // until the miss lockout is over (shown in stance: the pose lasts the window only).
 +                    s.Phase = Phase.ParryRecovery;
 +                    s.PhaseEnds = tick + Ticks(Config.ParryMissRecoveryMs);
 +                    s.PhaseStarted = tick;
-+                    SendAction(m, Config.ParryGroup, Config.ParryLastFrame, Config.ParryFirstFrame, Config.ParryMissRecoveryMs, false);
++                    SendAction(m, Protocol.ActionEnd, 0, 0, 0, false);
 +
 +                    if (MordhuoTelemetry.Active)
 +                    {
 +                        MordhuoTelemetry.Begin("parrymiss", tick, m, null);
 +                        MordhuoTelemetry.End();
++                    }
++
++                    return;
++                }
++            case Phase.CouchLower:
++                {
++                    if (!m.Mounted || !m.Warmode || m.Weapon != s.Weapon || !MordhuoMovement.TryGetController(m, out var lc) ||
++                        GallopShare(lc) < Config.CouchMinSpeedShare)
++                    {
++                        EndCouch(m, s, tick);
++                        return;
++                    }
++
++                    // Lowered: from here the point strikes.
++                    if (due)
++                    {
++                        s.Phase = Phase.Couched;
++                        s.PhaseStarted = tick;
++                        s.PoseRefreshed = tick;
++                    }
++
++                    return;
++                }
++            case Phase.Couched:
++                {
++                    // Lifted the moment the mount falls below the speed a couch needs (CouchMinSpeedShare: a hit,
++                    // a crash, a trample, a turn, the rider), the weapon leaves the hand, or war mode ends.
++                    if (!m.Mounted || !m.Warmode || m.Weapon != s.Weapon || !MordhuoMovement.TryGetController(m, out var cc) ||
++                        GallopShare(cc) < Config.CouchMinSpeedShare)
++                    {
++                        EndCouch(m, s, tick);
++                        return;
++                    }
++
++                    if (tick - s.PoseRefreshed >= Ticks(HeldPoseRefreshMs))
++                    {
++                        s.PoseRefreshed = tick;
++                        CouchPose(m, s);
++                    }
++
++                    CheckCouchHit(m, s, cc, tick);
++                    return;
++                }
++            case Phase.Stunned when s.Downed:
++                {
++                    if (!s.Rising && (int)(tick - (s.PhaseEnds - Ticks(Config.DismountRiseMs))) >= 0)
++                    {
++                        s.Rising = true;
++                        SendAction(m, s.Group, Config.DismountLastFrame, 0, Config.DismountRiseMs, true, false, false, true);
++                    }
++
++                    if (due)
++                    {
++                        s.Phase = Phase.Done;
 +                    }
 +
 +                    return;
@@ -78893,6 +79901,24 @@ index 000000000..e7be02b80
 +
 +                    return;
 +                }
++            case Phase.Recovery when due && s.QueuedType >= 0:
++                {
++                    var type = s.QueuedType;
++                    var held = s.QueuedHeld;
++                    _pressSide = s.QueuedSide;
++
++                    if (CanAct(m) && m.Stam > 0 && TryProfile(m, type, out var weapon, out var timing))
++                    {
++                        s.Reset();
++                        BeginAttack(m, s, type, weapon, timing, false, null, false, false, held);
++                    }
++                    else
++                    {
++                        s.Phase = Phase.Done;
++                    }
++
++                    return;
++                }
 +            case Phase.ShieldRecovery:
 +            case Phase.Recovery:
 +            case Phase.Feint:
@@ -78905,10 +79931,24 @@ index 000000000..e7be02b80
 +                    {
 +                        s.Phase = Phase.Done;
 +                    }
++                    else if (tick - s.PoseRefreshed >= Ticks(Config.StunBreathMs))
++                    {
++                        s.PoseRefreshed = tick;
++                        StunBreath(m, s);
++                    }
 +
 +                    return;
 +                }
 +        }
++    }
++
++    // A stun's next breath: the crouch's two StunPoseFrames, in, then out, over StunBreathMs each.
++    private static void StunBreath(Mobile m, CombatState s)
++    {
++        var frames = Config.StunPoseFrames is { Length: 2 } f ? f : [1, 2];
++        var (from, to) = s.BreathOut ? (frames[1], frames[0]) : (frames[0], frames[1]);
++        s.BreathOut = !s.BreathOut;
++        SendAction(m, Config.StunPoseGroup, from, to, Config.StunBreathMs, true, true, false, true);
 +    }
 +
 +    private static void BeginRelease(Mobile m, CombatState s, uint tick)
@@ -78917,7 +79957,7 @@ index 000000000..e7be02b80
 +        s.PhaseEnds = tick + Ticks(s.Timing.ReleaseMs);
 +        s.PhaseStarted = tick;
 +        m.DisruptiveAction();
-+        SendAction(m, s.Group, s.WindupEnd + 1, s.ReleaseEnd, s.Timing.ReleaseMs, true, false, true);
++        SendAction(m, s.Group, s.WindupEnd + 1, s.ReleaseEnd, s.Timing.ReleaseMs, true, false, true, false, s, true);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -78940,11 +79980,12 @@ index 000000000..e7be02b80
 +        s.Phase = Phase.Recovery;
 +        s.PhaseEnds = tick + Ticks(ms);
 +        s.PhaseStarted = tick;
++        s.QueuedType = -1;
 +
 +        // After a stop on hit the swing is already rewinding through the recovery.
 +        if (!s.Stopped)
 +        {
-+            SendAction(m, s.Group, s.ReleaseEnd + 1, LastFrame, ms, false);
++            SendAction(m, s.Group, s.ReleaseEnd + 1, LastFrame, ms, false, false, false, false, s.MountSide != 0 ? s : null);
 +        }
 +    }
 +
@@ -78966,9 +80007,12 @@ index 000000000..e7be02b80
 +            reach = Math.Max(reach, Config.NpcMinReachTiles);
 +        }
 +
-+        // Inside the blade's safe inner part, a body overlapping nothing dangerous isn't hit.
-+        var inner = ((Config.ArmReachCm + s.Timing.LengthCm * (1.0 - Config.BladeDangerFraction)) * share - Config.BodyRadiusCm) /
-+                    Config.TileCm;
++        // Inside the blade's safe inner part, a body overlapping nothing dangerous isn't hit. Not for a
++        // rider, who swings down from above: the dangerous end reaches someone right against the horse,
++        // as in Mordhau (Captain, 2026-10-13).
++        var inner = m.Mounted ? double.MinValue
++            : ((Config.ArmReachCm + s.Timing.LengthCm * (1.0 - Config.BladeDangerFraction)) * share - Config.BodyRadiusCm) /
++              Config.TileCm;
 +        var bodyRadius = Config.BodyRadiusCm / (double)Config.TileCm;
 +        var cosHalfArc = Math.Cos(Config.ArcDegrees(s.Type) * Math.PI / 360.0);
 +
@@ -79035,6 +80079,25 @@ index 000000000..e7be02b80
 +
 +        if (best == null)
 +        {
++            // While the blade is out, why the nearest body isn't struck; reported with the release's end.
++            if (nearest != null && blade.Out)
++            {
++                s.MissTarget = nearest;
++                s.MissDistance = nearestDistance;
++                s.MissReach = reach;
++                s.MissAngle = nearestAngle;
++                s.MissReason = nearestReason;
++            }
++
++            if (s.MissTarget != null)
++            {
++                nearest = s.MissTarget;
++                nearestDistance = s.MissDistance;
++                reach = s.MissReach;
++                nearestAngle = s.MissAngle;
++                nearestReason = s.MissReason;
++            }
++
 +            // Reported once per attack, on the release's final tick.
 +            if (nearest != null && (int)(tick - s.PhaseEnds) >= 0)
 +            {
@@ -79135,7 +80198,9 @@ index 000000000..e7be02b80
 +        }
 +
 +        var glance = !Config.ReleaseSweep && share < 1.0;
-+        var bonus = s.Bonus * (glance ? Config.GlanceDamageModifier : 1.0);
++        var frontal = FrontalStop(m, s, best, out var pace);
++        var bonus = s.Bonus * (glance ? Config.GlanceDamageModifier : 1.0) *
++                    (frontal ? 1 + Config.FrontalStopBonusMin + (Config.FrontalStopBonusMax - Config.FrontalStopBonusMin) * pace : 1.0);
 +        var hitsBefore = best.Hits;
 +
 +        m.DoHarmful(best);
@@ -79160,6 +80225,24 @@ index 000000000..e7be02b80
 +            w.WriteNumber("dist", Math.Round(bestDistance, 3));
 +            w.WriteNumber("angle", Math.Round(bestAngle));
 +            MordhuoTelemetry.End();
++        }
++
++        // A hooked weapon's stab pulls a rider off toward the attacker; a long weapon met head-on stops the mount.
++        if (best.Alive && best.Mounted && s.Type == Protocol.AttackStab && s.Weapon != null &&
++            Array.IndexOf(Config.BillhookWeapons, s.Weapon.GetType().Name) >= 0)
++        {
++            MordhuoMovement.GetPosition(m, out var hx0, out var hy0);
++            MordhuoMovement.GetPosition(best, out var hx1, out var hy1);
++
++            if (Unit(hx0 - hx1, hy0 - hy1, out var pullX, out var pullY))
++            {
++                Dismount(best, pullX, pullY, tick);
++            }
++        }
++        else if (frontal && best.Alive && best.Mounted && MordhuoMovement.TryGetController(best, out var bc))
++        {
++            bc.ForceCrash();
++            OnMountCrash(best);
 +        }
 +
 +        // Out of stamina (Mordhau): a blow disarms, and a punch also stuns.
@@ -79189,7 +80272,7 @@ index 000000000..e7be02b80
 +    {
 +        s.Stopped = true;
 +        var remaining = Math.Max(0, (int)(s.PhaseEnds - tick)) * 1000 / Fixed.TicksPerSecond + s.Timing.RecoveryMs;
-+        SendAction(m, s.Group, Math.Max(0, frame), 0, Math.Max(1, remaining), false);
++        SendAction(m, s.Group, Math.Max(0, frame), 0, Math.Max(1, remaining), false, false, false, false, s.MountSide != 0 ? s : null);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -79250,7 +80333,12 @@ index 000000000..e7be02b80
 +
 +                    var now = half - 2 * half * Math.Min(1, f / sweep);
 +                    var before = half - 2 * half * Math.Min(1, fPrev / sweep);
-+                    return new BladeSpan(1, now, before);
++
++                    // Right to left across the aim. A rider's strike sweeps its flank back to front, against
++                    // the horse's motion, so the blade's speed adds to the gallop's (Captain, 2026-10-13): on
++                    // the right flank (aim square to the right of the heading) right to left already is;
++                    // on the left it's turned round.
++                    return s.MountSide < 0 ? new BladeSpan(1, -before, -now) : new BladeSpan(1, now, before);
 +                }
 +        }
 +    }
@@ -79448,12 +80536,99 @@ index 000000000..e7be02b80
 +        MordhuoThrow.Disarm(m, item);
 +        m.SendMessage(item is BaseShield ? "Your shield is knocked from your arm!" : "You are disarmed!");
 +
++        LockOut(m, tick, Config.DisarmLockoutMs);
++
 +        if (MordhuoTelemetry.Active)
 +        {
 +            var w = MordhuoTelemetry.Begin("disarm", tick, m, null);
 +            w.WriteString("item", item.GetType().Name);
 +            MordhuoTelemetry.End();
 +        }
++    }
++
++    /// <summary>
++    ///     A ridden mount faster than its walk runs into someone on foot (Mordhau's trample): it isn't
++    ///     stopped but checked to its walk, from where its gallop builds up again; the one run down takes
++    ///     TrampleDamageMin to Max by how far past its walk the mount was, is knocked away along the line
++    ///     between the two (billiard balls) and knocked down (Knockdown; whatever they were doing is cut
++    ///     off), and can't fight for TrampleLockoutMs: long enough, most
++    ///     times, for the rider to be gone before the answer comes. Only a rider in war mode tramples (the
++    ///     mount riled up: OnMountRiledUp). Speed and direction are the mount's before the bodies it met
++    ///     bent its motion: the bend stops it at the one it runs into, which would read as a crawl.
++    /// </summary>
++    public static void CheckTrample(Mobile rider, MovementController c, uint tick)
++    {
++        if (!Config.TrampleEnabled || !rider.Mounted || !rider.Warmode || !rider.Alive || rider.Map == null ||
++            rider.Map == Map.Internal)
++        {
++            return;
++        }
++
++        var p = MordhuoMovement.TickParams;
++        var walk = p.WalkSpeed * p.MountModifier / 1000;
++        var run = p.RunSpeed * p.MountModifier / 1000;
++        var vx = c.IntendedVX;
++        var vy = c.IntendedVY;
++        var speed = Fixed.Length(vx, vy);
++
++        if (speed <= walk + walk / 20)
++        {
++            return;
++        }
++
++        // Touching: the body circles' separation, and a tenth to spare (they glide along each other).
++        var contact = p.BodyDistance + p.BodyDistance / 10;
++
++        foreach (var victim in rider.Map.GetMobilesInRange(rider.Location, 2))
++        {
++            if (victim == rider || !victim.Alive || victim.Mounted || victim.Hidden ||
++                !MordhuoMovement.TryGetController(victim, out var vc))
++            {
++                continue;
++            }
++
++            var dx = vc.State.X - c.State.X;
++            var dy = vc.State.Y - c.State.Y;
++            var distance = Fixed.Length(dx, dy);
++
++            // Touching, and the mount moving into them, not away.
++            if (distance > contact || distance == 0 || vx * dx + vy * dy <= 0 || !rider.CanBeHarmful(victim, false))
++            {
++                continue;
++            }
++
++            Trample(rider, c, victim, vc, (double)(speed - walk) / Math.Max(1, run - walk), dx / (double)distance, dy / (double)distance, tick);
++            return;
++        }
++    }
++
++    private static void Trample(Mobile rider, MovementController c, Mobile victim, MovementController vc, double pace, double ux, double uy, uint tick)
++    {
++        var p = MordhuoMovement.TickParams;
++        c.CapSpeed(p.WalkSpeed * p.MountModifier / 1000);
++
++        var damage = (int)Math.Round(Config.TrampleDamageMin + (Config.TrampleDamageMax - Config.TrampleDamageMin) * Math.Clamp(pace, 0, 1));
++        rider.DoHarmful(victim);
++        var sound = (rider.Mount as Mobile)?.GetAttackSound() ?? -1;
++        victim.PlaySound(sound > 0 ? sound : 0xAA);
++        victim.Damage(damage, rider);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("trample", tick, rider, victim);
++            w.WriteNumber("dmg", damage);
++            w.WriteNumber("pace", Math.Round(pace, 2));
++            MordhuoTelemetry.End();
++        }
++
++        if (!victim.Alive)
++        {
++            return;
++        }
++
++        // Whatever they were doing is cut off: knocked down and away.
++        Knockdown(victim, ux, uy, tick, Config.TrampleKnockbackCmPerSecond, 0, Config.TrampleLockoutMs);
++        victim.SendMessage("You are trampled!");
 +    }
 +
 +    // Stunned: a slow hit reaction over StunMs, unable to move or act; further blows don't end it.
@@ -79475,7 +80650,8 @@ index 000000000..e7be02b80
 +        v.PhaseStarted = tick;
 +        v.PhaseEnds = tick + Ticks(Config.StunMs);
 +        v.Scripted = false;
-+        SendAction(victim, Config.FlinchGroup, 0, Config.FlinchLastFrame, Config.StunMs, true, false, false, true);
++        v.PoseRefreshed = tick;
++        StunBreath(victim, v);
 +        victim.PublicOverheadMessage(MessageType.Emote, 0x3B2, false, "*stunned*");
 +
 +        if (MordhuoTelemetry.Active)
@@ -79717,6 +80893,8 @@ index 000000000..e7be02b80
 +    private static void OnParried(Mobile attacker, CombatState attack, Mobile defender, uint tick)
 +    {
 +        defender.FixedEffect(ParryFlashEffect, 10, 16);
++
++        defender.PlaySound(ParrySoundFor(defender));
 +
 +        // The blocked attack is over: straight into recovery, pushed back off the guard.
 +        BeginRecovery(attacker, attack, tick, attack.Timing.RecoveryMs);
@@ -79970,6 +81148,20 @@ index 000000000..e7be02b80
 +                    w.WriteBoolean("riposte", st.Riposte);
 +                    w.WriteBoolean("held", st.Held);
 +                }
++
++                // The couched point's cone on the mount's heading, and its damage before armor against a
++                // player now (at this speed), on the centre line and at the edge.
++                if (st.Phase is Phase.CouchLower or Phase.Couched && st.Weapon != null && c != null && c.State.HasHeading)
++                {
++                    var radians = c.State.Heading * (2 * Math.PI / Fixed.FullTurn);
++                    w.WriteNumber("couchx", Math.Round(Math.Sin(radians), 4));
++                    w.WriteNumber("couchy", Math.Round(-Math.Cos(radians), 4));
++                    w.WriteNumber("couchCone", Config.CouchConeDegrees);
++                    w.WriteNumber("couchEdge", Config.CouchConeEdgeShare);
++                    w.WriteNumber("couchCentre", CouchRawDamage(m, true, st.Weapon, c, 0));
++                    w.WriteNumber("couchEdgeDmg", CouchRawDamage(m, true, st.Weapon, c, 1));
++                    w.WriteNumber("couchSpeed", Math.Round(GallopShare(c), 3));
++                }
 +            }
 +
 +            MordhuoTelemetry.End();
@@ -79981,7 +81173,39 @@ index 000000000..e7be02b80
 +    private static bool CanAct(Mobile m) =>
 +        IsRealtime(m) && m.Warmode && m.Alive && !m.Frozen && !m.Paralyzed &&
 +        (m.Spell is not Spell spell || !spell.IsCasting) &&
-+        !(_states.TryGetValue(m, out var st) && st.Phase == Phase.Stunned);
++        !(_states.TryGetValue(m, out var st) && st.Phase == Phase.Stunned) && !Disarmed(m);
++
++    // No attack, parry, block, throw or dodge until ms from now (the later of any lockouts).
++    private static void LockOut(Mobile m, uint tick, int ms)
++    {
++        if (ms <= 0)
++        {
++            return;
++        }
++
++        var until = tick + Ticks(ms);
++
++        if (!_lockedUntil.TryGetValue(m, out var current) || (int)(until - current) > 0)
++        {
++            _lockedUntil[m] = until;
++        }
++    }
++
++    private static bool Disarmed(Mobile m)
++    {
++        if (!_lockedUntil.TryGetValue(m, out var until))
++        {
++            return false;
++        }
++
++        if ((int)(MordhuoMovement.CurrentTick - until) < 0)
++        {
++            return true;
++        }
++
++        _lockedUntil.Remove(m);
++        return false;
++    }
 +
 +    private static int Cost(int points) => (int)Math.Round(points * Config.StaminaCostScale);
 +
@@ -80171,6 +81395,93 @@ index 000000000..e7be02b80
 +        return s.Phase == Phase.Charge ? windupTicks : Math.Min(windupTicks, windupTicks - (s.PhaseEnds - tick));
 +    }
 +
++    // The flank the client chose at the press (OnAttackPress), for the attack it starts now or later.
++    private static int _pressSide;
++
++    // The flank of each rider's last strike, for a press that gives none.
++    private static readonly Dictionary<Mobile, int> _lastMountSide = [];
++
++    // A rider's strike: the side the client chose at the click (the cursor against the horse's heading
++    // as drawn, to the pixel); failing that, the cursor of the last movement input against the server's
++    // heading; dead level, the side last struck.
++    private static void ChooseMountedSide(Mobile m, CombatState s)
++    {
++        var side = _pressSide;
++        _pressSide = 0;
++        s.MountSide = 0;
++
++        if (!Config.MountedSideStrikes || !m.Mounted || s.Type != Protocol.AttackStrike || s.Scripted ||
++            !MordhuoMovement.TryGetController(m, out var c) || !c.State.HasHeading)
++        {
++            return;
++        }
++
++        var clicked = side;
++        var source = side != 0 ? "click" : "input";
++
++        if (side == 0 && (s.AimX != 0 || s.AimY != 0))
++        {
++            side = Math.Sign(Fixed.AngleDelta(Fixed.Angle(s.AimX, s.AimY), c.State.Heading));
++        }
++
++        if (side == 0)
++        {
++            source = "last";
++            side = _lastMountSide.TryGetValue(m, out var last) ? last : 1;
++        }
++
++        s.MountSide = Math.Sign(side);
++        _lastMountSide[m] = s.MountSide;
++        SideAim(m, s);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("mountside", MordhuoMovement.CurrentTick, m, null);
++            w.WriteNumber("side", s.MountSide);
++            w.WriteNumber("clicked", clicked);
++            w.WriteString("source", source);
++            w.WriteNumber("heading", c.State.Heading);
++            w.WriteNumber("aim", c.LastInput.HasAim ? Fixed.Angle(c.LastInput.AimX, c.LastInput.AimY) : -1);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // Square to the horse's heading on the strike's side, so the blade sweeps that flank as it turns.
++    private static void SideAim(Mobile m, CombatState s)
++    {
++        if (!MordhuoMovement.TryGetController(m, out var c) || !c.State.HasHeading)
++        {
++            return;
++        }
++
++        var radians = (c.State.Heading + s.MountSide * Fixed.FullTurn / 4) * (2 * Math.PI / Fixed.FullTurn);
++        s.AimX = (short)Math.Round(Math.Sin(radians) * Fixed.DirUnit);
++        s.AimY = (short)Math.Round(-Math.Cos(radians) * Fixed.DirUnit);
++    }
++
++    // An attack winding up turns toward the cursor no faster than its turn cap (AimTurn); the cursor's
++    // distance and body flag follow at once.
++    private static void TurnAim(Mobile m, CombatState s)
++    {
++        if (s.MountSide != 0)
++        {
++            SideAim(m, s);
++            return;
++        }
++
++        var cap = m.Mounted ? 0 : (s.Timing?.TurnCapDegreesPerSecond ?? 0) * Config.TurnCapScale;
++
++        if (cap <= 0 || s.AimX == 0 && s.AimY == 0 || !MordhuoMovement.TryGetController(m, out var c) || !c.LastInput.HasAim)
++        {
++            TrackAim(m, s);
++            return;
++        }
++
++        AimTurn.Step(s.AimX, s.AimY, c.LastInput.AimX, c.LastInput.AimY, cap, out s.AimX, out s.AimY);
++        s.AimDistance = c.LastInput.AimDistance;
++        s.AimBody = c.LastInput.AimBody;
++    }
++
 +    // An attack or parry points where the player aims; with no aim yet, along the facing.
 +    private static void TrackAim(Mobile m, CombatState s)
 +    {
@@ -80260,6 +81571,16 @@ index 000000000..e7be02b80
 +    internal static void SendAction(
 +        Mobile m, int group, int firstFrame, int lastFrame, int durationMs, bool slows, bool endAligned = false,
 +        bool facesAim = false, bool roots = false
++    ) =>
++        SendAction(m, group, firstFrame, lastFrame, durationMs, slows, endAligned, facesAim, roots, null);
++
++    // aim: an attack whose aim the owner's prediction must follow, turn-capped (its windup) or held
++    // (aimLocked, its release); otherwise the aim is free.
++    // mountPose: the frames are the mount's own animation (a rear), not the rider's.
++    private static void SendAction(
++        Mobile m, int group, int firstFrame, int lastFrame, int durationMs, bool slows, bool endAligned,
++        bool facesAim, bool roots, CombatState aim, bool aimLocked = false, bool mountPose = false, bool couched = false,
++        int fallHeight = 0, int fallMs = 0
 +    )
 +    {
 +        // Action frames are human animation groups; other bodies keep their classic animations.
@@ -80268,7 +81589,14 @@ index 000000000..e7be02b80
 +            return;
 +        }
 +
-+        if (m.Mounted && group != Protocol.ActionEnd)
++        // A rider's side strike plays its swing backwards, so it reads back to front with the sweep.
++        if (aim is { MountSide: not 0 } && Config.MountedSideReverseSwing && group != Protocol.ActionEnd && !mountPose)
++        {
++            firstFrame = LastFrame - firstFrame;
++            lastFrame = LastFrame - lastFrame;
++        }
++
++        if (m.Mounted && group != Protocol.ActionEnd && !mountPose)
 +        {
 +            MountedAction(ref group, ref firstFrame, ref lastFrame);
 +        }
@@ -80276,9 +81604,23 @@ index 000000000..e7be02b80
 +        var flags = (slows ? Protocol.ActionSlows : 0) |
 +                    (endAligned ? Protocol.ActionEndAligned : 0) |
 +                    (facesAim ? Protocol.ActionFacesAim : 0) |
-+                    (roots ? Protocol.ActionRoots : 0);
++                    (roots ? Protocol.ActionRoots : 0) |
++                    (mountPose ? Protocol.ActionMount : 0) |
++                    (couched ? Protocol.ActionCouched : 0);
 +
-+        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 1 + 1 + 1 + 2 + 1];
++        var cap = aim?.Timing == null || m.Mounted ? 0 : (int)Math.Round(aim.Timing.TurnCapDegreesPerSecond * Config.TurnCapScale);
++        var aimMode = aim == null ? Protocol.AimFree
++            : aimLocked ? Protocol.AimLocked
++            : cap > 0 ? Protocol.AimTurnCapped
++            : Protocol.AimFree;
++
++        // The ridden sprite (0x350 for horses) has only the rider's groups; a mount's own action is drawn
++        // from the creature's body, which has its full set (a horse rears on group 5).
++        var mountBody = mountPose && m.Mount is Mobile mountMobile ? mountMobile.Body.BodyID : 0;
++
++        var riderTurn = Config.MountedSideTurnsRider && m.Mounted ? aim?.MountSide ?? 0 : 0;
++
++        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 2 + 2 + 2 + 1 + 1 + 2];
 +        var writer = new SpanWriter(packet);
 +        writer.Write(Protocol.PacketId);
 +        writer.Write((ushort)packet.Length);
@@ -80289,6 +81631,14 @@ index 000000000..e7be02b80
 +        writer.Write((byte)lastFrame);
 +        writer.Write((ushort)durationMs);
 +        writer.Write((byte)flags);
++        writer.Write(aimMode);
++        writer.Write((ushort)Math.Clamp(cap, 0, ushort.MaxValue));
++        writer.Write(aim?.AimX ?? 0);
++        writer.Write(aim?.AimY ?? 0);
++        writer.Write((ushort)mountBody);
++        writer.Write((sbyte)riderTurn);
++        writer.Write((byte)Math.Clamp(fallHeight, 0, 255));
++        writer.Write((ushort)Math.Clamp(fallMs, 0, ushort.MaxValue));
 +
 +        foreach (var ns in m.Map.GetClientsInRange(m.Location))
 +        {
@@ -80384,6 +81734,8 @@ index 000000000..e7be02b80
 +        Flinch,
 +        Fumble,
 +        Stunned,
++        CouchLower,
++        Couched,
 +        Done
 +    }
 +
@@ -80413,6 +81765,7 @@ index 000000000..e7be02b80
 +        // An attack queued during the release, -1 when none.
 +        public int QueuedType = -1;
 +        public bool QueuedHeld;
++        public int QueuedSide;
 +
 +        // The item a throw windup will let go of.
 +        public Item ThrowItem;
@@ -80426,8 +81779,28 @@ index 000000000..e7be02b80
 +        // A fumble on its way back.
 +        public bool Rewinding;
 +
++        // Knocked from the saddle and down (Stunned), and getting up.
++        public bool Downed;
++
++        // A couch: the 7-frame swing frame the weapon is held at.
++        public int CouchFrame;
++        public bool Rising;
++
++        // A stun's breathing: the next sway is back out (StunBreath).
++        public bool BreathOut;
++
 +        // A stop on hit: the swing is rewinding from the contact (Mordhau bStopOnHit).
 +        public bool Stopped;
++
++        // A rider's strike: the flank it goes out to, 1 right, -1 left, 0 none (MountedSideStrikes).
++        public int MountSide;
++
++        // The nearest body a release's blade passed without striking, and why (DebugHits, telemetry).
++        public Mobile MissTarget;
++        public double MissDistance;
++        public double MissReach;
++        public double MissAngle;
++        public string MissReason;
 +
 +        // A draw: the bow or crossbow and its profile.
 +        public RangedProfile Ranged;
@@ -80459,12 +81832,20 @@ index 000000000..e7be02b80
 +            Combo = false;
 +            QueuedType = -1;
 +            QueuedHeld = false;
++            QueuedSide = 0;
 +            ThrowItem = null;
 +            FistBlock = false;
 +            Ranged = null;
 +            RangedWeapon = null;
 +            Rewinding = false;
++            Downed = false;
++            CouchFrame = 0;
++            Rising = false;
++            BreathOut = false;
 +            Stopped = false;
++            MountSide = 0;
++            MissTarget = null;
++            MissReason = null;
 +            WindupMs = 0;
 +            AimX = 0;
 +            AimY = 0;
@@ -81937,10 +83318,10 @@ index 000000000..a5e156fff
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..95eb985a6
+index 000000000..771f1d2e7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,232 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -81992,6 +83373,12 @@ index 000000000..95eb985a6
 +    /// </summary>
 +    public static double ManaRegenMultiplier { get; private set; }
 +
++    /// <summary>
++    /// Minutes an item left on the ground lasts before it decays: dropped, thrown or knocked-away gear,
++    /// spent arrows, loot nobody took (Captain, 2026-10-13: trash cleanup). UO's own is an hour.
++    /// </summary>
++    public static double GroundDecayMinutes { get; private set; }
++
 +    public static void Configure()
 +    {
 +        SkillGainPerUse = ServerConfiguration.GetOrUpdateSetting("mordhuo.skillGainPerUse", 5.0);
@@ -82001,15 +83388,27 @@ index 000000000..95eb985a6
 +        ResetStatsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetStatsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
 +        ManaRegenMultiplier = ServerConfiguration.GetOrUpdateSetting("mordhuo.manaRegenMultiplier", 3.0);
++        GroundDecayMinutes = ServerConfiguration.GetOrUpdateSetting("mordhuo.groundDecayMinutes", 20.0);
++
++        // Read whenever an item's decay is scheduled, so it must be set before the world loads.
++        if (GroundDecayMinutes > 0)
++        {
++            Item.DefaultDecayTime = TimeSpan.FromMinutes(GroundDecayMinutes);
++        }
++
++        // A step closes the bank (Mobile.Move), after which it refuses every use; tell the client too,
++        // so its window closes instead of lingering, unusable, after the player walks off.
++        Items.BankBox.SendDeleteOnClose = true;
 +
 +        logger.Information(
-+            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, stats reset on death {StatReset}, guards {Guards}, mana regen x{Mana}",
++            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, stats reset on death {StatReset}, guards {Guards}, mana regen x{Mana}, ground items decay after {Decay} min",
 +            SkillGainPerUse,
 +            StatCap,
 +            ResetSkillsOnDeath,
 +            ResetStatsOnDeath,
 +            GuardsEnabled ? "on" : "off",
-+            ManaRegenMultiplier
++            ManaRegenMultiplier,
++            Item.DefaultDecayTime.TotalMinutes
 +        );
 +    }
 +
@@ -82329,10 +83728,10 @@ index 000000000..ab3ec1fa1
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..7e056f604
+index 000000000..430976c62
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,264 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -82465,7 +83864,11 @@ index 000000000..7e056f604
 +                }
 +            case Protocol.AttackPress:
 +                {
-+                    Combat.MordhuoCombat.OnAttackPress(from, reader.ReadByte());
++                    var type = reader.ReadByte();
++
++                    // Appended: a rider's strike flank, chosen by the client at the click.
++                    var side = reader.Remaining > 0 ? (sbyte)reader.ReadByte() : (sbyte)0;
++                    Combat.MordhuoCombat.OnAttackPress(from, type, side);
 +                    break;
 +                }
 +            case Protocol.AttackRelease:
@@ -82486,6 +83889,11 @@ index 000000000..7e056f604
 +            case Protocol.DropHeld:
 +                {
 +                    Combat.MordhuoCombat.OnDropHeld(from);
++                    break;
++                }
++            case Protocol.Couch:
++                {
++                    Combat.MordhuoCombat.OnCouch(from);
 +                    break;
 +                }
 +            case Protocol.AttackParry:
@@ -82590,10 +83998,10 @@ index 000000000..7e056f604
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..a6c3105f0
+index 000000000..6dd2f69ff
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,479 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -82630,6 +84038,17 @@ index 000000000..a6c3105f0
 +    private MovementState _state;
 +    private Map _map;
 +    private MovementInput _lastInput;
++
++    // Mounted as of the last tick: a ride's start tells the rider how to couch.
++    private bool _wasMounted;
++
++    // Mounted and in war mode as of the last tick: the mount whinnies as the rider goes to war.
++    private bool _wasRiledUp;
++
++    /// <summary>Last tick's velocity before other bodies bent it (StepResult.IntendedVX), for trampling.</summary>
++    public long IntendedVX { get; private set; }
++
++    public long IntendedVY { get; private set; }
 +    private readonly BodyCircle[] _bodies = new BodyCircle[MaxBodies];
 +    private int _bodyCount;
 +    private ushort _ackSeq;
@@ -82668,6 +84087,29 @@ index 000000000..a6c3105f0
 +    {
 +        _state.VX += vx;
 +        _state.VY += vy;
++    }
++
++    /// <summary>A ridden mount stopped dead as by running into a wall at a gallop (the sim's crash): it can only turn until it settles.</summary>
++    public void ForceCrash()
++    {
++        if (_state.HasHeading && MordhuoMovement.TickParams.MountCrashTicks > 0)
++        {
++            _state.CrashTicks = MordhuoMovement.TickParams.MountCrashTicks;
++            _state.VX = 0;
++            _state.VY = 0;
++        }
++    }
++
++    /// <summary>Slows to at most this speed (1/2^20 tile per tick) without turning; the input builds speed back up.</summary>
++    public void CapSpeed(long max)
++    {
++        var speed = Fixed.Length(_state.VX, _state.VY);
++
++        if (speed > max && speed > 0)
++        {
++            _state.VX = _state.VX * max / speed;
++            _state.VY = _state.VY * max / speed;
++        }
 +    }
 +
 +    public void Tick(uint tick)
@@ -82710,6 +84152,22 @@ index 000000000..a6c3105f0
 +            // Whether the rider is mounted is the server's to say, never the client's.
 +            input.Mounted = _mobile.Mounted;
 +
++            if (input.Mounted && !_wasMounted)
++            {
++                Combat.MordhuoCombat.OnMounted(_mobile);
++            }
++
++            _wasMounted = input.Mounted;
++
++            var riledUp = input.Mounted && _mobile.Warmode;
++
++            if (riledUp && !_wasRiledUp)
++            {
++                Combat.MordhuoCombat.OnMountRiledUp(_mobile);
++            }
++
++            _wasRiledUp = riledUp;
++
 +            ApplyFatigue(ref input);
 +
 +            Combat.MordhuoCombat.ShapeInput(_mobile, ref input);
@@ -82718,6 +84176,7 @@ index 000000000..a6c3105f0
 +
 +        ApplyFacing();
 +        UpdateRunning();
++        Combat.MordhuoCombat.CheckTrample(_mobile, this, tick);
 +        Combat.MordhuoCombat.RegenStamina(_mobile, this, tick);
 +        SendSnapshots(tick);
 +    }
@@ -82786,10 +84245,17 @@ index 000000000..a6c3105f0
 +    {
 +        var before = _state;
 +        var result = MovementSim.Step(ref _state, input, MordhuoMovement.TickParams, _provider, _bodies.AsSpan(0, _bodyCount));
++        IntendedVX = result.IntendedVX;
++        IntendedVY = result.IntendedVY;
 +
 +        if (result.DodgeStarted)
 +        {
 +            Combat.MordhuoCombat.OnDodge(_mobile);
++        }
++
++        if (result.MountCrashStarted)
++        {
++            Combat.MordhuoCombat.OnMountCrash(_mobile);
 +        }
 +
 +        if (result.StepDir < 0)
@@ -82863,8 +84329,10 @@ index 000000000..a6c3105f0
 +
 +    private void UpdateRunning()
 +    {
-+        // A capped walk can round a hair above walk speed; 5 % margin.
-+        var walk = MordhuoMovement.TickParams.WalkSpeed;
++        // A capped walk can round a hair above walk speed; 5 % margin. A mount walks at its own,
++        // faster walk, which still lets stamina regenerate; only its gallop counts as running.
++        var p = MordhuoMovement.TickParams;
++        var walk = _mobile.Mounted ? p.WalkSpeed * p.MountModifier / 1000 : p.WalkSpeed;
 +        var running = Fixed.Length(_state.VX, _state.VY) > walk + walk / 20;
 +
 +        if (running == IsRunning)
@@ -82944,7 +84412,7 @@ index 000000000..a6c3105f0
 +
 +    private void SendSnapshots(uint tick)
 +    {
-+        const int length = 3 + 1 + 4 + 1 + 2 + 4 + 8 + 8 + 1 + 4 + 4 + 1 + 1 + 1 + 2 + 2;
++        const int length = 3 + 1 + 4 + 1 + 2 + 4 + 8 + 8 + 1 + 4 + 4 + 1 + 1 + 1 + 2 + 2 + 2 + 1 + 1;
 +
 +        byte flags = 0;
 +
@@ -82995,6 +84463,11 @@ index 000000000..a6c3105f0
 +        writer.Write((byte)_state.DodgeCooldown);
 +        writer.Write(_state.DodgeDirX);
 +        writer.Write(_state.DodgeDirY);
++
++        // Appended: a ridden mount's heading and crash, for the same exact replay.
++        writer.Write((ushort)_state.Heading);
++        writer.Write((byte)(_state.HasHeading ? 1 : 0));
++        writer.Write((byte)Math.Min(255, _state.CrashTicks));
 +    }
 +
 +    /// <summary>The simulation's tile always equals the mobile's, so the engine's own walk check answers.</summary>

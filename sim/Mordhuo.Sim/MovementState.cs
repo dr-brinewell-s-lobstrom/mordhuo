@@ -24,6 +24,14 @@ public struct MovementState
 
     public short DodgeDirY;
 
+    /// <summary>A ridden mount's heading (binary angle, Fixed.FullTurn), valid while HasHeading.</summary>
+    public int Heading;
+
+    public bool HasHeading;
+
+    /// <summary>Ticks a mount still stands stopped after running into something at a gallop.</summary>
+    public int CrashTicks;
+
     public int TileX => Fixed.Tile(X);
 
     public int TileY => Fixed.Tile(Y);
@@ -76,6 +84,12 @@ public struct MovementInput
     ///     host sets it from the mobile's own mount (the server never takes the client's word).
     /// </summary>
     public bool Mounted;
+
+    /// <summary>
+    ///     The rider holds a couched lance: the mount turns MountCouchTurnFactor times slower. Not sent:
+    ///     the server sets it from the rider's combat state, the client from the couch action's flag.
+    /// </summary>
+    public bool Couched;
 
     public bool HasDirection => DirX != 0 || DirY != 0;
 
@@ -138,4 +152,15 @@ public struct StepResult
 
     /// <summary>A dodge started this tick (the host charges its stamina).</summary>
     public bool DodgeStarted;
+
+    /// <summary>A mount ran into something at a gallop this tick (the host rears it and makes it neigh).</summary>
+    public bool MountCrashStarted;
+
+    /// <summary>
+    ///     This tick's velocity before other bodies bent it (CollideBodies): what the mobile was moving
+    ///     at when it met them, for the host's trample, which the bend would otherwise hide.
+    /// </summary>
+    public long IntendedVX;
+
+    public long IntendedVY;
 }

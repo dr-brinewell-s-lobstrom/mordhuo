@@ -22,7 +22,10 @@ public static class Protocol
     /// </summary>
     public const byte MoveInput = 0x01;
 
-    /// <summary>Client → server: [u8 attack type]. War mode only; see AttackStrike etc.</summary>
+    /// <summary>
+    ///     Client → server: [u8 attack type], then appended [i8 side: a rider's strike flank, -1 left,
+    ///     1 right, 0 none, chosen at the click]. War mode only; see AttackStrike etc.
+    /// </summary>
     public const byte AttackPress = 0x02;
 
     /// <summary>Client → server: no payload. The attack button went up: fires a charging strike.</summary>
@@ -50,6 +53,9 @@ public static class Protocol
     /// <summary>Client → server: no payload (G). Drops the item in hand, weapon first, then shield.</summary>
     public const byte DropHeld = 0x07;
 
+    /// <summary>Client → server: — (F: couch the lance on a galloping mount, or lift it).</summary>
+    public const byte Couch = 0x08;
+
     public const byte AttackStrike = 0;
     public const byte AttackStab = 1;
     public const byte AttackOverhead = 2;
@@ -57,7 +63,12 @@ public static class Protocol
     /// <summary>
     ///     Server → client: [u32 serial][u8 group, 0xFF = end][u8 first frame][u8 last frame]
     ///     [u16 duration ms][u8 flags: bit0 slows movement, bit1 end-aligned, bit2 holds facing on
-    ///     the aim]. Plays the frames of an animation group over the duration (backwards when
+    ///     the aim], then appended [u8 aim mode][u16 turn cap, degrees a second][i16 aim x][i16 aim y]
+    ///     (AimFree and the rest)[u16 mount body: for ActionMount, the creature body whose frames to draw,
+    ///     0 for the mount's own][i8 rider turn: octants the rider is drawn turned from the mount's facing,
+    ///     clockwise positive (a mounted side strike)][u8 fall height in pixels][u16 fall ms: the body is
+    ///     drawn dropping from that height to the ground over that time, knocked from the saddle; with
+    ///     the height's top bit set, a hop up to that height and back over that time]. Plays the frames of an animation group over the duration (backwards when
     ///     first > last), then holds the last until the next Action for that mobile. Evenly spread
     ///     by default; end-aligned puts the first frame at the start and the last exactly at the end
     ///     (a windup arriving at its pose). Each phase of an attack, parry or flinch is one Action.
@@ -102,6 +113,22 @@ public static class Protocol
 
     /// <summary>While the action shows, the mobile can't move (a stun): clients don't predict movement.</summary>
     public const byte ActionRoots = 0x08;
+
+    /// <summary>The frames are the mount's, not the rider's (a horse rearing); the rider's pose is untouched.</summary>
+    public const byte ActionMount = 0x10;
+
+    /// <summary>The rider holds a couched lance: the mount turns slower (MovementInput.Couched).</summary>
+    public const byte ActionCouched = 0x20;
+
+    /// <summary>
+    ///     Action aim modes, for the owner's prediction: the aim follows the cursor; it turns toward
+    ///     the cursor from the given aim at no more than the turn cap (a windup, AimTurn); or it is
+    ///     held on the given aim (a release).
+    /// </summary>
+    public const byte AimFree = 0;
+
+    public const byte AimTurnCapped = 1;
+    public const byte AimLocked = 2;
 
     /// <summary>
     ///     Server → client: [u16 version][u8 ticks/s][u8 n][n × i32 MovementParams]
