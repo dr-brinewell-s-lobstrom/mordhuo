@@ -18,7 +18,22 @@ public static class Fixed
     /// <summary>Binary angle: a full turn is 65536.</summary>
     public const int FullTurn = 65536;
 
-    public const int TicksPerSecond = 30;
+    /// <summary>
+    ///     Simulation steps a second: 30 by default, 60 allowed. Chosen by the server at startup and
+    ///     sent to the client in Welcome; both must use the same rate, and every per-tick quantity
+    ///     (TickParams, timings converted from ms) must be derived after it is set.
+    /// </summary>
+    public static int TicksPerSecond { get; private set; } = 30;
+
+    public static void SetTicksPerSecond(int ticksPerSecond)
+    {
+        if (ticksPerSecond is not (30 or 60))
+        {
+            throw new ArgumentOutOfRangeException(nameof(ticksPerSecond), ticksPerSecond, "30 or 60 ticks a second");
+        }
+
+        TicksPerSecond = ticksPerSecond;
+    }
 
     public static int Tile(long pos) => (int)(pos >> Shift);
 

@@ -1,10 +1,10 @@
-From 8f4483af961a393979d927046951f9c77f64ff47 Mon Sep 17 00:00:00 2001
+From e0e700ea1b6541ea8f435b415cbb66e8796dd83d Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 13 Oct 2026 21:32:29 -0700
+Date: Wed, 14 Oct 2026 11:30:05 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 59 commits on the mordhuo branch.
+Squashed from 60 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -21,25 +21,30 @@ Squashed from 59 commits on the mordhuo branch.
  .../Game/GameObjects/Views/MobileView.cs      |  67 +-
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  53 ++
- .../Game/Managers/MordhuoMovement.cs          | 710 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 731 ++++++++++++++++++
+ .../Game/Managers/MordhuoPerf.cs              | 176 +++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 +++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 261 +++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 381 +++++++++
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
- src/ClassicUO.Client/Game/Scenes/GameScene.cs |   6 +-
+ src/ClassicUO.Client/Game/Scenes/GameScene.cs |   8 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 391 +++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  src/ClassicUO.Client/Game/World.cs            |   3 +
+ src/ClassicUO.Client/GameController.cs        |   5 +
  src/ClassicUO.Client/Main.cs                  |  83 +-
+ src/ClassicUO.Client/Network/NetClient.cs     |   2 +-
  .../Network/PacketHandlers.cs                 |  39 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
+ .../Network/Socket/TcpSocketWrapper.cs        |   2 +
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 28 files changed, 3071 insertions(+), 29 deletions(-)
+ 32 files changed, 3398 insertions(+), 30 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPerf.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
@@ -1328,10 +1333,10 @@ index 000000000..890948fdf
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..56bd4e052
+index 000000000..87eb5d392
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,710 @@
+@@ -0,0 +1,731 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1357,7 +1362,7 @@ index 000000000..56bd4e052
 +{
 +    internal static class MordhuoMovement
 +    {
-+        private const double TickMs = 1000.0 / Fixed.TicksPerSecond;
++        private static double TickMs => 1000.0 / Fixed.TicksPerSecond;
 +
 +        // Inputs kept for replay, indexed by sequence. Far more than any round trip needs.
 +        private const int HistorySize = 256;
@@ -1426,6 +1431,9 @@ index 000000000..56bd4e052
 +                case Protocol.Snapshot:
 +                    OnSnapshot(world, ref p);
 +                    break;
++                case Protocol.ObserverBatch:
++                    MordhuoRemoteMovement.OnBatch(world, ref p);
++                    break;
 +                case Protocol.Action:
 +                    OnAction(world, ref p);
 +                    break;
@@ -1446,10 +1454,16 @@ index 000000000..56bd4e052
 +            ushort version = p.ReadUInt16BE();
 +            byte ticksPerSecond = p.ReadUInt8();
 +
-+            if (version != Protocol.Version || ticksPerSecond != Fixed.TicksPerSecond)
++            if (version != Protocol.Version || ticksPerSecond is not (30 or 60))
 +            {
-+                Log.Error($"MORDHUO: server speaks movement protocol {version} at {ticksPerSecond} Hz; client expects {Protocol.Version} at {Fixed.TicksPerSecond} Hz");
++                Log.Error($"MORDHUO: server speaks movement protocol {version} at {ticksPerSecond} Hz; client speaks {Protocol.Version} at 30 or 60 Hz");
 +                return;
++            }
++
++            // The server's rate, before anything per-tick is derived from it.
++            if (ticksPerSecond != Fixed.TicksPerSecond)
++            {
++                Fixed.SetTicksPerSecond(ticksPerSecond);
 +            }
 +
 +            int count = p.ReadUInt8();
@@ -1485,7 +1499,7 @@ index 000000000..56bd4e052
 +                Active = true;
 +            }
 +
-+            Log.Info($"MORDHUO: continuous movement on (walk {_rawParams.WalkSpeed / 1000.0} tiles/s, run {_rawParams.RunSpeed / 1000.0} tiles/s)");
++            Log.Info($"MORDHUO: continuous movement on at {Fixed.TicksPerSecond} Hz (walk {_rawParams.WalkSpeed / 1000.0} tiles/s, run {_rawParams.RunSpeed / 1000.0} tiles/s)");
 +        }
 +
 +        // WASD moves, so typing needs Enter first (ClassicUO's "activate chat after Enter" option).
@@ -1554,6 +1568,8 @@ index 000000000..56bd4e052
 +                authoritative.CrashTicks = p.ReadUInt8();
 +            }
 +
++            MordhuoPerf.OnSnapshot(serial == world.Player.Serial);
++
 +            if (serial != world.Player.Serial)
 +            {
 +                MordhuoRemoteMovement.OnSnapshot(
@@ -1570,6 +1586,8 @@ index 000000000..56bd4e052
 +                );
 +                return;
 +            }
++
++            MordhuoRemoteMovement.ObserveClock(tick);
 +
 +            ushort pending = (ushort)(_seq - ack);
 +
@@ -1880,9 +1898,17 @@ index 000000000..56bd4e052
 +            }
 +
 +            Present(world, _accumulator / TickMs);
-+            MordhuoRemoteMovement.Present(world, _rawParams.WalkSpeed / 1000.0, RunPoseSpeedFactor);
 +            MordhuoProjectiles.Update(world);
 +            MordhuoInputFeed.Pump();
++        }
++
++        /// <summary>Places the other players for the frame about to be drawn (once a frame, not once an update).</summary>
++        public static void PresentRemote(World world)
++        {
++            if (Active && _rawParams != null)
++            {
++                MordhuoRemoteMovement.Present(world, _rawParams.WalkSpeed / 1000.0, RunPoseSpeedFactor);
++            }
 +        }
 +
 +        private static void SendInput(ushort seq, in MovementInput input)
@@ -2039,6 +2065,188 @@ index 000000000..56bd4e052
 +                newZ = nz;
 +                return ok;
 +            }
++        }
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoPerf.cs b/src/ClassicUO.Client/Game/Managers/MordhuoPerf.cs
+new file mode 100644
+index 000000000..823221ca1
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoPerf.cs
+@@ -0,0 +1,176 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO client performance log for the netcode study (MORDHUO.md, Netcode study). With the
++// environment variable MORDHUO_PERF=1, once a second a CSV row beside the exe
++// (mordhuo-perf-*.csv): frames drawn, the time the game loop spent updating and drawing (work, not
++// waiting for the frame), the worst gap between two frames, bytes and packets received, how far
++// behind the socket was, MORDHUO snapshots received and mobiles drawn from them. Off by default.
++
++using System;
++using System.Diagnostics;
++using System.Globalization;
++using System.IO;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoPerf
++    {
++        public static readonly bool Enabled = Environment.GetEnvironmentVariable("MORDHUO_PERF") == "1";
++
++        private static string _path;
++        private static long _secondStarted;
++        private static long _updateStarted;
++        private static long _drawStarted;
++        private static long _lastDrawEnded;
++
++        private static int _frames;
++        private static int _updates;
++        private static double _updateMs;
++        private static double _updateMaxMs;
++        private static double _drawMs;
++        private static double _drawMaxMs;
++        private static double _frameGapMaxMs;
++        private static long _bytesIn;
++        private static int _reads;
++        private static int _readsFull;
++        private static int _backlogMax;
++        private static int _snapshots;
++        private static int _ownSnapshots;
++        private static TimeSpan _lastGcPause;
++
++        public static void UpdateStart()
++        {
++            if (!Enabled)
++            {
++                return;
++            }
++
++            long now = Stopwatch.GetTimestamp();
++            _updateStarted = now;
++
++            if (_secondStarted == 0)
++            {
++                _secondStarted = now;
++            }
++            else if (Stopwatch.GetElapsedTime(_secondStarted, now).TotalMilliseconds >= 1000)
++            {
++                Write();
++                _secondStarted = now;
++            }
++        }
++
++        public static void UpdateEnd()
++        {
++            if (!Enabled)
++            {
++                return;
++            }
++
++            double ms = Stopwatch.GetElapsedTime(_updateStarted).TotalMilliseconds;
++            _updates++;
++            _updateMs += ms;
++            _updateMaxMs = Math.Max(_updateMaxMs, ms);
++        }
++
++        public static void DrawStart()
++        {
++            if (Enabled)
++            {
++                _drawStarted = Stopwatch.GetTimestamp();
++            }
++        }
++
++        public static void DrawEnd()
++        {
++            if (!Enabled)
++            {
++                return;
++            }
++
++            long now = Stopwatch.GetTimestamp();
++            double ms = Stopwatch.GetElapsedTime(_drawStarted, now).TotalMilliseconds;
++            _frames++;
++            _drawMs += ms;
++            _drawMaxMs = Math.Max(_drawMaxMs, ms);
++
++            if (_lastDrawEnded != 0)
++            {
++                _frameGapMaxMs = Math.Max(_frameGapMaxMs, Stopwatch.GetElapsedTime(_lastDrawEnded, now).TotalMilliseconds);
++            }
++
++            _lastDrawEnded = now;
++        }
++
++        /// <summary>One socket read: what was waiting, what fitted in the buffer.</summary>
++        public static void OnRead(int available, int read, int bufferLength)
++        {
++            if (!Enabled)
++            {
++                return;
++            }
++
++            _reads++;
++            _bytesIn += read;
++            _backlogMax = Math.Max(_backlogMax, available);
++
++            if (available >= bufferLength)
++            {
++                _readsFull++;
++            }
++        }
++
++        public static void OnSnapshot(bool own, int count = 1)
++        {
++            if (!Enabled)
++            {
++                return;
++            }
++
++            if (own)
++            {
++                _ownSnapshots += count;
++            }
++            else
++            {
++                _snapshots += count;
++            }
++        }
++
++        private static void Write()
++        {
++            try
++            {
++                if (_path == null)
++                {
++                    _path = Path.Combine(CUOEnviroment.ExecutablePath, $"mordhuo-perf-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
++                    File.WriteAllText(
++                        _path,
++                        "unixMs,frames,updates,updateMs,updateMaxMs,drawMs,drawMaxMs,frameGapMaxMs,bytesIn,reads,readsFull,backlogMax,snapshots,ownSnapshots,tracked,mobiles,gcPauseMs\n"
++                    );
++                }
++
++                int tracked = MordhuoRemoteMovement.TrackedCount;
++                int mobiles = Client.Game?.UO.World?.Mobiles.Count ?? 0;
++                long unix = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
++                TimeSpan gcPause = GC.GetTotalPauseDuration();
++                double gcMs = (gcPause - _lastGcPause).TotalMilliseconds;
++                _lastGcPause = gcPause;
++
++                File.AppendAllText(
++                    _path,
++                    string.Create(
++                        CultureInfo.InvariantCulture,
++                        $"{unix},{_frames},{_updates},{_updateMs:F2},{_updateMaxMs:F2},{_drawMs:F2},{_drawMaxMs:F2},{_frameGapMaxMs:F1},{_bytesIn},{_reads},{_readsFull},{_backlogMax},{_snapshots},{_ownSnapshots},{tracked},{mobiles},{gcMs:F1}\n"
++                    )
++                );
++            }
++            catch (IOException)
++            {
++            }
++
++            _frames = _updates = _reads = _readsFull = _backlogMax = _snapshots = _ownSnapshots = 0;
++            _updateMs = _updateMaxMs = _drawMs = _drawMaxMs = _frameGapMaxMs = 0;
++            _bytesIn = 0;
 +        }
 +    }
 +}
@@ -2202,7 +2410,7 @@ index 000000000..0f10430b6
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..d1e68b397
+index 000000000..e38d67e6e
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 @@ -0,0 +1,432 @@
@@ -2229,7 +2437,7 @@ index 000000000..d1e68b397
 +{
 +    internal static class MordhuoProjectiles
 +    {
-+        private const double TickMs = 1000.0 / Fixed.TicksPerSecond;
++        private static double TickMs => 1000.0 / Fixed.TicksPerSecond;
 +
 +        // The shadow: the item's silhouette in black (hue 1), multiplied onto the ground.
 +        private const ushort ShadowHue = 1;
@@ -2640,40 +2848,52 @@ index 000000000..d1e68b397
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 new file mode 100644
-index 000000000..8a0fa5b25
+index 000000000..88e47dba8
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,381 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement for other players (MORDHUO.md Phase 2, 2.5).
 +//
-+// The server sends every MORDHUO-moved mobile's exact position, velocity and facing to nearby
-+// MORDHUO clients every tick. Each mobile is drawn a fixed delay behind the newest data,
-+// interpolating between the two snapshots around that moment, so motion stays smooth even though
-+// snapshots arrive at 30 Hz with jitter. While a mobile is tracked its classic tile steps (0x77)
-+// are ignored. A mobile whose snapshots stop (out of range, or no longer MORDHUO-moved) is handed
-+// back to ClassicUO.
++// The server sends nearby MORDHUO-moved mobiles' position, velocity and facing: since protocol 6 in
++// one ObserverBatch a tick, each mobile every tick when near, every few ticks when far, and only on a
++// change (plus a heartbeat) when it stands still. Each mobile is drawn a delay behind the newest data,
++// interpolating between the two snapshots around that moment; the delay follows the mobile's cadence
++// and the jitter measured on the connection, so it is as short as the link allows (70 ms at 30 Hz on
++// a clean link, as before). While a mobile is tracked its classic tile steps (0x77) are ignored. A
++// mobile whose snapshots stop (out of range, or no longer MORDHUO-moved) is handed back to ClassicUO.
 +
 +using System;
 +using System.Collections.Generic;
 +using ClassicUO.Game.Data;
 +using ClassicUO.Game.GameObjects;
++using ClassicUO.IO;
 +using Mordhuo.Sim;
 +
 +namespace ClassicUO.Game.Managers
 +{
 +    internal static class MordhuoRemoteMovement
 +    {
-+        private const double TickMs = 1000.0 / Fixed.TicksPerSecond;
++        private static double TickMs => 1000.0 / Fixed.TicksPerSecond;
 +
-+        // Behind the newest snapshot by two of them at 30 Hz: absorbs one late packet.
-+        private const double InterpolationDelayMs = 70;
++        // Behind the newest snapshot by one cadence, plus the larger of the measured jitter and another
++        // cadence, plus this margin: 33 + 33 + 4 = 70 ms at 30 Hz on a clean link.
++        private const double DelayMarginMs = 4;
++
++        // Measured jitter decays this fast once the link calms down, and is never trusted above the cap.
++        private const double JitterDecayMsPerSecond = 5;
++        private const double MaxJitterMs = 250;
++
++        // How quickly a track's delay moves to a new target (a mobile crossing from far to near), as a
++        // share of its cadence per ms of frame time.
++        private const double DelaySlewPerMs = 0.02;
 +
 +        // When data runs out, keep moving on the last velocity this long, then hold.
 +        private const double MaxExtrapolationTicks = 3;
 +
-+        private const uint DropAfterMs = 1500;
++        // Over the server's heartbeat for players standing still (1 s), with room for a slow link.
++        private const uint DropAfterMs = 2500;
 +        private const int BufferSize = 16;
 +        private const float HalfTilePixels = 22f;
 +
@@ -2695,6 +2915,11 @@ index 000000000..8a0fa5b25
 +            public int Count;
 +            public uint LastReceived;
 +
++            // Ticks between this mobile's updates while it moves (1 near, the far cadence beyond), and
++            // how far behind the newest data it is drawn.
++            public int Cadence = 1;
++            public double DelayMs = -1;
++
 +            // Where it was last drawn: what the local player sees, so what local prediction collides with.
 +            public long DrawnX;
 +            public long DrawnY;
@@ -2708,7 +2933,14 @@ index 000000000..8a0fa5b25
 +        private static double _clockOffsetMs;
 +        private static bool _clockKnown;
 +
++        // How late snapshots arrive against that clock: a decaying maximum.
++        private static double _jitterMs;
++        private static uint _lastJitterTime;
++        private static uint _lastPresent;
++
 +        public static bool IsTracked(uint serial) => _tracks.ContainsKey(serial);
++
++        public static int TrackedCount => _tracks.Count;
 +
 +        public static bool TryGetDrawnPosition(uint serial, out long x, out long y)
 +        {
@@ -2728,9 +2960,14 @@ index 000000000..8a0fa5b25
 +        {
 +            _tracks.Clear();
 +            _clockKnown = false;
++            _jitterMs = 0;
 +        }
 +
-+        public static void OnSnapshot(World world, uint serial, byte flags, uint tick, long x, long y, int z, int vx, int vy, int facing)
++        /// <summary>
++        ///     One arrival stamped with a server tick: the player's own snapshot or a batch. Keeps the
++        ///     clock that maps server ticks to local time, and the jitter around it.
++        /// </summary>
++        public static void ObserveClock(uint tick)
 +        {
 +            uint now = Time.Ticks;
 +            double offset = now - tick * TickMs;
@@ -2744,6 +2981,63 @@ index 000000000..8a0fa5b25
 +            {
 +                _clockOffsetMs += (offset - _clockOffsetMs) * 0.002;
 +            }
++
++            _jitterMs = Math.Max(0, _jitterMs - (now - _lastJitterTime) * JitterDecayMsPerSecond / 1000.0);
++            _jitterMs = Math.Min(MaxJitterMs, Math.Max(_jitterMs, offset - _clockOffsetMs));
++            _lastJitterTime = now;
++        }
++
++        /// <summary>An ObserverBatch (Protocol.ObserverBatch): the mobiles due an update this tick.</summary>
++        public static void OnBatch(World world, ref StackDataReader p)
++        {
++            uint tick = p.ReadUInt32BE();
++            int far = Math.Max(1, (int)p.ReadUInt8());
++            int count = p.ReadUInt16BE();
++
++            if (!MordhuoMovement.Active || world.Player == null)
++            {
++                return;
++            }
++
++            ObserveClock(tick);
++            MordhuoPerf.OnSnapshot(false, count);
++
++            for (int i = 0; i < count && p.Remaining >= Protocol.BatchEntryLength; i++)
++            {
++                uint serial = p.ReadUInt32BE();
++                byte flags = p.ReadUInt8();
++                long x = (long)p.ReadUInt32BE() << Protocol.BatchShift;
++                long y = (long)p.ReadUInt32BE() << Protocol.BatchShift;
++                int z = p.ReadInt8();
++                int vx = p.ReadInt16BE() << Protocol.BatchShift;
++                int vy = p.ReadInt16BE() << Protocol.BatchShift;
++
++                Add(
++                    world,
++                    serial,
++                    (byte)(flags & 0x07),
++                    tick,
++                    x,
++                    y,
++                    z,
++                    vx,
++                    vy,
++                    (flags >> Protocol.BatchFacingShift) & 7,
++                    (flags & Protocol.BatchFar) != 0 ? far : 1
++                );
++            }
++        }
++
++        /// <summary>A full snapshot of another mobile (0x81), from a server running without batches.</summary>
++        public static void OnSnapshot(World world, uint serial, byte flags, uint tick, long x, long y, int z, int vx, int vy, int facing)
++        {
++            ObserveClock(tick);
++            Add(world, serial, flags, tick, x, y, z, vx, vy, facing, 1);
++        }
++
++        private static void Add(World world, uint serial, byte flags, uint tick, long x, long y, int z, int vx, int vy, int facing, int cadence)
++        {
++            uint now = Time.Ticks;
 +
 +            if (!_tracks.TryGetValue(serial, out Track track))
 +            {
@@ -2765,6 +3059,7 @@ index 000000000..8a0fa5b25
 +            }
 +
 +            track.LastReceived = now;
++            track.Cadence = cadence;
 +            var snap = new Snap { Tick = tick, X = x, Y = y, Z = z, VX = vx, VY = vy, Facing = facing, Flags = flags };
 +
 +            // Snapshots arrive in order over TCP; anything older than the newest is a stale duplicate.
@@ -2773,6 +3068,24 @@ index 000000000..8a0fa5b25
 +                return;
 +            }
 +
++            // A mobile standing still isn't repeated. When it sets off again, it was where it stood until
++            // the tick before: hold it there rather than sliding across the whole silent gap.
++            if (track.Count > 0)
++            {
++                Snap last = track.Snaps[track.Count - 1];
++
++                if (last.VX == 0 && last.VY == 0 && (int)(tick - last.Tick) > cadence * 2)
++                {
++                    last.Tick = tick - (uint)cadence;
++                    Push(track, last);
++                }
++            }
++
++            Push(track, snap);
++        }
++
++        private static void Push(Track track, in Snap snap)
++        {
 +            if (track.Count == BufferSize)
 +            {
 +                Array.Copy(track.Snaps, 1, track.Snaps, 0, BufferSize - 1);
@@ -2784,13 +3097,14 @@ index 000000000..8a0fa5b25
 +
 +        public static void Present(World world, double walkTilesPerSecond, double runPoseFactor)
 +        {
++            uint now = Time.Ticks;
++            uint elapsed = Math.Min(now - _lastPresent, 250u);
++            _lastPresent = now;
++
 +            if (_tracks.Count == 0)
 +            {
 +                return;
 +            }
-+
-+            uint now = Time.Ticks;
-+            double renderTick = (now - _clockOffsetMs - InterpolationDelayMs) / TickMs;
 +
 +            foreach (var (serial, track) in _tracks)
 +            {
@@ -2812,6 +3126,20 @@ index 000000000..8a0fa5b25
 +                    continue;
 +                }
 +
++                double cadenceMs = track.Cadence * TickMs;
++                double target = cadenceMs + Math.Max(_jitterMs, cadenceMs) + DelayMarginMs;
++
++                if (track.DelayMs < 0)
++                {
++                    track.DelayMs = target;
++                }
++                else
++                {
++                    double step = elapsed * DelaySlewPerMs * cadenceMs;
++                    track.DelayMs += Math.Clamp(target - track.DelayMs, -step, step);
++                }
++
++                double renderTick = (now - _clockOffsetMs - track.DelayMs) / TickMs;
 +                Sample(track, renderTick, out long x, out long y, out Snap at);
 +                Apply(world, mobile, x, y, at, walkTilesPerSecond, runPoseFactor);
 +                track.DrawnX = x;
@@ -2932,7 +3260,7 @@ index be688af83..803e3ad72 100644
              bool isGM = _world.Player.Graphic == 0x03DB;
  
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameScene.cs b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
-index 0f6fe42c7..c62abfaa8 100644
+index 0f6fe42c7..47f221942 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameScene.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
 @@ -755,7 +755,11 @@ namespace ClassicUO.Game.Scenes
@@ -2948,6 +3276,15 @@ index 0f6fe42c7..c62abfaa8 100644
              {
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
+@@ -934,6 +938,8 @@ namespace ClassicUO.Game.Scenes
+                 return true;
+             }
+ 
++            MordhuoMovement.PresentRemote(_world);
++
+             Viewport r_viewport = batcher.GraphicsDevice.Viewport;
+             Viewport camera_viewport = Camera.GetViewport();
+             Matrix matrix = Camera.ViewTransformMatrix;
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 index 20953e874..d084d30ea 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
@@ -3441,6 +3778,43 @@ index 9d78640b2..7fe9cdfc9 100644
          private readonly List<uint> _toRemove = new List<uint>();
          private uint _timeToDelete;
  
+diff --git a/src/ClassicUO.Client/GameController.cs b/src/ClassicUO.Client/GameController.cs
+index 56ae72457..76af1769d 100644
+--- a/src/ClassicUO.Client/GameController.cs
++++ b/src/ClassicUO.Client/GameController.cs
+@@ -385,6 +385,8 @@ namespace ClassicUO
+                 Profiler.ExitContext(Profiler.ProfilerContext.OUT_OF_CONTEXT);
+             }
+ 
++            MordhuoPerf.UpdateStart();
++
+             Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
+             Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
+ 
+@@ -406,6 +408,7 @@ namespace ClassicUO
+             }
+ 
+             UIManager.Update();
++            MordhuoPerf.UpdateEnd();
+ 
+             _totalElapsed += gameTime.ElapsedGameTime.TotalMilliseconds;
+             _currentFpsTime += gameTime.ElapsedGameTime.TotalMilliseconds;
+@@ -479,6 +482,7 @@ namespace ClassicUO
+             }
+ 
+             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME);
++            MordhuoPerf.DrawStart();
+ 
+             _totalFrames++;
+ 
+@@ -525,6 +529,7 @@ namespace ClassicUO
+             _renderTargets.Draw(_uoSpriteBatch);
+ 
+             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME);
++            MordhuoPerf.DrawEnd();
+             Profiler.EnterContext(Profiler.ProfilerContext.OUT_OF_CONTEXT);
+ 
+             Plugin.ProcessDrawCmdList(GraphicsDevice);
 diff --git a/src/ClassicUO.Client/Main.cs b/src/ClassicUO.Client/Main.cs
 index 89536a91b..8439bb06d 100644
 --- a/src/ClassicUO.Client/Main.cs
@@ -3562,6 +3936,19 @@ index 89536a91b..8439bb06d 100644
          private static void ReadSettingsFromArgs(string[] args)
          {
              for (int i = 0; i <= args.Length - 1; i++)
+diff --git a/src/ClassicUO.Client/Network/NetClient.cs b/src/ClassicUO.Client/Network/NetClient.cs
+index c77cdfb9d..7d4241aab 100644
+--- a/src/ClassicUO.Client/Network/NetClient.cs
++++ b/src/ClassicUO.Client/Network/NetClient.cs
+@@ -15,7 +15,7 @@ namespace ClassicUO.Network
+     {
+         private const int BUFF_SIZE = 0x10000;
+ 
+-        private readonly byte[] _compressedBuffer = new byte[4096];
++        private readonly byte[] _compressedBuffer = new byte[BUFF_SIZE / 4];
+         private readonly byte[] _uncompressedBuffer = new byte[BUFF_SIZE];
+         private readonly byte[] _sendingBuffer = new byte[4096];
+         private readonly Huffman _huffman = new Huffman();
 diff --git a/src/ClassicUO.Client/Network/PacketHandlers.cs b/src/ClassicUO.Client/Network/PacketHandlers.cs
 index aa27630c8..3b4ab2774 100644
 --- a/src/ClassicUO.Client/Network/PacketHandlers.cs
@@ -3663,6 +4050,19 @@ index edc10854c..969471840 100644
          }
  
          private static void SetWindowTitle(string str)
+diff --git a/src/ClassicUO.Client/Network/Socket/TcpSocketWrapper.cs b/src/ClassicUO.Client/Network/Socket/TcpSocketWrapper.cs
+index 74d17673d..7d6dcb1be 100644
+--- a/src/ClassicUO.Client/Network/Socket/TcpSocketWrapper.cs
++++ b/src/ClassicUO.Client/Network/Socket/TcpSocketWrapper.cs
+@@ -80,6 +80,8 @@ sealed class TcpSocketWrapper : SocketWrapper
+             done += read;
+         }
+ 
++        ClassicUO.Game.Managers.MordhuoPerf.OnRead(_socket.Available + done, done, buffer.Length);
++
+         return done;
+     }
+ 
 diff --git a/src/ClassicUO.Client/PluginHost.cs b/src/ClassicUO.Client/PluginHost.cs
 index c5439d23f..e00f07012 100644
 --- a/src/ClassicUO.Client/PluginHost.cs

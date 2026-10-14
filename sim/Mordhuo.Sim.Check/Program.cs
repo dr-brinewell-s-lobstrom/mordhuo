@@ -4,6 +4,12 @@ using Mordhuo.Sim;
 // Runs the movement model through fixed scenarios and prints the feel in tiles and seconds,
 // plus checks the invariants client prediction depends on (determinism, wall clamping).
 
+// --hz 60 runs every scenario at that tick rate (default 30); loop lengths below are in 30 Hz ticks.
+if (args.Length >= 2 && args[0] == "--hz")
+{
+    Fixed.SetTicksPerSecond(int.Parse(args[1]));
+}
+
 var p = new TickParams(new MovementParams());
 var open = new OpenField();
 var failures = 0;
@@ -34,7 +40,7 @@ Check("a wall stops a dodge at the tile edge", DodgeWall());
 Report("mounted walk / run", $"{MountedTop(false):F2} / {MountedTop(true):F2} tiles/s");
 Check("mounted: walk 5 and run 10 tiles/s (UO: 200 and 100 ms a tile)", MountedSpeeds());
 Check("mounted: no dodge", MountedNoDodge());
-Check("turn cap: 180 degrees at 250/s takes 22 ticks (0.72 s)", TurnCapTicks(250) == 22);
+Check("turn cap: 180 degrees at 250/s takes 0.72 s", Math.Abs(TurnCapTicks(250) / (double)Fixed.TicksPerSecond - 0.72) < 0.02);
 Report("mounted walk to gallop (5 to 9.9 tiles/s)", MountedSprintReport());
 Check("mounted: walk to gallop takes about 2 s", Math.Abs(MountedSprintSeconds() - 2.0) < 0.15);
 Check("mounted: swinging doesn't slow the horse", MountedSwingSpeed());
@@ -51,6 +57,8 @@ return failures == 0 ? 0 : 1;
 
 static double Tiles(long fixedValue) => fixedValue / (double)Fixed.One;
 
+static int T(int ticksAt30) => ticksAt30 * Fixed.TicksPerSecond / 30;
+
 static double TilesPerSecond(long perTick) => perTick * (double)Fixed.TicksPerSecond / Fixed.One;
 
 string Accelerate(bool run, double fraction)
@@ -60,13 +68,13 @@ string Accelerate(bool run, double fraction)
     var target = (run ? p.RunSpeed : p.WalkSpeed) * fraction;
     var start = s.X;
 
-    for (var tick = 1; tick <= 300; tick++)
+    for (var tick = 1; tick <= T(300); tick++)
     {
         MovementSim.Step(ref s, input, p, open);
 
         if (s.VX >= target)
         {
-            return $"{tick / 30.0:F2} s, {Tiles(s.X - start):F2} tiles covered";
+            return $"{tick / (double)Fixed.TicksPerSecond:F2} s, {Tiles(s.X - start):F2} tiles covered";
         }
     }
 
@@ -78,7 +86,7 @@ string Stop(bool run)
     var s = MovementState.AtTile(100, 100, 0, 2);
     var go = MovementInput.FromVector(1, 0, run);
 
-    for (var i = 0; i < 90; i++)
+    for (var i = 0; i < T(90); i++)
     {
         MovementSim.Step(ref s, go, p, open);
     }
@@ -87,13 +95,13 @@ string Stop(bool run)
     var start = s.X;
     var ticks = 0;
 
-    while (s.VX != 0 && ticks < 300)
+    while (s.VX != 0 && ticks < T(300))
     {
         MovementSim.Step(ref s, default, p, open);
         ticks++;
     }
 
-    return $"from {from:F2} tiles/s: {ticks / 30.0:F2} s, slides {Tiles(s.X - start):F2} tiles";
+    return $"from {from:F2} tiles/s: {ticks / (double)Fixed.TicksPerSecond:F2} s, slides {Tiles(s.X - start):F2} tiles";
 }
 
 string Turn(bool run, short ax, short ay, short bx, short by)
@@ -102,7 +110,7 @@ string Turn(bool run, short ax, short ay, short bx, short by)
     var a = new MovementInput { DirX = ax, DirY = ay, Run = run };
     var b = new MovementInput { DirX = bx, DirY = by, Run = run };
 
-    for (var i = 0; i < 90; i++)
+    for (var i = 0; i < T(90); i++)
     {
         MovementSim.Step(ref s, a, p, open);
     }
@@ -111,13 +119,13 @@ string Turn(bool run, short ax, short ay, short bx, short by)
     var ticks = 0;
 
     // Count until the old-direction component has nearly died away.
-    while (Math.Abs(s.VX) > p.WalkSpeed / 10 && ticks < 300)
+    while (Math.Abs(s.VX) > p.WalkSpeed / 10 && ticks < T(300))
     {
         MovementSim.Step(ref s, b, p, open);
         ticks++;
     }
 
-    return $"{ticks / 30.0:F2} s, drifts {Tiles(s.X - startX):F2} tiles in the old direction";
+    return $"{ticks / (double)Fixed.TicksPerSecond:F2} s, drifts {Tiles(s.X - startX):F2} tiles in the old direction";
 }
 
 string Reverse(bool run)
@@ -126,7 +134,7 @@ string Reverse(bool run)
     var fwd = MovementInput.FromVector(1, 0, run);
     var back = MovementInput.FromVector(-1, 0, run);
 
-    for (var i = 0; i < 90; i++)
+    for (var i = 0; i < T(90); i++)
     {
         MovementSim.Step(ref s, fwd, p, open);
     }
@@ -134,13 +142,13 @@ string Reverse(bool run)
     var startX = s.X;
     var ticks = 0;
 
-    while (s.VX > 0 && ticks < 300)
+    while (s.VX > 0 && ticks < T(300))
     {
         MovementSim.Step(ref s, back, p, open);
         ticks++;
     }
 
-    return $"{ticks / 30.0:F2} s to stop going forward, overshoots {Tiles(s.X - startX):F2} tiles";
+    return $"{ticks / (double)Fixed.TicksPerSecond:F2} s to stop going forward, overshoots {Tiles(s.X - startX):F2} tiles";
 }
 
 bool Deterministic()
@@ -149,7 +157,7 @@ bool Deterministic()
     var b = a;
     var rng = new Random(1234);
 
-    for (var i = 0; i < 2000; i++)
+    for (var i = 0; i < T(2000); i++)
     {
         var input = MovementInput.FromVector(rng.Next(-100, 101), rng.Next(-100, 101), rng.Next(2) == 0);
         MovementSim.Step(ref a, input, p, open);
@@ -165,7 +173,7 @@ bool WallClamp()
     var s = MovementState.AtTile(100, 100, 0, 2);
     var go = MovementInput.FromVector(1, 0, true);
 
-    for (var i = 0; i < 120; i++)
+    for (var i = 0; i < T(120); i++)
     {
         MovementSim.Step(ref s, go, p, wall);
     }
@@ -179,7 +187,7 @@ bool WallSlide()
     var s = MovementState.AtTile(100, 100, 0, 3);
     var diag = MovementInput.FromVector(1, 1, false);
 
-    for (var i = 0; i < 120; i++)
+    for (var i = 0; i < T(120); i++)
     {
         MovementSim.Step(ref s, diag, p, wall);
     }
@@ -192,7 +200,7 @@ bool Facing()
     var s = MovementState.AtTile(100, 100, 0, 0);
 
     // Due East is direction 2.
-    for (var i = 0; i < 60; i++)
+    for (var i = 0; i < T(60); i++)
     {
         MovementSim.Step(ref s, MovementInput.FromVector(1, 0, false), p, open);
     }
@@ -203,7 +211,7 @@ bool Facing()
     }
 
     // 25° toward South-East from East is past the 22.5° boundary but inside the hysteresis: stays East.
-    for (var i = 0; i < 60; i++)
+    for (var i = 0; i < T(60); i++)
     {
         MovementSim.Step(ref s, MovementInput.FromVector(906, 423, false), p, open);
     }
@@ -214,7 +222,7 @@ bool Facing()
     }
 
     // 40° is beyond it: turns to Down (SE, direction 3).
-    for (var i = 0; i < 60; i++)
+    for (var i = 0; i < T(60); i++)
     {
         MovementSim.Step(ref s, MovementInput.FromVector(766, 643, false), p, open);
     }
@@ -228,7 +236,7 @@ string TopSpeed(int dx, int dy, bool run, bool faceAim)
     var s = MovementState.AtTile(100, 100, 0, 2);
     var input = MovementInput.FromVector(dx, dy, run).WithAim(1, 0, faceAim);
 
-    for (var i = 0; i < 150; i++)
+    for (var i = 0; i < T(150); i++)
     {
         MovementSim.Step(ref s, input, p, open);
     }
@@ -242,7 +250,7 @@ string AttackingSpeed()
     var input = MovementInput.FromVector(1, 0, true);
     input.Attacking = true;
 
-    for (var i = 0; i < 150; i++)
+    for (var i = 0; i < T(150); i++)
     {
         MovementSim.Step(ref s, input, p, open);
     }
@@ -257,7 +265,7 @@ bool BodyBlocks()
     var go = MovementInput.FromVector(1, 0, false);
     var closest = long.MaxValue;
 
-    for (var i = 0; i < 120; i++)
+    for (var i = 0; i < T(120); i++)
     {
         MovementSim.Step(ref s, go, p, open, other);
         closest = Math.Min(closest, Fixed.Length(s.X - other[0].X, s.Y - other[0].Y));
@@ -274,7 +282,7 @@ bool BodyGlide()
     BodyCircle[] other = [new BodyCircle { X = Fixed.TileCenter(102), Y = Fixed.TileCenter(100) }];
     var go = MovementInput.FromVector(1, 0, false);
 
-    for (var i = 0; i < 150; i++)
+    for (var i = 0; i < T(150); i++)
     {
         MovementSim.Step(ref s, go, p, open, other);
 
@@ -299,7 +307,7 @@ bool FacingMovingIgnoresAim()
     var s = MovementState.AtTile(100, 100, 0, 2);
     var input = MovementInput.FromVector(1, 0, false).WithAim(0, -1, false);
 
-    for (var i = 0; i < 30; i++)
+    for (var i = 0; i < T(30); i++)
     {
         MovementSim.Step(ref s, input, p, open);
     }
@@ -312,7 +320,7 @@ bool FacingAimWhileBackpedal()
     var s = MovementState.AtTile(100, 100, 0, 2);
     var input = MovementInput.FromVector(-1, 0, false).WithAim(1, 0, true);
 
-    for (var i = 0; i < 30; i++)
+    for (var i = 0; i < T(30); i++)
     {
         MovementSim.Step(ref s, input, p, open);
     }
@@ -367,7 +375,7 @@ double MountedTop(bool run)
     var input = MovementInput.FromVector(1, 0, run);
     input.Mounted = true;
 
-    for (var i = 0; i < 150; i++)
+    for (var i = 0; i < T(150); i++)
     {
         MovementSim.Step(ref s, input, p, open);
     }
@@ -392,7 +400,7 @@ double MountedSprint(out string samples)
     var walk = MovementInput.FromVector(1, 0, false);
     walk.Mounted = true;
 
-    for (var i = 0; i < 60; i++)
+    for (var i = 0; i < T(60); i++)
     {
         MovementSim.Step(ref s, walk, p, open);
     }
@@ -407,7 +415,7 @@ double MountedSprint(out string samples)
     {
         MovementSim.Step(ref s, gallop, p, open);
 
-        if (tick % 15 == 0)
+        if (tick % T(15) == 0)
         {
             list.Add($"{TilesPerSecond(s.VX):F1}");
         }
@@ -429,7 +437,7 @@ bool MountedSwingSpeed()
     input.Mounted = true;
     input.Attacking = true;
 
-    for (var i = 0; i < 150; i++)
+    for (var i = 0; i < T(150); i++)
     {
         MovementSim.Step(ref s, input, p, open);
     }
@@ -442,7 +450,7 @@ int TurnCapTicks(double degreesPerSecond)
 {
     short x = Fixed.DirUnit, y = 0;
 
-    for (var tick = 1; tick <= 300; tick++)
+    for (var tick = 1; tick <= T(300); tick++)
     {
         AimTurn.Step(x, y, -Fixed.DirUnit, 1, degreesPerSecond, out x, out y);
 
@@ -510,7 +518,7 @@ bool MountedCrash()
     var wall = new WallAtX(130);
     var started = 0;
 
-    for (var i = 0; i < 300 && started == 0; i++)
+    for (var i = 0; i < T(300) && started == 0; i++)
     {
         if (MovementSim.Step(ref s, input, p, wall).MountCrashStarted)
         {
@@ -572,7 +580,7 @@ bool MountedStandingSwing()
     var heading = s.Heading;
     var swing = default(MovementInput).WithAim(0, 4096, false) with { Mounted = true, Attacking = true };
 
-    for (var i = 0; i < 60; i++)
+    for (var i = 0; i < T(60); i++)
     {
         MovementSim.Step(ref s, swing, p, open);
     }
@@ -588,7 +596,7 @@ bool MountedWalkCrash()
     input.Mounted = true;
     var wall = new WallAtX(110);
 
-    for (var i = 0; i < 300; i++)
+    for (var i = 0; i < T(300); i++)
     {
         if (MovementSim.Step(ref s, input, p, wall).MountCrashStarted)
         {

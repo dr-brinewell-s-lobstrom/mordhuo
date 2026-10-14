@@ -1,10 +1,10 @@
-From 4f468b9d215e47d21d66fc2f098ceb946407f8ab Mon Sep 17 00:00:00 2001
+From ddc518be1cb28f7aa808eb6a7ab6f16fe04b41e3 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 13 Oct 2026 21:39:40 -0700
+Date: Wed, 14 Oct 2026 11:31:55 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 107 commits on the mordhuo branch.
+Squashed from 109 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -26,6 +26,10 @@ Squashed from 107 commits on the mordhuo branch.
  .../Data/Spawns/mordhuo/felucca/Vendors.json  |  8456 +++++++
  .../Data/Spawns/mordhuo/felucca/WildLife.json | 20408 ++++++++++++++++
  .../Data/Spawns/mordhuo/felucca/Wrong.json    |    26 +
+ Projects/Server/Mobiles/Mobile.cs             |    20 +-
+ .../Network/NetState/NetState.Network.cs      |     2 +
+ Projects/Server/Network/NetState/NetState.cs  |     7 +
+ Projects/Server/Network/NetworkCounters.cs    |    34 +
  Projects/UOContent/Accounting/Account.cs      |     3 +-
  .../Commands/Object Creation/Decorate.cs      |    19 +-
  .../Character Creation/CharacterCreation.cs   |    10 +-
@@ -55,12 +59,16 @@ Squashed from 107 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
+ Projects/UOContent/Mordhuo/LoadTest.cs        |   141 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
+ Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   401 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   264 +
- .../Mordhuo/Movement/MovementController.cs    |   479 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   337 +
+ .../Mordhuo/Movement/MovementController.cs    |   529 +
+ .../Mordhuo/Movement/NetcodeConfig.cs         |    60 +
+ .../Mordhuo/Movement/ObserverSync.cs          |   173 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
@@ -72,7 +80,7 @@ Squashed from 107 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 66 files changed, 84274 insertions(+), 34 deletions(-)
+ 74 files changed, 85232 insertions(+), 37 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -93,6 +101,7 @@ Squashed from 107 commits on the mordhuo branch.
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/Vendors.json
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/WildLife.json
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/Wrong.json
+ create mode 100644 Projects/Server/Network/NetworkCounters.cs
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
@@ -105,12 +114,16 @@ Squashed from 107 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/GenArenaCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenWorldCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/WarCarrot.cs
+ create mode 100644 Projects/UOContent/Mordhuo/LoadTest.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
+ create mode 100644 Projects/UOContent/Mordhuo/MordhuoNetStats.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoRules.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoTelemetry.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoVendorStock.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MovementController.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Movement/ObserverSync.cs
  create mode 100644 Projects/UOContent/Mordhuo/TrainingDummy.cs
 
 diff --git a/Distribution/Data/Mordhuo/decoration.json b/Distribution/Data/Mordhuo/decoration.json
@@ -76088,6 +76101,147 @@ index 000000000..27747c0f6
 +    ]
 +  }
 +]
+diff --git a/Projects/Server/Mobiles/Mobile.cs b/Projects/Server/Mobiles/Mobile.cs
+index 52628e74a..c7cfde77d 100644
+--- a/Projects/Server/Mobiles/Mobile.cs
++++ b/Projects/Server/Mobiles/Mobile.cs
+@@ -391,6 +391,13 @@ public Mobile(Serial serial)
+ 
+     public static bool DragEffects { get; set; } = true;
+ 
++    /// <summary>
++    ///     Asked before a step or turn update (0x77 to a beholder, 0x20 to the mobile itself) whose only
++    ///     news is the position or facing: return true to skip it, for a shard that sends movement its own
++    ///     way. (beholder, subject); null sends every update.
++    /// </summary>
++    public static Func<Mobile, Mobile, bool> SuppressMovementUpdate { get; set; }
++
+     [CommandProperty(AccessLevel.GameMaster)]
+     public Race Race
+     {
+@@ -2797,11 +2804,16 @@ public virtual void ProcessDelta()
+ 
+         var mobileMovingCache = stackalloc byte[cacheLength].InitializePacket();
+ 
++        // A turn and nothing else: the one case SuppressMovementUpdate may drop.
++        var turnOnly = (delta & MobileDelta.Direction) != 0 &&
++                       (delta & (MobileDelta.Hue | MobileDelta.Body | MobileDelta.Flags | MobileDelta.Noto)) == 0 &&
++                       SuppressMovementUpdate != null;
++
+         var ourState = m_NetState;
+ 
+         if (ourState != null)
+         {
+-            if (sendUpdate)
++            if (sendUpdate && !(turnOnly && SuppressMovementUpdate(this, this)))
+             {
+                 ourState.ResetMovementState();
+                 ourState.SendMobileUpdate(this);
+@@ -2972,7 +2984,8 @@ public virtual void ProcessDelta()
+                 }
+             }
+ 
+-            if (sendMoving || !state.StygianAbyss && (sendHealthbarPoison || sendHealthbarYellow))
++            if (sendMoving && !(turnOnly && SuppressMovementUpdate(beholder, this)) ||
++                !state.StygianAbyss && (sendHealthbarPoison || sendHealthbarYellow))
+             {
+                 state.SendMobileMovingUsingCache(mobileMovingCache, beholder, this);
+             }
+@@ -4426,7 +4439,8 @@ public virtual bool Move(Direction d)
+                     var m = moveClientQueue.Dequeue();
+                     var ns = m.NetState;
+ 
+-                    if (ns != null && Utility.InUpdateRange(m_Location, m.m_Location) && m.CanSee(this))
++                    if (ns != null && Utility.InUpdateRange(m_Location, m.m_Location) && m.CanSee(this) &&
++                        SuppressMovementUpdate?.Invoke(m, this) != true)
+                     {
+                         ns.SendMobileMovingUsingCache(mobileMovingCache, m, this);
+                     }
+diff --git a/Projects/Server/Network/NetState/NetState.Network.cs b/Projects/Server/Network/NetState/NetState.Network.cs
+index f100f85c3..90e0b1fe6 100644
+--- a/Projects/Server/Network/NetState/NetState.Network.cs
++++ b/Projects/Server/Network/NetState/NetState.Network.cs
+@@ -703,6 +703,7 @@ public static void FlushAll()
+             if (ns.Running)
+             {
+                 ns._socket?.QueueSend();
++                NetworkCounters.Flushes++;
+             }
+         }
+ 
+@@ -801,6 +802,7 @@ public static void Slice()
+             if (ns.Running)
+             {
+                 ns._socket?.QueueSend();
++                NetworkCounters.Flushes++;
+             }
+         }
+ 
+diff --git a/Projects/Server/Network/NetState/NetState.cs b/Projects/Server/Network/NetState/NetState.cs
+index 21ddfaf57..8714878eb 100755
+--- a/Projects/Server/Network/NetState/NetState.cs
++++ b/Projects/Server/Network/NetState/NetState.cs
+@@ -706,6 +706,11 @@ public void Send(ReadOnlySpan<byte> span)
+ 
+             _socket.SendBuffer.CommitWrite(length);
+ 
++            var key = span.Length > 4 ? NetworkCounters.Key(span[0], span[0] == 0xBF ? span[4] : span[3]) : span[0];
++            NetworkCounters.PacketsOut[key]++;
++            NetworkCounters.RawBytesOut[key] += span.Length;
++            NetworkCounters.WireBytesOut[key] += length;
++
+             if (!_flushQueued)
+             {
+                 _flushPending.Enqueue(this);
+@@ -1105,6 +1110,8 @@ public void HandleReceive(bool throttled = false)
+                 if (_parserState is ParserState.AwaitingNextPacket)
+                 {
+                     _socket.RecvBuffer.CommitRead(packetLength);
++                    NetworkCounters.PacketsIn++;
++                    NetworkCounters.BytesIn += packetLength;
+                 }
+                 else if (_parserState is ParserState.Throttled)
+                 {
+diff --git a/Projects/Server/Network/NetworkCounters.cs b/Projects/Server/Network/NetworkCounters.cs
+new file mode 100644
+index 000000000..dd2562df5
+--- /dev/null
++++ b/Projects/Server/Network/NetworkCounters.cs
+@@ -0,0 +1,34 @@
++namespace Server.Network;
++
++/// <summary>
++///     Running totals of network traffic, read by whoever wants rates (difference two reads). Keyed by
++///     packet id; the extended packets 0xBF and 0xFC are keyed by their sub-command too (256 + 256 x
++///     table + sub), so a shard's own sub-protocol can be told apart. Main loop only.
++/// </summary>
++public static class NetworkCounters
++{
++    public const int KeyCount = 256 * 3;
++
++    /// <summary>Packets sent, by key.</summary>
++    public static readonly long[] PacketsOut = new long[KeyCount];
++
++    /// <summary>Bytes before compression, by key.</summary>
++    public static readonly long[] RawBytesOut = new long[KeyCount];
++
++    /// <summary>Bytes as written to the socket (after compression), by key.</summary>
++    public static readonly long[] WireBytesOut = new long[KeyCount];
++
++    public static long BytesIn;
++    public static long PacketsIn;
++
++    /// <summary>Sends handed to the socket layer: one per connection per loop slice that had data.</summary>
++    public static long Flushes;
++
++    public static int Key(byte id, byte sub) =>
++        id switch
++        {
++            0xBF => 256 + sub,
++            0xFC => 512 + sub,
++            _    => id
++        };
++}
 diff --git a/Projects/UOContent/Accounting/Account.cs b/Projects/UOContent/Accounting/Account.cs
 index b583585ee..0cdae41f5 100644
 --- a/Projects/UOContent/Accounting/Account.cs
@@ -83255,6 +83409,153 @@ index 000000000..87f9a2135
 +        }
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/LoadTest.cs b/Projects/UOContent/Mordhuo/LoadTest.cs
+new file mode 100644
+index 000000000..f4157ac16
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/LoadTest.cs
+@@ -0,0 +1,141 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using Server.Json;
++using Server.Logging;
++using Server.Mobiles;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     Monsters for load tests (MORDHUO.md, Netcode study): while Configuration/Mordhuo/loadtest.json
++///     exists, standard zombies are kept around a point, so many per MORDHUO player online, replaced
++///     as they die. Remove the file and they are deleted. Nothing happens without the file.
++/// </summary>
++public static class LoadTest
++{
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(LoadTest));
++
++    private const string ConfigPath = "Configuration/Mordhuo/loadtest.json";
++
++    // How the spawned are recognised, also after a restart (they are saved like any creature).
++    private const string ZombieName = "a load test zombie";
++
++    public sealed record Settings
++    {
++        /// <summary>Zombies kept per MORDHUO player online.</summary>
++        public double ZombiesPerPlayer { get; set; } = 0.5;
++
++        public int Max { get; set; } = 200;
++
++        /// <summary>Where they gather, on Felucca: Britain's starting point by default.</summary>
++        public int X { get; set; } = 1496;
++
++        public int Y { get; set; } = 1628;
++
++        public int Radius { get; set; } = 8;
++    }
++
++    private static readonly List<Mobile> _zombies = [];
++    private static Settings _settings;
++    private static DateTime _loadedStamp;
++    private static bool _swept;
++
++    public static void Initialize()
++    {
++        Timer.StartTimer(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), Pump);
++    }
++
++    private static void Pump()
++    {
++        var path = Path.Combine(Core.BaseDirectory, ConfigPath);
++
++        if (!File.Exists(path))
++        {
++            if (_settings != null || _zombies.Count > 0)
++            {
++                DeleteAll();
++                _settings = null;
++                logger.Information("Load test zombies removed");
++            }
++
++            return;
++        }
++
++        var stamp = File.GetLastWriteTimeUtc(path);
++
++        if (_settings == null || stamp != _loadedStamp)
++        {
++            _settings = JsonConfig.Deserialize<Settings>(path) ?? new Settings();
++            _loadedStamp = stamp;
++            logger.Information(
++                "Load test zombies: {Ratio} per player, at most {Max}, around ({X}, {Y}) within {Radius}",
++                _settings.ZombiesPerPlayer,
++                _settings.Max,
++                _settings.X,
++                _settings.Y,
++                _settings.Radius
++            );
++        }
++
++        var map = Map.Felucca;
++        var center = new Point3D(_settings.X, _settings.Y, map.GetAverageZ(_settings.X, _settings.Y));
++
++        // Leftovers from before a restart are not in the list: clear them once.
++        if (!_swept)
++        {
++            _swept = true;
++            var stale = new List<Mobile>();
++
++            foreach (var m in map.GetMobilesInRange(center, _settings.Radius + 20))
++            {
++                if (m is Zombie && m.Name == ZombieName)
++                {
++                    stale.Add(m);
++                }
++            }
++
++            foreach (var m in stale)
++            {
++                m.Delete();
++            }
++        }
++
++        _zombies.RemoveAll(m => m.Deleted || !m.Alive);
++
++        var target = Math.Min(_settings.Max, (int)Math.Round(MordhuoMovement.ActiveCount * _settings.ZombiesPerPlayer));
++
++        while (_zombies.Count > target)
++        {
++            var last = _zombies[^1];
++            _zombies.RemoveAt(_zombies.Count - 1);
++            last.Delete();
++        }
++
++        for (var tries = 0; _zombies.Count < target && tries < 50; tries++)
++        {
++            var x = _settings.X + Utility.RandomMinMax(-_settings.Radius, _settings.Radius);
++            var y = _settings.Y + Utility.RandomMinMax(-_settings.Radius, _settings.Radius);
++            var z = map.GetAverageZ(x, y);
++
++            if (!map.CanSpawnMobile(x, y, z))
++            {
++                continue;
++            }
++
++            var zombie = new Zombie { Name = ZombieName, Home = center, RangeHome = _settings.Radius };
++            zombie.MoveToWorld(new Point3D(x, y, z), map);
++            _zombies.Add(zombie);
++        }
++    }
++
++    private static void DeleteAll()
++    {
++        foreach (var m in _zombies)
++        {
++            m.Delete();
++        }
++
++        _zombies.Clear();
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoArena.cs b/Projects/UOContent/Mordhuo/MordhuoArena.cs
 new file mode 100644
 index 000000000..a5e156fff
@@ -83449,6 +83750,413 @@ index 000000000..a5e156fff
 +
 +    // Silent on entry and exit (Captain, 2026-10-12).
 +    public Rectangle2D Bounds { get; }
++}
+diff --git a/Projects/UOContent/Mordhuo/MordhuoNetStats.cs b/Projects/UOContent/Mordhuo/MordhuoNetStats.cs
+new file mode 100644
+index 000000000..39e675af1
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/MordhuoNetStats.cs
+@@ -0,0 +1,401 @@
++using System;
++using System.Globalization;
++using System.IO;
++using Server.Commands;
++using Server.Logging;
++using Server.Network;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     Once a second: traffic out by kind (engine counters, compressed as sent), traffic in, the
++///     MORDHUO tick's cost and lateness, process CPU, GC and, in the profiling build
++///     (-p:EventLoopProfiling=true), the event loop's own breakdown. Kept for the last minute for
++///     [NetStats; written as CSV rows to Logs/netstats-*.csv while recording (mordhuo.netStatsCsv,
++///     or [NetStats on). For the netcode study (MORDHUO.md, Netcode study).
++/// </summary>
++public static class MordhuoNetStats
++{
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MordhuoNetStats));
++
++    private const int HistorySize = 60;
++
++    // What the traffic is split into: MORDHUO's sub-packets, the classic packets that move or
++    // redraw mobiles, then everything else.
++    private static readonly (string Name, int Key)[] _kinds =
++    [
++        ("snapshot", NetworkCounters.Key(0xFC, 0x81)),
++        ("batch", NetworkCounters.Key(0xFC, 0x86)),
++        ("action", NetworkCounters.Key(0xFC, 0x82)),
++        ("projectile", NetworkCounters.Key(0xFC, 0x83)),
++        ("projectileEnd", NetworkCounters.Key(0xFC, 0x84)),
++        ("effect", NetworkCounters.Key(0xFC, 0x85)),
++        ("moving77", 0x77),
++        ("update20", 0x20),
++        ("incoming78", 0x78)
++    ];
++
++    public struct Sample
++    {
++        public long UnixMs;
++        public int Clients;
++        public int Controllers;
++        public long WireOut;
++        public long RawOut;
++        public long PacketsOut;
++        public long[] KindWire;
++        public long[] KindPackets;
++        public long OtherWire;
++        public long BytesIn;
++        public long PacketsIn;
++        public long Flushes;
++        public int Ticks;
++        public double TickMs;
++        public double TickMaxMs;
++        public double MoveMs;
++        public double CombatMs;
++        public double SyncMs;
++        public int CatchUps;
++        public double PumpGapMaxMs;
++        public long OwnerSnapshots;
++        public long ObserverSends;
++        public double CpuMs;
++        public double GcPauseMs;
++        public long AllocBytes;
++        public int Gen0;
++        public int Gen1;
++        public int Gen2;
++        public double LoopSleepMs;
++        public double LoopStolenMs;
++        public double LoopWorkMs;
++        public long WheelLagMaxMs;
++    }
++
++    private static readonly Sample[] _history = new Sample[HistorySize];
++    private static int _historyCount;
++    private static int _historyNext;
++
++    private static readonly long[] _lastWire = new long[NetworkCounters.KeyCount];
++    private static readonly long[] _lastPackets = new long[NetworkCounters.KeyCount];
++    private static long _lastRaw;
++    private static long _lastBytesIn;
++    private static long _lastPacketsIn;
++    private static long _lastFlushes;
++    private static TimeSpan _lastCpu;
++    private static TimeSpan _lastGcPause;
++    private static long _lastAlloc;
++    private static int _lastGen0;
++    private static int _lastGen1;
++    private static int _lastGen2;
++
++    private static int _ticks;
++    private static double _tickMs;
++    private static double _tickMaxMs;
++    private static double _moveMs;
++    private static double _combatMs;
++    private static double _syncMs;
++    private static int _catchUps;
++    private static long _lastPump;
++    private static double _pumpGapMaxMs;
++    private static long _ownerSnapshots;
++    private static long _observerSends;
++
++    private static string _csvPath;
++
++    public static bool Recording => _csvPath != null;
++
++    public static void Configure()
++    {
++        CommandSystem.Register("NetStats", AccessLevel.Administrator, NetStats_OnCommand);
++    }
++
++    public static void Initialize()
++    {
++        Baseline();
++
++        if (ServerConfiguration.GetOrUpdateSetting("mordhuo.netStatsCsv", false))
++        {
++            StartRecording();
++        }
++
++        Timer.StartTimer(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), Sample1s);
++    }
++
++    public static void OnPump(long now)
++    {
++        if (_lastPump != 0)
++        {
++            var gap = now - _lastPump;
++
++            if (gap > _pumpGapMaxMs)
++            {
++                _pumpGapMaxMs = gap;
++            }
++        }
++
++        _lastPump = now;
++    }
++
++    public static void OnTick(TimeSpan elapsed)
++    {
++        var ms = elapsed.TotalMilliseconds;
++        _ticks++;
++        _tickMs += ms;
++
++        if (ms > _tickMaxMs)
++        {
++            _tickMaxMs = ms;
++        }
++    }
++
++    /// <summary>One tick's split: the players' movement (and their own snapshots), combat and throws, observer batches.</summary>
++    public static void OnPhases(TimeSpan move, TimeSpan combat, TimeSpan sync)
++    {
++        _moveMs += move.TotalMilliseconds;
++        _combatMs += combat.TotalMilliseconds;
++        _syncMs += sync.TotalMilliseconds;
++    }
++
++    /// <summary>A pump that had to run more than one tick: the loop fell behind the tick rate.</summary>
++    public static void OnCatchUp(int extraTicks) => _catchUps += extraTicks;
++
++    public static void OnOwnerSnapshot() => _ownerSnapshots++;
++
++    public static void OnObserverSends(int count) => _observerSends += count;
++
++    private static void Baseline()
++    {
++        Array.Copy(NetworkCounters.WireBytesOut, _lastWire, NetworkCounters.KeyCount);
++        Array.Copy(NetworkCounters.PacketsOut, _lastPackets, NetworkCounters.KeyCount);
++        _lastRaw = Sum(NetworkCounters.RawBytesOut);
++        _lastBytesIn = NetworkCounters.BytesIn;
++        _lastPacketsIn = NetworkCounters.PacketsIn;
++        _lastFlushes = NetworkCounters.Flushes;
++        _lastCpu = Environment.CpuUsage.TotalTime;
++        _lastGcPause = GC.GetTotalPauseDuration();
++        _lastAlloc = GC.GetTotalAllocatedBytes();
++        _lastGen0 = GC.CollectionCount(0);
++        _lastGen1 = GC.CollectionCount(1);
++        _lastGen2 = GC.CollectionCount(2);
++    }
++
++    private static long Sum(long[] values)
++    {
++        long total = 0;
++
++        for (var i = 0; i < values.Length; i++)
++        {
++            total += values[i];
++        }
++
++        return total;
++    }
++
++    private static void Sample1s()
++    {
++        var s = new Sample
++        {
++            UnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
++            Clients = NetState.Instances.Count,
++            KindWire = new long[_kinds.Length],
++            KindPackets = new long[_kinds.Length]
++        };
++
++        s.Controllers = MordhuoMovement.ActiveCount;
++
++        long wire = 0;
++        long packets = 0;
++
++        for (var i = 0; i < NetworkCounters.KeyCount; i++)
++        {
++            wire += NetworkCounters.WireBytesOut[i] - _lastWire[i];
++            packets += NetworkCounters.PacketsOut[i] - _lastPackets[i];
++        }
++
++        long kinds = 0;
++
++        for (var k = 0; k < _kinds.Length; k++)
++        {
++            var key = _kinds[k].Key;
++            s.KindWire[k] = NetworkCounters.WireBytesOut[key] - _lastWire[key];
++            s.KindPackets[k] = NetworkCounters.PacketsOut[key] - _lastPackets[key];
++            kinds += s.KindWire[k];
++        }
++
++        s.WireOut = wire;
++        s.PacketsOut = packets;
++        s.OtherWire = wire - kinds;
++        s.RawOut = Sum(NetworkCounters.RawBytesOut) - _lastRaw;
++        s.BytesIn = NetworkCounters.BytesIn - _lastBytesIn;
++        s.PacketsIn = NetworkCounters.PacketsIn - _lastPacketsIn;
++        s.Flushes = NetworkCounters.Flushes - _lastFlushes;
++
++        s.Ticks = _ticks;
++        s.TickMs = _tickMs;
++        s.TickMaxMs = _tickMaxMs;
++        s.MoveMs = _moveMs;
++        s.CombatMs = _combatMs;
++        s.SyncMs = _syncMs;
++        s.CatchUps = _catchUps;
++        s.PumpGapMaxMs = _pumpGapMaxMs;
++        s.OwnerSnapshots = _ownerSnapshots;
++        s.ObserverSends = _observerSends;
++
++        var cpu = Environment.CpuUsage.TotalTime;
++        var gcPause = GC.GetTotalPauseDuration();
++        var alloc = GC.GetTotalAllocatedBytes();
++        s.CpuMs = (cpu - _lastCpu).TotalMilliseconds;
++        s.GcPauseMs = (gcPause - _lastGcPause).TotalMilliseconds;
++        s.AllocBytes = alloc - _lastAlloc;
++        s.Gen0 = GC.CollectionCount(0) - _lastGen0;
++        s.Gen1 = GC.CollectionCount(1) - _lastGen1;
++        s.Gen2 = GC.CollectionCount(2) - _lastGen2;
++
++#if EVENT_LOOP_PROFILING
++        var loop = EventLoopProfiler.History(1);
++
++        if (loop.Length > 0)
++        {
++            ref var l = ref loop[0];
++            s.LoopSleepMs = l.SleepMs;
++            s.LoopStolenMs = l.StolenMs;
++            s.LoopWorkMs = l.Phases.Total;
++            s.WheelLagMaxMs = l.WheelLagMaxMs;
++        }
++        else
++        {
++            s.LoopSleepMs = -1;
++        }
++#else
++        s.LoopSleepMs = -1;
++        s.LoopStolenMs = -1;
++        s.LoopWorkMs = -1;
++        s.WheelLagMaxMs = -1;
++#endif
++
++        _ticks = 0;
++        _tickMs = 0;
++        _tickMaxMs = 0;
++        _moveMs = 0;
++        _combatMs = 0;
++        _syncMs = 0;
++        _catchUps = 0;
++        _pumpGapMaxMs = 0;
++        _ownerSnapshots = 0;
++        _observerSends = 0;
++        Baseline();
++
++        _history[_historyNext] = s;
++        _historyNext = (_historyNext + 1) % HistorySize;
++        _historyCount = Math.Min(HistorySize, _historyCount + 1);
++
++        if (_csvPath != null)
++        {
++            WriteRow(s);
++        }
++    }
++
++    private static void StartRecording()
++    {
++        var dir = Path.Combine(Core.BaseDirectory, "Logs");
++        Directory.CreateDirectory(dir);
++        _csvPath = Path.Combine(dir, $"netstats-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
++
++        using var writer = new StreamWriter(_csvPath, false);
++        writer.Write("unixMs,clients,controllers,wireOut,rawOut,packetsOut");
++
++        foreach (var (name, _) in _kinds)
++        {
++            writer.Write($",{name}Wire,{name}Packets");
++        }
++
++        writer.WriteLine(
++            ",otherWire,bytesIn,packetsIn,flushes,ticks,tickMs,tickMaxMs,moveMs,combatMs,syncMs,catchUps,pumpGapMaxMs,ownerSnapshots,observerSends,cpuMs,gcPauseMs,allocBytes,gen0,gen1,gen2,loopSleepMs,loopStolenMs,loopWorkMs,wheelLagMaxMs"
++        );
++
++        logger.Information("MORDHUO net stats recording to {Path}", _csvPath);
++    }
++
++    private static void WriteRow(Sample s)
++    {
++        try
++        {
++            using var writer = new StreamWriter(_csvPath, true);
++            var ic = CultureInfo.InvariantCulture;
++            writer.Write(string.Create(ic, $"{s.UnixMs},{s.Clients},{s.Controllers},{s.WireOut},{s.RawOut},{s.PacketsOut}"));
++
++            for (var k = 0; k < _kinds.Length; k++)
++            {
++                writer.Write(string.Create(ic, $",{s.KindWire[k]},{s.KindPackets[k]}"));
++            }
++
++            writer.WriteLine(
++                string.Create(
++                    ic,
++                    $",{s.OtherWire},{s.BytesIn},{s.PacketsIn},{s.Flushes},{s.Ticks},{s.TickMs:F3},{s.TickMaxMs:F3},{s.MoveMs:F3},{s.CombatMs:F3},{s.SyncMs:F3},{s.CatchUps},{s.PumpGapMaxMs:F0},{s.OwnerSnapshots},{s.ObserverSends},{s.CpuMs:F1},{s.GcPauseMs:F2},{s.AllocBytes},{s.Gen0},{s.Gen1},{s.Gen2},{s.LoopSleepMs:F1},{s.LoopStolenMs:F1},{s.LoopWorkMs:F1},{s.WheelLagMaxMs}"
++                )
++            );
++        }
++        catch (IOException e)
++        {
++            logger.Warning("MORDHUO net stats: could not write {Path}: {Message}", _csvPath, e.Message);
++        }
++    }
++
++    [Usage("NetStats [on|off]")]
++    [Description("MORDHUO network and tick figures for the last 10 seconds; on/off records them once a second to Logs/netstats-*.csv.")]
++    private static void NetStats_OnCommand(CommandEventArgs e)
++    {
++        if (e.Length > 0)
++        {
++            var on = e.GetString(0).Equals("on", StringComparison.OrdinalIgnoreCase);
++
++            if (on && _csvPath == null)
++            {
++                StartRecording();
++            }
++            else if (!on)
++            {
++                _csvPath = null;
++            }
++
++            e.Mobile.SendMessage(_csvPath == null ? "Net stats recording off." : $"Net stats recording to {_csvPath}");
++            return;
++        }
++
++        var window = Math.Min(10, _historyCount);
++
++        if (window == 0)
++        {
++            e.Mobile.SendMessage("No samples yet.");
++            return;
++        }
++
++        double wire = 0, inBytes = 0, cpu = 0, tickMs = 0, tickMax = 0, gap = 0;
++        long ticks = 0, catchUps = 0, clients = 0, controllers = 0;
++
++        for (var i = 0; i < window; i++)
++        {
++            ref var s = ref _history[(_historyNext - 1 - i + HistorySize) % HistorySize];
++            wire += s.WireOut;
++            inBytes += s.BytesIn;
++            cpu += s.CpuMs;
++            tickMs += s.TickMs;
++            ticks += s.Ticks;
++            catchUps += s.CatchUps;
++            tickMax = Math.Max(tickMax, s.TickMaxMs);
++            gap = Math.Max(gap, s.PumpGapMaxMs);
++            clients = Math.Max(clients, s.Clients);
++            controllers = Math.Max(controllers, s.Controllers);
++        }
++
++        e.Mobile.SendMessage($"Last {window}s: {clients} connections, {controllers} MORDHUO clients.");
++        e.Mobile.SendMessage(
++            $"Out {wire / window / 1024:F1} KB/s ({(clients > 0 ? wire / window / 1024 / clients : 0):F2} per connection), in {inBytes / window / 1024:F1} KB/s."
++        );
++        e.Mobile.SendMessage(
++            $"Tick {(ticks > 0 ? tickMs / ticks : 0):F2} ms average, {tickMax:F2} ms worst; {catchUps} late ticks; worst pump gap {gap:F0} ms."
++        );
++        e.Mobile.SendMessage($"CPU {cpu / window / 10:F1}% of one core.");
++    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
@@ -83886,13 +84594,14 @@ index 000000000..9bff93077
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..430976c62
+index 000000000..063250b36
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,337 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
++using System.Diagnostics;
 +using System.IO;
 +using Mordhuo.Sim;
 +using Server.Commands;
@@ -83926,24 +84635,47 @@ index 000000000..430976c62
 +
 +    public static MovementParams Params { get; private set; }
 +
++    public static NetcodeConfig Netcode { get; private set; } = new();
++
 +    public static TickParams TickParams { get; private set; }
 +
 +    public static uint CurrentTick => _tick;
 +
 +    public static unsafe void Configure()
 +    {
++        // The tick rate first: every per-tick value (TickParams, ms converted to ticks) derives from it.
++        Netcode = NetcodeConfig.Load();
++        Fixed.SetTicksPerSecond(Netcode.TicksPerSecond);
 +        LoadParams();
 +        IncomingPackets.Register(Protocol.PacketId, 0, true, &OnPacket);
 +        CommandSystem.Register("MovementReload", AccessLevel.Administrator, MovementReload_OnCommand);
++        CommandSystem.Register("NetcodeReload", AccessLevel.Administrator, NetcodeReload_OnCommand);
 +    }
 +
 +    public static void Initialize()
 +    {
 +        _epoch = Core.TickCount;
 +        Timer.StartTimer(PumpInterval, PumpInterval, Pump);
++        Mobile.SuppressMovementUpdate = SuppressMovementUpdate;
++        logger.Information(
++            "MORDHUO netcode: {Hz} Hz, observer batches {Batches}, idle suppression {Idle} (heartbeat {Heartbeat} ms), near {Near} tiles, far every {Far} ticks, classic moves suppressed {Classic}",
++            Fixed.TicksPerSecond,
++            Netcode.ObserverBatches,
++            Netcode.SuppressIdle,
++            Netcode.HeartbeatMs,
++            Netcode.NearRangeTiles,
++            Netcode.FarEveryTicks,
++            Netcode.SuppressClassicMoves
++        );
 +    }
 +
++    // The engine's step and turn updates between two MORDHUO players say nothing a snapshot hasn't.
++    private static bool SuppressMovementUpdate(Mobile beholder, Mobile subject) =>
++        Netcode.SuppressClassicMoves && _controllers.ContainsKey(beholder) && _controllers.ContainsKey(subject);
++
 +    public static bool IsActive(Mobile m) => m != null && _controllers.ContainsKey(m);
++
++    public static int ActiveCount => _controllers.Count;
 +
 +    public static void CollectActive(HashSet<Mobile> into)
 +    {
@@ -84089,17 +84821,31 @@ index 000000000..430976c62
 +
 +    private static void Pump()
 +    {
-+        var due = (Core.TickCount - _epoch) * Fixed.TicksPerSecond / 1000;
++        var now = Core.TickCount;
++        MordhuoNetStats.OnPump(now);
++
++        var due = (now - _epoch) * Fixed.TicksPerSecond / 1000;
++        var ran = 0;
 +
 +        while (_tick < due)
 +        {
 +            _tick++;
++            var started = Stopwatch.GetTimestamp();
 +            TickAll();
++            MordhuoNetStats.OnTick(Stopwatch.GetElapsedTime(started));
++            ran++;
++        }
++
++        if (ran > 1)
++        {
++            MordhuoNetStats.OnCatchUp(ran - 1);
 +        }
 +    }
 +
 +    private static void TickAll()
 +    {
++        var started = Stopwatch.GetTimestamp();
++
 +        foreach (var (mobile, controller) in _controllers)
 +        {
 +            if (mobile.Deleted || mobile.NetState == null)
@@ -84111,8 +84857,22 @@ index 000000000..430976c62
 +            controller.Tick(_tick);
 +        }
 +
++        var moved = Stopwatch.GetTimestamp();
 +        Combat.MordhuoCombat.Tick(_tick);
 +        Combat.MordhuoThrow.Tick(_tick);
++        var fought = Stopwatch.GetTimestamp();
++
++        if (Netcode.ObserverBatches)
++        {
++            ObserverSync.Tick(_tick, _controllers);
++        }
++
++        MordhuoNetStats.OnPhases(
++            Stopwatch.GetElapsedTime(started, moved),
++            Stopwatch.GetElapsedTime(moved, fought),
++            Stopwatch.GetElapsedTime(fought)
++        );
++
 +        MordhuoTelemetry.Pump(_tick);
 +
 +        if (_expired.Count > 0)
@@ -84141,8 +84901,26 @@ index 000000000..430976c62
 +        logger.Information("{Mobile} reloaded MORDHUO movement values", e.Mobile);
 +    }
 +
-+    public static void SendToObservers(Mobile subject, ReadOnlySpan<byte> packet)
++    [Usage("NetcodeReload")]
++    [Description("Re-reads Configuration/Mordhuo/netcode.json (all but TicksPerSecond, which needs a restart).")]
++    private static void NetcodeReload_OnCommand(CommandEventArgs e)
 +    {
++        var loaded = NetcodeConfig.Load();
++
++        if (loaded.TicksPerSecond != Fixed.TicksPerSecond)
++        {
++            e.Mobile.SendMessage($"TicksPerSecond stays {Fixed.TicksPerSecond} until a restart.");
++            loaded = loaded with { TicksPerSecond = Fixed.TicksPerSecond };
++        }
++
++        Netcode = loaded;
++        e.Mobile.SendMessage("MORDHUO netcode values reloaded.");
++    }
++
++    public static int SendToObservers(Mobile subject, ReadOnlySpan<byte> packet)
++    {
++        var sent = 0;
++
 +        foreach (var ns in subject.Map.GetClientsInRange(subject.Location))
 +        {
 +            var observer = ns.Mobile;
@@ -84150,18 +84928,22 @@ index 000000000..430976c62
 +            if (observer != null && observer != subject && _controllers.ContainsKey(observer) && observer.CanSee(subject))
 +            {
 +                ns.Send(packet);
++                sent++;
 +            }
 +        }
++
++        return sent;
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..6dd2f69ff
+index 000000000..56b3f4c12
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,529 @@
 +using System;
 +using System.Buffers;
++using System.Buffers.Binary;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
 +using Server.Logging;
@@ -84181,9 +84963,6 @@ index 000000000..6dd2f69ff
 +    // A client running slightly fast builds a queue; drain it two inputs per tick past this depth.
 +    private const int MaxBufferedInputs = 4;
 +
-+    // Other clients get this player's state every Nth tick and interpolate between snapshots. Every
-+    // tick (30 Hz), as modern action games do; 41 bytes each.
-+    private const int ObserverSnapshotEvery = 1;
 +
 +    // Bodies within this many tiles are collision candidates; more than MaxBodies are ignored.
 +    private const int BodyRange = 2;
@@ -84212,10 +84991,23 @@ index 000000000..6dd2f69ff
 +    private ushort _ackSeq;
 +    private bool _teleported;
 +
-+    // Observers get every second snapshot; a teleport must reach them even on a tick they skip.
-+    private bool _observerTeleport;
-+
 +    public bool IsRunning { get; private set; }
++
++    /// <summary>Raised whenever what observers see changes (position, velocity, facing, flags); ObserverSync compares it.</summary>
++    public uint Version { get; private set; }
++
++    /// <summary>The tick of the last teleport (a resync), so observers drop what they were interpolating.</summary>
++    public uint TeleportTick { get; private set; }
++
++    /// <summary>This tick's ObserverBatch entry (Protocol.BatchEntryLength), without the teleport and far flags.</summary>
++    public byte[] Entry { get; } = new byte[Protocol.BatchEntryLength];
++
++    private long _sentX;
++    private long _sentY;
++    private long _sentVX;
++    private long _sentVY;
++    private int _sentZ;
++    private byte _sentFlags;
 +
 +    public MovementState State => _state;
 +
@@ -84584,19 +85376,58 @@ index 000000000..6dd2f69ff
 +            flags |= Protocol.FlagCrouching;
 +        }
 +
-+        _observerTeleport |= _teleported;
-+
 +        Span<byte> packet = stackalloc byte[length];
 +        Write(packet, (byte)(flags | (_teleported ? Protocol.FlagTeleport : 0)), _ackSeq, tick);
 +        _mobile.NetState?.Send(packet);
-+        _teleported = false;
++        MordhuoNetStats.OnOwnerSnapshot();
 +
-+        if (_mobile.Map != null && tick % ObserverSnapshotEvery == 0)
++        if (_teleported)
 +        {
-+            Write(packet, (byte)(flags | (_observerTeleport ? Protocol.FlagTeleport : 0)), 0, tick);
-+            MordhuoMovement.SendToObservers(_mobile, packet);
-+            _observerTeleport = false;
++            TeleportTick = tick;
++            Version++;
 +        }
++
++        UpdateEntry(flags);
++
++        if (!MordhuoMovement.Netcode.ObserverBatches && _mobile.Map != null)
++        {
++            Write(packet, (byte)(flags | (_teleported ? Protocol.FlagTeleport : 0)), 0, tick);
++            MordhuoNetStats.OnObserverSends(MordhuoMovement.SendToObservers(_mobile, packet));
++        }
++
++        _teleported = false;
++    }
++
++    // What ObserverSync sends, at its reduced precision; a change in it is a change observers see.
++    private void UpdateEntry(byte flags)
++    {
++        var entryFlags = (byte)(flags | ((_state.Facing & 7) << Protocol.BatchFacingShift));
++        var x = _state.X >> Protocol.BatchShift;
++        var y = _state.Y >> Protocol.BatchShift;
++        var vx = Math.Clamp(_state.VX >> Protocol.BatchShift, short.MinValue, short.MaxValue);
++        var vy = Math.Clamp(_state.VY >> Protocol.BatchShift, short.MinValue, short.MaxValue);
++
++        if (x == _sentX && y == _sentY && vx == _sentVX && vy == _sentVY && _state.Z == _sentZ && entryFlags == _sentFlags)
++        {
++            return;
++        }
++
++        _sentX = x;
++        _sentY = y;
++        _sentVX = vx;
++        _sentVY = vy;
++        _sentZ = _state.Z;
++        _sentFlags = entryFlags;
++        Version++;
++
++        var e = Entry.AsSpan();
++        BinaryPrimitives.WriteUInt32BigEndian(e, _mobile.Serial.Value);
++        e[4] = entryFlags;
++        BinaryPrimitives.WriteUInt32BigEndian(e[5..], (uint)x);
++        BinaryPrimitives.WriteUInt32BigEndian(e[9..], (uint)y);
++        e[13] = (byte)(sbyte)_state.Z;
++        BinaryPrimitives.WriteInt16BigEndian(e[14..], (short)vx);
++        BinaryPrimitives.WriteInt16BigEndian(e[16..], (short)vy);
 +    }
 +
 +    private void Write(Span<byte> buffer, byte flags, ushort ack, uint tick)
@@ -84637,6 +85468,251 @@ index 000000000..6dd2f69ff
 +
 +        public bool CanStep(int x, int y, int z, int dir, out int newZ) =>
 +            _mobile.CheckMovement((Direction)dir, out newZ);
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs b/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
+new file mode 100644
+index 000000000..3e267b491
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
+@@ -0,0 +1,60 @@
++using System.IO;
++using Server.Json;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     How MORDHUO movement reaches other players: Configuration/Mordhuo/netcode.json, written with
++///     defaults on load. Everything but TicksPerSecond is re-read by [NetcodeReload. MORDHUO.md,
++///     Netcode study.
++/// </summary>
++public sealed record NetcodeConfig
++{
++    private const string Path = "Configuration/Mordhuo/netcode.json";
++
++    /// <summary>
++    ///     Simulation steps a second, 30 or 60, read once at startup. The client takes the rate from
++    ///     Welcome and sends one input per tick, so 60 doubles every player's input and own-snapshot
++    ///     traffic as well as the simulation's CPU.
++    /// </summary>
++    public int TicksPerSecond { get; set; } = 30;
++
++    /// <summary>
++    ///     Other players' movement goes out as one ObserverBatch per observer per tick (protocol 6),
++    ///     with the idle, distance and heartbeat rules below. False: each player's full snapshot to
++    ///     every observer every tick, as protocol 5 did (none of the rules below apply).
++    /// </summary>
++    public bool ObserverBatches { get; set; } = true;
++
++    /// <summary>A player whose movement state hasn't changed isn't repeated, only refreshed every HeartbeatMs.</summary>
++    public bool SuppressIdle { get; set; } = true;
++
++    /// <summary>
++    ///     The refresh for an unchanged player. Must stay well under the client's 2.5 s drop
++    ///     (MordhuoRemoteMovement.DropAfterMs), or idle players are handed back to tile movement.
++    /// </summary>
++    public int HeartbeatMs { get; set; } = 1000;
++
++    /// <summary>Within this many tiles (UO's square range) a player is near: updated every tick.</summary>
++    public int NearRangeTiles { get; set; } = 5;
++
++    /// <summary>Beyond NearRangeTiles, at most one update every this many ticks. 1: every tick, like near.</summary>
++    public int FarEveryTicks { get; set; } = 1;
++
++    /// <summary>
++    ///     Drop the engine's classic step and turn packets (0x77 to observers, 0x20 to the owner) where
++    ///     both ends are MORDHUO players: snapshots already carry position and facing. Appearance,
++    ///     notoriety and war-mode updates still go out.
++    /// </summary>
++    public bool SuppressClassicMoves { get; set; } = true;
++
++    public static NetcodeConfig Load()
++    {
++        var path = System.IO.Path.Combine(Core.BaseDirectory, Path);
++        var config = File.Exists(path) ? JsonConfig.Deserialize<NetcodeConfig>(path) ?? new NetcodeConfig() : new NetcodeConfig();
++
++        // Written back so values added since the file was made appear in it, at their defaults.
++        JsonConfig.Serialize(path, config);
++        return config;
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/Movement/ObserverSync.cs b/Projects/UOContent/Mordhuo/Movement/ObserverSync.cs
+new file mode 100644
+index 000000000..d36567ffc
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Movement/ObserverSync.cs
+@@ -0,0 +1,173 @@
++using System;
++using System.Buffers.Binary;
++using System.Collections.Generic;
++using System.Runtime.InteropServices;
++using Mordhuo.Sim;
++using Server.Buffers;
++using Server.Network;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     Other players' movement, protocol 6: once a tick, each MORDHUO client gets one ObserverBatch
++///     holding the MORDHUO players in its range that are due an update. Due means: never sent to this
++///     observer; or changed since last sent and at least the cadence apart (every tick near, every
++///     FarEveryTicks beyond NearRangeTiles); or unchanged for HeartbeatMs. One packet, so one
++///     compression and one send per observer per tick, however many players it carries.
++/// </summary>
++public static class ObserverSync
++{
++    private struct Sent
++    {
++        public uint Tick;
++        public uint Version;
++    }
++
++    private static readonly Dictionary<Mobile, Dictionary<Mobile, Sent>> _sent = [];
++    private static readonly List<Mobile> _gone = [];
++    private static uint _nextPrune;
++
++    public static void Tick(uint tick, Dictionary<Mobile, MovementController> controllers)
++    {
++        var config = MordhuoMovement.Netcode;
++        var heartbeatTicks = (uint)Math.Max(1, config.HeartbeatMs * Fixed.TicksPerSecond / 1000);
++        var far = (uint)Math.Max(1, config.FarEveryTicks);
++        var near = config.NearRangeTiles;
++
++        var capacity = Protocol.BatchHeaderLength + Math.Min(controllers.Count, 3600) * Protocol.BatchEntryLength;
++        var buffer = STArrayPool<byte>.Shared.Rent(capacity);
++
++        try
++        {
++            foreach (var (observer, _) in controllers)
++            {
++                var ns = observer.NetState;
++                var map = observer.Map;
++
++                if (ns.CannotSendPackets() || map == null || map == Map.Internal)
++                {
++                    continue;
++                }
++
++                if (!_sent.TryGetValue(observer, out var sent))
++                {
++                    _sent[observer] = sent = [];
++                }
++
++                var count = 0;
++                var o = Protocol.BatchHeaderLength;
++
++                foreach (var m in map.GetMobilesInRange(observer.Location, Core.GlobalUpdateRange))
++                {
++                    if (m == observer || !controllers.TryGetValue(m, out var subject) || !observer.CanSee(m))
++                    {
++                        continue;
++                    }
++
++                    var isFar = Math.Max(Math.Abs(m.X - observer.X), Math.Abs(m.Y - observer.Y)) > near;
++                    var cadence = isFar ? far : 1u;
++
++                    ref var last = ref CollectionsMarshal.GetValueRefOrAddDefault(sent, m, out var known);
++                    var since = tick - last.Tick;
++                    bool due;
++
++                    if (!known)
++                    {
++                        due = true;
++                    }
++                    else if (subject.Version != last.Version)
++                    {
++                        due = since >= cadence;
++                    }
++                    else
++                    {
++                        due = config.SuppressIdle ? since >= heartbeatTicks : since >= cadence;
++                    }
++
++                    if (!due || count == 3600)
++                    {
++                        continue;
++                    }
++
++                    var entry = buffer.AsSpan(o, Protocol.BatchEntryLength);
++                    subject.Entry.CopyTo(entry);
++
++                    var flags = entry[4];
++
++                    // New to this observer, or moved by a teleport since: no interpolating from the old place.
++                    if (!known || (int)(subject.TeleportTick - last.Tick) > 0)
++                    {
++                        flags |= Protocol.FlagTeleport;
++                    }
++
++                    if (isFar && far > 1)
++                    {
++                        flags |= Protocol.BatchFar;
++                    }
++
++                    entry[4] = flags;
++
++                    last.Tick = tick;
++                    last.Version = subject.Version;
++                    o += Protocol.BatchEntryLength;
++                    count++;
++                }
++
++                if (count == 0)
++                {
++                    continue;
++                }
++
++                var packet = buffer.AsSpan(0, o);
++                packet[0] = Protocol.PacketId;
++                BinaryPrimitives.WriteUInt16BigEndian(packet[1..], (ushort)o);
++                packet[3] = Protocol.ObserverBatch;
++                BinaryPrimitives.WriteUInt32BigEndian(packet[4..], tick);
++                packet[8] = (byte)far;
++                BinaryPrimitives.WriteUInt16BigEndian(packet[9..], (ushort)count);
++                ns.Send(packet);
++                MordhuoNetStats.OnObserverSends(count);
++            }
++        }
++        finally
++        {
++            STArrayPool<byte>.Shared.Return(buffer);
++        }
++
++        if (tick - _nextPrune < 0x80000000u)
++        {
++            _nextPrune = tick + (uint)(10 * Fixed.TicksPerSecond);
++            Prune(tick, controllers);
++        }
++    }
++
++    // Forget observers that have gone, and what they were sent about players not seen for 30 s.
++    private static void Prune(uint tick, Dictionary<Mobile, MovementController> controllers)
++    {
++        var stale = (uint)(30 * Fixed.TicksPerSecond);
++
++        foreach (var (observer, sent) in _sent)
++        {
++            if (!controllers.ContainsKey(observer))
++            {
++                _gone.Add(observer);
++                continue;
++            }
++
++            foreach (var (subject, last) in sent)
++            {
++                if (tick - last.Tick > stale)
++                {
++                    sent.Remove(subject);
++                }
++            }
++        }
++
++        foreach (var m in _gone)
++        {
++            _sent.Remove(m);
++        }
++
++        _gone.Clear();
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/TrainingDummy.cs b/Projects/UOContent/Mordhuo/TrainingDummy.cs

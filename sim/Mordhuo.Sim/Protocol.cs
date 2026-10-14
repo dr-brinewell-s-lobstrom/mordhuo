@@ -9,7 +9,7 @@ namespace Mordhuo.Sim;
 public static class Protocol
 {
     public const byte PacketId = 0xFC;
-    public const ushort Version = 5;
+    public const ushort Version = 6;
 
     /// <summary>Client → server: [u16 version]. Asks for the new movement model.</summary>
     public const byte Hello = 0x00;
@@ -140,9 +140,27 @@ public static class Protocol
     ///     Server → client: [u32 serial][u8 flags: bit0 teleport, bit1 moving (has movement input),
     ///     bit2 crouch][u16 ack seq][u32 server tick]
     ///     [i64 x][i64 y][i8 z][i32 vx][i32 vy][u8 facing]. Ack seq is the last input applied
-    ///     (owner only; 0 for other mobiles).
+    ///     (owner only; 0 for other mobiles). Since protocol 6 the owner's own; other mobiles come in
+    ///     ObserverBatch, unless the server runs without batches.
     /// </summary>
     public const byte Snapshot = 0x81;
+
+    /// <summary>
+    ///     Server → client, at most one a tick: the other MORDHUO-moved mobiles in range that are due an
+    ///     update. [u32 server tick][u8 far cadence, ticks][u16 count], then count entries of
+    ///     BatchEntryLength: [u32 serial][u8 flags: bits 0-2 the snapshot flags, bits 3-5 facing,
+    ///     bit 6 far (sent every far-cadence ticks, not every tick)][u32 x][u32 y][i8 z][i16 vx][i16 vy],
+    ///     positions in 1/4096 tile (Fixed ≫ BatchShift), velocities in 1/4096 tile per tick. A mobile
+    ///     standing still is not repeated: only on a change, or as a heartbeat (well under a second and
+    ///     a half), so a gap is not a loss.
+    /// </summary>
+    public const byte ObserverBatch = 0x86;
+
+    public const int BatchHeaderLength = 3 + 1 + 4 + 1 + 2;
+    public const int BatchEntryLength = 4 + 1 + 4 + 4 + 1 + 2 + 2;
+    public const int BatchShift = 8;
+    public const byte BatchFacingShift = 3;
+    public const byte BatchFar = 0x40;
 
     // MoveInput flags.
     public const byte FlagRun = 0x01;

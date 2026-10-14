@@ -199,7 +199,7 @@ public readonly struct TickParams
         MountCrashTicks = (int)Math.Max(0, ((long)p.MountCrashMs * Fixed.TicksPerSecond + 500) / 1000);
         MountCrashShare = p.MountCrashShare;
         MountCouchTurnFactor = Math.Max(1000, p.MountCouchTurnFactor);
-        const long t = Fixed.TicksPerSecond;
+        long t = Fixed.TicksPerSecond;
         WalkSpeed = p.WalkSpeed * Fixed.One / (1000 * t);
         RunSpeed = p.RunSpeed * Fixed.One / (1000 * t);
         WalkAccel = p.WalkAccel * Fixed.One / (1000 * t * t);
