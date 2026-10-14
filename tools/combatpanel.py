@@ -448,7 +448,7 @@ class Panel:
             # A couch's damage cone on the mount's heading: slices shaded by their share of the damage
             # (full on the centre line, couchEdge at the edge), outlined once lowered, filled when held.
             if "couchx" in s:
-                reach = s["reachFull"] * scale
+                reach = s.get("couchReach", s["reachFull"]) * scale
                 hx, hy = vector(s["couchx"], s["couchy"], 1)
                 heading = math.degrees(math.atan2(-hy, hx))
                 cone = s["couchCone"]

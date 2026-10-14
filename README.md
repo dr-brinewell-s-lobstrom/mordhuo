@@ -53,6 +53,8 @@ What MORDHUO changes from classic UO, beyond the combat above:
   strike), parries included; no dodging while mounted
 - **Lance**: The one weapon from after T2A (Age of Shadows), allowed for jousting: it only couches,
   never swings, and on foot you can only walk with it. In the arena's polearm chest
+- **Carrots**: Every vendor sells a carrot to fight with (Mordhau's): a skinning knife's damage, a
+  dagger's speed, and it couches. Double-click it to take it in hand
 - **Ground items**: Anything left on the ground decays after **20 minutes** (UO: an hour)
 - **Aiming**: Arrows and bolts fly along the cursor at the moment they leave the bow. Instant spells
   (Lightning, Harm, Explosion...) clicked on a character always land; Magic Arrow, Fireball and

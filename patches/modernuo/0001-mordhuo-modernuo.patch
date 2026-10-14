@@ -1,10 +1,10 @@
-From 2ed56cc899d67ae5ce91d721eac15a0196aafb1f Mon Sep 17 00:00:00 2001
+From 04290a7ed050dcc906892f54b4338468eee72f47 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 13 Oct 2026 19:59:51 -0700
+Date: Tue, 13 Oct 2026 20:55:12 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 100 commits on the mordhuo branch.
+Squashed from 104 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -44,17 +44,20 @@ Squashed from 100 commits on the mordhuo branch.
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
- .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   299 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |   995 +
+ .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
+ .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1011 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3714 +++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3747 +++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
+ Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
+ .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   264 +
  .../Mordhuo/Movement/MovementController.cs    |   479 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
@@ -68,7 +71,7 @@ Squashed from 100 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 62 files changed, 84153 insertions(+), 34 deletions(-)
+ 65 files changed, 84277 insertions(+), 34 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -99,9 +102,11 @@ Squashed from 100 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenArenaCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenWorldCommand.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Items/WarCarrot.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoRules.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoTelemetry.cs
+ create mode 100644 Projects/UOContent/Mordhuo/MordhuoVendorStock.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MovementController.cs
  create mode 100644 Projects/UOContent/Mordhuo/TrainingDummy.cs
@@ -76584,12 +76589,26 @@ index a138371ba..2df9aa503 100644
              ReceivedHonorContext?.OnTargetDamaged(from, amount);
              SentHonorContext?.OnSourceDamaged(from, amount);
  
+diff --git a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs b/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
+index 27f270648..8cf96788a 100644
+--- a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
++++ b/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
+@@ -655,6 +655,9 @@ protected void LoadSBInfo()
+                 _buyInfo.AddRange(sbInfo.BuyInfo);
+                 _sellInfo.Add(sbInfo.SellInfo);
+             }
++
++            // MORDHUO: what every vendor sells besides its own stock (carrots).
++            Mordhuo.MordhuoVendorStock.AddTo(_buyInfo);
+         }
+ 
+         public virtual bool GetGender() => Utility.RandomBool();
 diff --git a/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
 new file mode 100644
-index 000000000..edd999639
+index 000000000..a63e37487
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,302 @@
 +using System;
 +using System.Collections.Generic;
 +using ModernUO.Serialization;
@@ -76807,7 +76826,10 @@ index 000000000..edd999639
 +            E(() => new Pitchfork()), E(() => new Bardiche()), E(() => new Halberd()),
 +
 +            // Not pre-T2A (Age of Shadows): the Captain's exception, for couching (2026-10-13).
-+            E(() => new Lance { Hue = Combat.MordhuoCombat.Config.LanceHue })
++            E(() => new Lance { Hue = Combat.MordhuoCombat.Config.LanceHue }),
++
++            // Mordhau's couchable carrot (Captain, 2026-10-13).
++            E(() => new WarCarrot())
 +        ],
 +        // Archery
 +        [
@@ -76891,10 +76913,10 @@ index 000000000..edd999639
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..87cd2a8f9
+index 000000000..a4d1455cf
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,995 @@
+@@ -0,0 +1,1011 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77500,6 +77522,12 @@ index 000000000..87cd2a8f9
 +    /// </summary>
 +    public int CouchConeDegrees { get; set; } = 30;
 +
++    /// <summary>
++    ///     A weapon's couched reach times this, by UO class: the carrot's 25 % more, though it makes no sense
++    ///     to look at, so its point lands at all (Captain, 2026-10-13).
++    /// </summary>
++    public Dictionary<string, double> CouchReachFactors { get; set; }
++
 +    public double CouchConeEdgeShare { get; set; } = 0.5;
 +
 +    public double CouchMinSpeedShare { get; set; } = 0.70;
@@ -77517,7 +77545,7 @@ index 000000000..87cd2a8f9
 +    ///     partisan, estoc and the farm tools; those UO has a weapon for).
 +    /// </summary>
 +    public string[] CouchWeapons { get; set; } =
-+        ["Spear", "Halberd", "Pole Axe", "Bardiche", "Short Spear", "Eveningstar", "Estoc", "ShepherdsCrook", "Lance"];
++        ["Spear", "Halberd", "Pole Axe", "Bardiche", "Short Spear", "Eveningstar", "Estoc", "ShepherdsCrook", "Lance", "WarCarrot"];
 +
 +    /// <summary>
 +    ///     A couching weapon's own rule in place of CouchDamageMultiplier and CouchSpeedCurve, by UO class:
@@ -77731,7 +77759,7 @@ index 000000000..87cd2a8f9
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 5;
++    private const int CurrentProfileVersion = 6;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -77810,12 +77838,16 @@ index 000000000..87cd2a8f9
 +        {
 +            config.Weapons.TryAdd(weapon, profile);
 +        }
++
++        // The carrot (WarCarrot): not in Mordhau's weapon sheet; the dagger's timings (Captain, 2026-10-13).
++        config.Weapons.TryAdd("WarCarrot", "Dagger");
 +        config.Profiles ??= MordhauDefaults.Profiles();
 +        config.ReleaseReach ??= DefaultReleaseReach();
 +        config.Shields ??= DefaultShields();
 +        config.Ranged ??= DefaultRanged();
 +        config.CouchOverrides ??= new Dictionary<string, double[]> { ["Lance"] = [5.81, 0.85, 0.95, 1.0] };
 +        config.CouchFrameOverrides ??= new Dictionary<string, int>();
++        config.CouchReachFactors ??= new Dictionary<string, double> { ["WarCarrot"] = 1.25 };
 +        config.SpellMissileSpeeds ??= new Dictionary<string, double>
 +        {
 +            ["MagicArrowSpell"] = 11, ["FireballSpell"] = 9, ["EnergyBoltSpell"] = 14
@@ -77823,7 +77855,7 @@ index 000000000..87cd2a8f9
 +
 +        // Versions 2, 3 and 4 added HitStaminaReward, StopOnHit and TurnCapDegreesPerSecond: each is taken
 +        // from the generated values once, when the file is older than it; everything else stays as tuned.
-+        // Version 5 moves changed defaults (below).
++        // Version 5 moves changed defaults, 6 adds the carrot to the couching weapons (below).
 +        if (config.ProfileVersion < CurrentProfileVersion)
 +        {
 +            var from = config.ProfileVersion;
@@ -77880,6 +77912,12 @@ index 000000000..87cd2a8f9
 +                {
 +                    config.SprintRegenDelayMs = 1500;
 +                }
++            }
++
++            // Version 6: the carrot couches.
++            if (from < 6 && System.Array.IndexOf(config.CouchWeapons, "WarCarrot") < 0)
++            {
++                config.CouchWeapons = [..config.CouchWeapons, "WarCarrot"];
 +            }
 +
 +            config.ProfileVersion = CurrentProfileVersion;
@@ -78136,10 +78174,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..a54d03992
+index 000000000..0e5e9c99b
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,3714 @@
+@@ -0,0 +1,3747 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -78922,9 +78960,10 @@ index 000000000..a54d03992
 +
 +    // The couched point: whoever comes within the weapon's reach inside the cone ahead of the horse is
 +    // struck, once; a parry or held block stops it as it would a stab.
-+    // The couched point's reach, in tiles.
++    // The couched point's reach, in tiles (CouchReachFactors: the carrot's is longer than it looks).
 +    private static double CouchReach(CombatState s) =>
-+        (Config.ArmReachCm + s.Timing.LengthCm + Config.BodyRadiusCm) / (double)Config.TileCm;
++        (Config.ArmReachCm + s.Timing.LengthCm + Config.BodyRadiusCm) / (double)Config.TileCm *
++        (s.Weapon != null && Config.CouchReachFactors.TryGetValue(s.Weapon.GetType().Name, out var factor) ? factor : 1.0);
 +
 +    // Whether the couched point of m reaches target: within its reach, inside the cone on the mount's
 +    // heading, in sight. offNose: the target's angle off the heading as a share of the cone's half-width
@@ -80581,14 +80620,18 @@ index 000000000..a54d03992
 +
 +        foreach (var victim in rider.Map.GetMobilesInRange(rider.Location, 2))
 +        {
++            // Realtime players, and the arena's training dummies (at their tile; they can't be knocked away).
++            // Not someone still down from the last one: the horse is still pressed against them.
 +            if (victim == rider || !victim.Alive || victim.Mounted || victim.Hidden ||
-+                !MordhuoMovement.TryGetController(victim, out var vc))
++                !MordhuoMovement.TryGetController(victim, out _) && victim is not TrainingDummy ||
++                _states.TryGetValue(victim, out var down) && down.Phase == Phase.Stunned && down.Downed)
 +            {
 +                continue;
 +            }
 +
-+            var dx = vc.State.X - c.State.X;
-+            var dy = vc.State.Y - c.State.Y;
++            MordhuoMovement.GetPosition(victim, out var tx, out var ty);
++            var dx = tx - c.State.X;
++            var dy = ty - c.State.Y;
 +            var distance = Fixed.Length(dx, dy);
 +
 +            // Touching, and the mount moving into them, not away.
@@ -80597,12 +80640,12 @@ index 000000000..a54d03992
 +                continue;
 +            }
 +
-+            Trample(rider, c, victim, vc, (double)(speed - walk) / Math.Max(1, run - walk), dx / (double)distance, dy / (double)distance, tick);
++            Trample(rider, c, victim, (double)(speed - walk) / Math.Max(1, run - walk), dx / (double)distance, dy / (double)distance, tick);
 +            return;
 +        }
 +    }
 +
-+    private static void Trample(Mobile rider, MovementController c, Mobile victim, MovementController vc, double pace, double ux, double uy, uint tick)
++    private static void Trample(Mobile rider, MovementController c, Mobile victim, double pace, double ux, double uy, uint tick)
 +    {
 +        var p = MordhuoMovement.TickParams;
 +        c.CapSpeed(p.WalkSpeed * p.MountModifier / 1000);
@@ -80629,6 +80672,33 @@ index 000000000..a54d03992
 +        // Whatever they were doing is cut off: knocked down and away.
 +        Knockdown(victim, ux, uy, tick, Config.TrampleKnockbackCmPerSecond, 0, Config.TrampleLockoutMs);
 +        victim.SendMessage("You are trampled!");
++
++        // A training dummy has no position between tiles to knock along: it's shoved a whole tile
++        // the way it was hit, where one is free (a player goes about half a tile; Captain, 2026-10-13).
++        if (victim is TrainingDummy)
++        {
++            ShoveOneTile(victim, ux, uy);
++        }
++    }
++
++    // One tile along (ux, uy), to the nearest of the eight neighbours, if a body fits there.
++    private static void ShoveOneTile(Mobile m, double ux, double uy)
++    {
++        const double diagonal = 0.3827; // sin 22.5 degrees: nearer a diagonal than an axis beyond it
++        var sx = ux > diagonal ? 1 : ux < -diagonal ? -1 : 0;
++        var sy = uy > diagonal ? 1 : uy < -diagonal ? -1 : 0;
++
++        if (sx == 0 && sy == 0 || m.Map == null)
++        {
++            return;
++        }
++
++        var to = new Point3D(m.X + sx, m.Y + sy, m.Z);
++
++        if (m.Map.CanSpawnMobile(to))
++        {
++            m.Location = to;
++        }
 +    }
 +
 +    // Stunned: a slow hit reaction over StunMs, unable to move or act; further blows don't end it.
@@ -81161,6 +81231,7 @@ index 000000000..a54d03992
 +                    w.WriteNumber("couchCentre", CouchRawDamage(m, true, st.Weapon, c, 0));
 +                    w.WriteNumber("couchEdgeDmg", CouchRawDamage(m, true, st.Weapon, c, 1));
 +                    w.WriteNumber("couchSpeed", Math.Round(GallopShare(c), 3));
++                    w.WriteNumber("couchReach", Math.Round(CouchReach(st), 3));
 +                }
 +            }
 +
@@ -83121,6 +83192,63 @@ index 000000000..dd07e2912
 +        new Teleporter(to, to.Map).MoveToWorld(at, at.Map);
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/Items/WarCarrot.cs b/Projects/UOContent/Mordhuo/Items/WarCarrot.cs
+new file mode 100644
+index 000000000..87f9a2135
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Items/WarCarrot.cs
+@@ -0,0 +1,51 @@
++using ModernUO.Serialization;
++using Server.Items;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A carrot to fight with: Mordhau's couchable carrot, absurd on purpose (Captain, 2026-10-13). A
++///     skinning knife's damage, the dagger's timings, and it couches, with a quarter more reach than it
++///     looks (CouchReachFactors).
++///     UO has no carrot in hand: the client draws the carrot's own art along the skinning knife's
++///     in-hand frames (MordhuoCarrot), pointed ahead while couched.
++/// </summary>
++[SerializationGenerator(0)]
++public partial class WarCarrot : BaseKnife
++{
++    [Constructible]
++    public WarCarrot() : base(0xC78)
++    {
++        Layer = Layer.OneHanded;
++    }
++
++    public override string DefaultName => "a carrot";
++
++    public override double DefaultWeight => 1.0;
++
++    public override WeaponAbility PrimaryAbility => WeaponAbility.ShadowStrike;
++    public override WeaponAbility SecondaryAbility => WeaponAbility.Disarm;
++
++    public override int AosStrengthReq => 5;
++    public override int AosMinDamage => 9;
++    public override int AosMaxDamage => 11;
++    public override int AosSpeed => 49;
++    public override float MlSpeed => 2.25f;
++
++    public override int OldStrengthReq => 5;
++    public override int OldMinDamage => 1;
++    public override int OldMaxDamage => 10;
++    public override int OldSpeed => 40;
++
++    public override int InitMinHits => 31;
++    public override int InitMaxHits => 40;
++
++    // No carving with it: a double-click takes it in hand, as dropping it on the paperdoll does.
++    public override void OnDoubleClick(Mobile from)
++    {
++        if (Parent != from && from.CheckAlive() && IsChildOf(from.Backpack) && !from.EquipItem(this))
++        {
++            from.SendMessage("You need a free hand to hold the carrot.");
++        }
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoArena.cs b/Projects/UOContent/Mordhuo/MordhuoArena.cs
 new file mode 100644
 index 000000000..a5e156fff
@@ -83724,6 +83852,30 @@ index 000000000..ab3ec1fa1
 +            _listener = null;
 +            logger.Warning("Monitoring feed could not listen on 127.0.0.1:{Port}: {Message}", port, e.Message);
 +        }
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/MordhuoVendorStock.cs b/Projects/UOContent/Mordhuo/MordhuoVendorStock.cs
+new file mode 100644
+index 000000000..9bff93077
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/MordhuoVendorStock.cs
+@@ -0,0 +1,18 @@
++using System.Collections.Generic;
++using Server.Mobiles;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     What every vendor sells besides its own stock (Captain, 2026-10-13: carrots at every vendor). Added
++///     to each vendor's own buy list when its stock loads (BaseVendor.LoadSBInfo), one entry per vendor:
++///     some vendors share a static empty SBInfo list, which must stay empty.
++/// </summary>
++public static class MordhuoVendorStock
++{
++    public static void AddTo(List<IBuyItemInfo> buyInfo)
++    {
++        // The fighting carrot, at the farmer's price for the eating kind.
++        buyInfo.Add(new GenericBuyInfo(typeof(WarCarrot), 3, 20, 0xC78, 0));
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
