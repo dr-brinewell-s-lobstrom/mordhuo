@@ -1,10 +1,10 @@
-From e0e700ea1b6541ea8f435b415cbb66e8796dd83d Mon Sep 17 00:00:00 2001
+From 2bbc1c6370aebf65a53539dc8ebed03266b40901 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 11:30:05 -0700
+Date: Wed, 14 Oct 2026 14:56:41 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 60 commits on the mordhuo branch.
+Squashed from 61 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -21,7 +21,7 @@ Squashed from 60 commits on the mordhuo branch.
  .../Game/GameObjects/Views/MobileView.cs      |  67 +-
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  53 ++
- .../Game/Managers/MordhuoMovement.cs          | 731 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 732 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 +++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 +++++++++++
@@ -38,7 +38,7 @@ Squashed from 60 commits on the mordhuo branch.
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  .../Network/Socket/TcpSocketWrapper.cs        |   2 +
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 32 files changed, 3398 insertions(+), 30 deletions(-)
+ 32 files changed, 3399 insertions(+), 30 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
@@ -1333,10 +1333,10 @@ index 000000000..890948fdf
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..87eb5d392
+index 000000000..70aa93c18
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,731 @@
+@@ -0,0 +1,732 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1766,8 +1766,9 @@ index 000000000..87eb5d392
 +        private static int _turnCap;
 +        private static short _aimX, _aimY;
 +
-+        // An attack winding up turns toward the cursor no faster than its turn cap, a release holds its
-+        // aim, as the server does (MordhuoCombat.TurnAim); the turned aim is what's predicted and sent.
++        // A release turns toward the cursor no faster than its turn cap, as the server does
++        // (MordhuoCombat.TurnAim; windup, charge and recovery aim freely, Captain 2026-10-14); the
++        // turned aim is what's predicted and sent. The mode comes with each Action.
 +        private static void ShapeAim(World world, ref MovementInput input)
 +        {
 +            // A rider's mount steers by the cursor whatever the rider does (the server's strike aim is its own).

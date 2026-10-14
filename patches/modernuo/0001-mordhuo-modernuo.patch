@@ -1,10 +1,10 @@
-From 9f59522fbfd5cabebcfb62c12222f352b9b7cd3c Mon Sep 17 00:00:00 2001
+From 2c2f1507143d44471f964d9064dcc7548216c231 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 14:42:21 -0700
+Date: Wed, 14 Oct 2026 14:56:41 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 112 commits on the mordhuo branch.
+Squashed from 113 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -51,9 +51,9 @@ Squashed from 112 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1026 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1020 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3822 +++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3820 +++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
@@ -80,7 +80,7 @@ Squashed from 112 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 74 files changed, 85462 insertions(+), 38 deletions(-)
+ 74 files changed, 85454 insertions(+), 38 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -77091,10 +77091,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..0131d8439
+index 000000000..49e137d73
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1026 @@
+@@ -0,0 +1,1020 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77260,18 +77260,12 @@ index 000000000..0131d8439
 +    public double GlanceDamageModifier { get; set; } = 0.6;
 +
 +    /// <summary>
-+    ///     Mordhau's spin limit: an attack whose aim has turned more than this many degrees since its
-+    ///     windup began (a held charge turned round, a "beyblade" spin) lands as a glancing blow, takes
-+    ///     OverturnDamageModifier of its damage and bounces off (stops on the hit, whatever the weapon).
-+    ///     Mordhau's figure is about 180-210 degrees. 0 turns the limit off.
++    ///     A glancing blow (Captain, 2026-10-14): contact within this share of either end of the
++    ///     release's arc (a strike's sweep, an overhead's downstroke; a stab has no arc and never
++    ///     glances). It does GlanceDamageModifier of the damage, bounces off (stops on the hit, whatever
++    ///     the weapon) and plays GlanceSound. 0 turns glances off.
 +    /// </summary>
-+    public double MaxAttackTurnDegrees { get; set; } = 200;
-+
-+    /// <summary>
-+    ///     Damage share of a blow past MaxAttackTurnDegrees: "almost zero" in Mordhau (~10 of a
-+    ///     typical 30-60).
-+    /// </summary>
-+    public double OverturnDamageModifier { get; set; } = 0.2;
++    public double GlanceArcShare { get; set; } = 0.1;
 +
 +    /// <summary>
 +    ///     The sound of any glancing blow, whatever the weapon, in place of its hit sound (Captain,
@@ -78367,10 +78361,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..f06833bab
+index 000000000..2e2f41f10
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,3822 @@
+@@ -0,0 +1,3820 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -78719,11 +78713,6 @@ index 000000000..f06833bab
 +        if (target != null)
 +        {
 +            AimAt(m, target, s);
-+        }
-+        else if (combo && (s.AimX != 0 || s.AimY != 0))
-+        {
-+            // A combo carries on from where the last swing pointed, still under the turn cap.
-+            TurnAim(m, s);
 +        }
 +        else
 +        {
@@ -79627,8 +79616,8 @@ index 000000000..f06833bab
 +            case Phase.Windup:
 +            case Phase.Charge:
 +                {
-+                    // Facing turns with the attack's capped aim, not the cursor (TurnAim). A rider's mount steers
-+                    // by the cursor whatever the rider does: its input aim is left alone.
++                    // Facing follows the attack's aim: free here, turn-capped in the release (TurnAim). A rider's
++                    // mount steers by the cursor whatever the rider does: its input aim is left alone.
 +                    input.Attacking = true;
 +
 +                    if ((s.AimX != 0 || s.AimY != 0) && !m.Mounted)
@@ -79870,8 +79859,7 @@ index 000000000..f06833bab
 +        {
 +            case Phase.Windup:
 +                {
-+                    TurnAim(m, s);
-+                    TrackTurn(s);
++                    TrackAim(m, s);
 +
 +                    if (!due)
 +                    {
@@ -79892,8 +79880,7 @@ index 000000000..f06833bab
 +                }
 +            case Phase.Charge:
 +                {
-+                    TurnAim(m, s);
-+                    TrackTurn(s);
++                    TrackAim(m, s);
 +                    var heldMs = (int)(tick - s.ChargeStarted) * 1000 / Fixed.TicksPerSecond;
 +
 +                    if (s.Held && heldMs < Config.ChargeMaxHoldMs)
@@ -79907,11 +79894,8 @@ index 000000000..f06833bab
 +                }
 +            case Phase.Release:
 +                {
-+                    if (s.MountSide != 0)
-+                    {
-+                        SideAim(m, s);
-+                        TrackTurn(s);
-+                    }
++                    // The release keeps turning toward the cursor, no faster than its turn cap.
++                    TurnAim(m, s);
 +
 +                    // A blade keeps striking new bodies through its release; a stop on hit ends that.
 +                    if (!s.Stopped)
@@ -80207,7 +80191,7 @@ index 000000000..f06833bab
 +        s.PhaseEnds = tick + Ticks(s.Timing.ReleaseMs);
 +        s.PhaseStarted = tick;
 +        m.DisruptiveAction();
-+        SendAction(m, s.Group, s.WindupEnd + 1, s.ReleaseEnd, s.Timing.ReleaseMs, true, false, true, false, s, true);
++        SendAction(m, s.Group, s.WindupEnd + 1, s.ReleaseEnd, s.Timing.ReleaseMs, true, false, true, false, s);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -80270,7 +80254,7 @@ index 000000000..f06833bab
 +        MordhuoMovement.GetPosition(m, out var ax, out var ay);
 +
 +        // Every body under the blade this tick that this release hasn't struck yet (made only when there is one).
-+        List<(Mobile Target, double Distance, double Angle)> struck = null;
++        List<(Mobile Target, double Distance, double Angle, double Arc)> struck = null;
 +
 +        // The nearest mobile at all, and why it wasn't hit (DebugHits, telemetry).
 +        Mobile nearest = null;
@@ -80314,7 +80298,7 @@ index 000000000..f06833bab
 +                continue;
 +            }
 +
-+            (struck ??= []).Add((target, distance, angle));
++            (struck ??= []).Add((target, distance, angle, ArcProgress(s, tick, phi)));
 +        }
 +
 +        var msIntoRelease = ElapsedMs(s, tick);
@@ -80380,9 +80364,9 @@ index 000000000..f06833bab
 +        // Nearest first: a parry, block, chamber or clash ends the release, as does a stop on hit.
 +        struck.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 +
-+        foreach (var (target, distance, angle) in struck)
++        foreach (var (target, distance, angle, arc) in struck)
 +        {
-+            Strike(m, s, target, distance, angle, frame, share, msIntoRelease, tick);
++            Strike(m, s, target, distance, angle, frame, share, arc, msIntoRelease, tick);
 +
 +            if (s.Phase != Phase.Release || s.Stopped)
 +            {
@@ -80394,7 +80378,7 @@ index 000000000..f06833bab
 +    // One body under the blade: the skill check, then clash, chamber, block, parry, or the blow lands.
 +    private static void Strike(
 +        Mobile m, CombatState s, Mobile best, double bestDistance, double bestAngle, int frame, double share,
-+        int msIntoRelease, uint tick
++        double arc, int msIntoRelease, uint tick
 +    )
 +    {
 +        s.Hit = true;
@@ -80466,18 +80450,19 @@ index 000000000..f06833bab
 +            return;
 +        }
 +
-+        var glance = !Config.ReleaseSweep && share < 1.0;
-+
-+        // Turned past the spin limit since the windup began (Mordhau): a glancing blow that bounces off.
-+        var overturned = Config.MaxAttackTurnDegrees > 0 && Math.Abs(s.Turned) > Config.MaxAttackTurnDegrees;
++        // A glancing blow: met at the very start or end of the release's arc (a thrust has none), or, with
++        // ReleaseSweep off, on a partly extended frame. It does reduced damage and bounces off.
++        var glance = Config.ReleaseSweep
++            ? arc >= 0 && (arc < Config.GlanceArcShare || arc > 1 - Config.GlanceArcShare)
++            : share < 1.0;
 +        var frontal = FrontalStop(m, s, best, out var pace);
-+        var bonus = s.Bonus * (glance ? Config.GlanceDamageModifier : 1.0) * (overturned ? Config.OverturnDamageModifier : 1.0) *
++        var bonus = s.Bonus * (glance ? Config.GlanceDamageModifier : 1.0) *
 +                    (frontal ? 1 + Config.FrontalStopBonusMin + (Config.FrontalStopBonusMax - Config.FrontalStopBonusMin) * pace : 1.0);
 +        var hitsBefore = best.Hits;
 +
 +        m.DoHarmful(best);
 +        var weapon = s.Weapon ?? m.Weapon as BaseWeapon;
-+        HitSoundOverride = glance || overturned ? Config.GlanceSound : -1;
++        HitSoundOverride = glance ? Config.GlanceSound : -1;
 +
 +        try
 +        {
@@ -80501,8 +80486,7 @@ index 000000000..f06833bab
 +            w.WriteNumber("frame", frame);
 +            w.WriteNumber("share", share);
 +            w.WriteBoolean("glance", glance);
-+            w.WriteBoolean("overturned", overturned);
-+            w.WriteNumber("turned", Math.Round(s.Turned));
++            w.WriteNumber("arc", Math.Round(arc, 2));
 +            w.WriteNumber("bonus", Math.Round(bonus, 2));
 +            w.WriteNumber("relms", msIntoRelease);
 +            w.WriteNumber("dist", Math.Round(bestDistance, 3));
@@ -80542,7 +80526,7 @@ index 000000000..f06833bab
 +
 +        Flinch(best, m, s.Type, tick);
 +
-+        if ((s.Timing.StopOnHit || overturned) && s.Phase == Phase.Release && !s.Stopped)
++        if ((s.Timing.StopOnHit || glance) && s.Phase == Phase.Release && !s.Stopped)
 +        {
 +            StopOnHit(m, s, frame, tick);
 +        }
@@ -80622,6 +80606,40 @@ index 000000000..f06833bab
 +                    // the right flank (aim square to the right of the heading) right to left already is;
 +                    // on the left it's turned round.
 +                    return s.MountSide < 0 ? new BladeSpan(1, -before, -now) : new BladeSpan(1, now, before);
++                }
++        }
++    }
++
++    // How far along the release's arc a body is met: 0 at its start, 1 at its end, -1 for a thrust (no
++    // arc) or with ReleaseSweep off. A strike sweeps across the aim, so it's where the body sits in the
++    // arc (phi, positive to the attacker's right); an overhead comes down in front, so it's how far
++    // through its hitting span this tick is.
++    private static double ArcProgress(CombatState s, uint tick, double phi)
++    {
++        if (!Config.ReleaseSweep)
++        {
++            return -1;
++        }
++
++        switch (s.Type)
++        {
++            case Protocol.AttackStab:
++                {
++                    return -1;
++                }
++            case Protocol.AttackOverhead:
++                {
++                    var releaseMs = Math.Max(1.0, s.Timing.ReleaseMs);
++                    var f = (ElapsedMs(s, tick) - 500.0 / Fixed.TicksPerSecond) / releaseMs;
++                    var span = Math.Max(0.01, Config.OverheadHitEnd - Config.OverheadHitStart);
++                    return Math.Clamp((f - Config.OverheadHitStart) / span, 0, 1);
++                }
++            default:
++                {
++                    // Right to left (a rider's left-flank strike runs left to right).
++                    var half = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
++                    var p = Math.Clamp((half - phi) / (2 * half), 0, 1);
++                    return s.MountSide < 0 ? 1 - p : p;
 +                }
 +        }
 +    }
@@ -81767,8 +81785,8 @@ index 000000000..f06833bab
 +        s.AimY = (short)Math.Round(-Math.Cos(radians) * Fixed.DirUnit);
 +    }
 +
-+    // An attack winding up turns toward the cursor no faster than its turn cap (AimTurn); the cursor's
-+    // distance and body flag follow at once.
++    // A release turns toward the cursor no faster than its turn cap (AimTurn; windup, charge and
++    // recovery aim freely, Captain 2026-10-14); the cursor's distance and body flag follow at once.
 +    private static void TurnAim(Mobile m, CombatState s)
 +    {
 +        if (s.MountSide != 0)
@@ -81788,24 +81806,6 @@ index 000000000..f06833bab
 +        AimTurn.Step(s.AimX, s.AimY, c.LastInput.AimX, c.LastInput.AimY, cap, out s.AimX, out s.AimY);
 +        s.AimDistance = c.LastInput.AimDistance;
 +        s.AimBody = c.LastInput.AimBody;
-+    }
-+
-+    // Adds this tick's turn of the attack's aim to its total since the windup began.
-+    private static void TrackTurn(CombatState s)
-+    {
-+        if (s.AimX == 0 && s.AimY == 0)
-+        {
-+            return;
-+        }
-+
-+        if (s.TurnAimX != 0 || s.TurnAimY != 0)
-+        {
-+            var delta = Fixed.AngleDelta(Fixed.Angle(s.AimX, s.AimY), Fixed.Angle(s.TurnAimX, s.TurnAimY));
-+            s.Turned += delta * 360.0 / Fixed.FullTurn;
-+        }
-+
-+        s.TurnAimX = s.AimX;
-+        s.TurnAimY = s.AimY;
 +    }
 +
 +    // An attack or parry points where the player aims; with no aim yet, along the facing.
@@ -81935,9 +81935,10 @@ index 000000000..f06833bab
 +                    (couched ? Protocol.ActionCouched : 0);
 +
 +        var cap = aim?.Timing == null || m.Mounted ? 0 : (int)Math.Round(aim.Timing.TurnCapDegreesPerSecond * Config.TurnCapScale);
++        // Only a release turns under its cap; everything else follows the cursor (or is held).
 +        var aimMode = aim == null ? Protocol.AimFree
 +            : aimLocked ? Protocol.AimLocked
-+            : cap > 0 ? Protocol.AimTurnCapped
++            : cap > 0 && aim.Phase == Phase.Release ? Protocol.AimTurnCapped
 +            : Protocol.AimFree;
 +
 +        // The ridden sprite (0x350 for horses) has only the rider's groups; a mount's own action is drawn
@@ -82121,12 +82122,6 @@ index 000000000..f06833bab
 +        // Who this release has struck: each body once (a blade carries on through several, Mordhau).
 +        public readonly List<Mobile> Struck = [];
 +
-+        // How far the attack's aim has turned since its windup began, in degrees, signed, and the aim
-+        // it was last measured from (Mordhau's spin limit, MaxAttackTurnDegrees).
-+        public double Turned;
-+        public short TurnAimX;
-+        public short TurnAimY;
-+
 +        // A rider's strike: the flank it goes out to, 1 right, -1 left, 0 none (MountedSideStrikes).
 +        public int MountSide;
 +
@@ -82179,9 +82174,6 @@ index 000000000..f06833bab
 +            BreathOut = false;
 +            Stopped = false;
 +            Struck.Clear();
-+            Turned = 0;
-+            TurnAimX = 0;
-+            TurnAimY = 0;
 +            MountSide = 0;
 +            MissTarget = null;
 +            MissReason = null;
