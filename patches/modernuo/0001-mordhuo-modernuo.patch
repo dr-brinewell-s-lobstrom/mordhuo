@@ -1,10 +1,10 @@
-From 04290a7ed050dcc906892f54b4338468eee72f47 Mon Sep 17 00:00:00 2001
+From 9d655d7abfdadace11dbd980daa26d7ec669b686 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 13 Oct 2026 20:55:12 -0700
+Date: Tue, 13 Oct 2026 21:05:28 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 104 commits on the mordhuo branch.
+Squashed from 105 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -39,6 +39,7 @@ Squashed from 104 commits on the mordhuo branch.
  .../Items/Weapons/Ranged/BaseRanged.cs        |     7 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
+ .../Server.Mordhuo.WarCarrot.v0.json          |     4 +
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
  Projects/UOContent/Misc/Notoriety.cs          |    18 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
@@ -71,7 +72,7 @@ Squashed from 104 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 65 files changed, 84277 insertions(+), 34 deletions(-)
+ 66 files changed, 84281 insertions(+), 34 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -94,6 +95,7 @@ Squashed from 104 commits on the mordhuo branch.
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/Wrong.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
@@ -76396,6 +76398,17 @@ index 000000000..6ec18435d
 +      ]
 +    }
 +  ]
++}
+\ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
+new file mode 100644
+index 000000000..cef621959
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.WarCarrot"
 +}
 \ No newline at end of file
 diff --git a/Projects/UOContent/Misc/DoorGenerator.cs b/Projects/UOContent/Misc/DoorGenerator.cs
