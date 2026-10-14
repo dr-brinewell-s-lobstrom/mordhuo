@@ -1,10 +1,10 @@
-From f3860cb53ab7eae16bcc15fd67cedd5d2b955ac6 Mon Sep 17 00:00:00 2001
+From 9f59522fbfd5cabebcfb62c12222f352b9b7cd3c Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 13:16:47 -0700
+Date: Wed, 14 Oct 2026 14:42:21 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 111 commits on the mordhuo branch.
+Squashed from 112 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -38,7 +38,7 @@ Squashed from 111 commits on the mordhuo branch.
  .../UOContent/Items/Containers/Container.cs   |     5 +-
  .../UOContent/Items/Deeds/NewPlayerTicket.cs  |    10 +
  .../UOContent/Items/Shields/BaseShield.cs     |     6 +
- .../UOContent/Items/Weapons/BaseWeapon.cs     |    28 +-
+ .../UOContent/Items/Weapons/BaseWeapon.cs     |    32 +-
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |     3 +-
  .../Items/Weapons/Ranged/BaseRanged.cs        |     7 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
@@ -51,15 +51,15 @@ Squashed from 111 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1005 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1026 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3746 +++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3822 +++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
- Projects/UOContent/Mordhuo/LoadTest.cs        |   247 +
+ Projects/UOContent/Mordhuo/LoadTest.cs        |   264 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
@@ -80,7 +80,7 @@ Squashed from 111 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 74 files changed, 85345 insertions(+), 37 deletions(-)
+ 74 files changed, 85462 insertions(+), 38 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76431,7 +76431,7 @@ index 1f9a229ce..5edd241ab 100644
          var chance = (owner.Skills.Parry.Value - ar * 2.0) / 100.0;
  
 diff --git a/Projects/UOContent/Items/Weapons/BaseWeapon.cs b/Projects/UOContent/Items/Weapons/BaseWeapon.cs
-index e4f0d4def..5f9265c65 100644
+index e4f0d4def..87f9caf4b 100644
 --- a/Projects/UOContent/Items/Weapons/BaseWeapon.cs
 +++ b/Projects/UOContent/Items/Weapons/BaseWeapon.cs
 @@ -833,6 +833,25 @@ public virtual void GetStatusDamage(Mobile from, out int min, out int max)
@@ -76460,7 +76460,18 @@ index e4f0d4def..5f9265c65 100644
          var canSwing = true;
  
          if (Core.AOS)
-@@ -2696,7 +2715,8 @@ public virtual int ComputeDamage(Mobile attacker, Mobile defender)
+@@ -1757,7 +1776,9 @@ public virtual void OnHit(Mobile attacker, Mobile defender, double damageBonus =
+         PlaySwingAnimation(attacker);
+         PlayHurtAnimation(defender);
+ 
+-        attacker.PlaySound(GetHitAttackSound(attacker, defender));
++        // MORDHUO: a glancing realtime blow thumps, whatever the weapon (MordhuoCombat.HitSoundOverride).
++        var glanceSound = Mordhuo.Combat.MordhuoCombat.HitSoundOverride;
++        attacker.PlaySound(glanceSound >= 0 ? glanceSound : GetHitAttackSound(attacker, defender));
+         defender.PlaySound(GetHitDefendSound(attacker, defender));
+ 
+         var damage = ComputeDamage(attacker, defender);
+@@ -2696,7 +2717,8 @@ public virtual int ComputeDamage(Mobile attacker, Mobile defender)
  
      public virtual void PlayHurtAnimation(Mobile from)
      {
@@ -76470,7 +76481,7 @@ index e4f0d4def..5f9265c65 100644
          {
              return;
          }
-@@ -2736,6 +2756,12 @@ public virtual void PlayHurtAnimation(Mobile from)
+@@ -2736,6 +2758,12 @@ public virtual void PlayHurtAnimation(Mobile from)
  
      public virtual void PlaySwingAnimation(Mobile from)
      {
@@ -77080,10 +77091,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..d40e70b82
+index 000000000..0131d8439
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1005 @@
+@@ -0,0 +1,1026 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77247,6 +77258,27 @@ index 000000000..d40e70b82
 +    ///     this is a guess.
 +    /// </summary>
 +    public double GlanceDamageModifier { get; set; } = 0.6;
++
++    /// <summary>
++    ///     Mordhau's spin limit: an attack whose aim has turned more than this many degrees since its
++    ///     windup began (a held charge turned round, a "beyblade" spin) lands as a glancing blow, takes
++    ///     OverturnDamageModifier of its damage and bounces off (stops on the hit, whatever the weapon).
++    ///     Mordhau's figure is about 180-210 degrees. 0 turns the limit off.
++    /// </summary>
++    public double MaxAttackTurnDegrees { get; set; } = 200;
++
++    /// <summary>
++    ///     Damage share of a blow past MaxAttackTurnDegrees: "almost zero" in Mordhau (~10 of a
++    ///     typical 30-60).
++    /// </summary>
++    public double OverturnDamageModifier { get; set; } = 0.2;
++
++    /// <summary>
++    ///     The sound of any glancing blow, whatever the weapon, in place of its hit sound (Captain,
++    ///     2026-10-14: a dull thump). 0x13B is UO's hit07, one of its punch thumps (hit01-hit22 are
++    ///     0x135-0x14A); 0x233, blunt01, is the mace's own hit. Audition with [sound 0x13B.
++    /// </summary>
++    public int GlanceSound { get; set; } = 0x13B;
 +
 +    /// <summary>
 +    ///     An attack started in the guard just after a successful parry is a riposte: its windup is
@@ -78335,10 +78367,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..520e2ab96
+index 000000000..f06833bab
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,3746 @@
+@@ -0,0 +1,3822 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -78402,6 +78434,9 @@ index 000000000..520e2ab96
 +
 +    /// <summary>Realtime combat replaces autoswing for every MORDHUO-moved mobile.</summary>
 +    public static bool IsRealtime(Mobile m) => MordhuoMovement.IsActive(m);
++
++    /// <summary>A sound BaseWeapon.OnHit plays instead of the weapon's own while a glancing blow lands; -1 when none.</summary>
++    public static int HitSoundOverride { get; private set; } = -1;
 +
 +    /// <summary>Whose swing and hurt animations come from realtime combat's actions, not UO's.</summary>
 +    public static bool ControlsAnimation(Mobile m) => UsesActions(m) || _states.ContainsKey(m);
@@ -79836,6 +79871,7 @@ index 000000000..520e2ab96
 +            case Phase.Windup:
 +                {
 +                    TurnAim(m, s);
++                    TrackTurn(s);
 +
 +                    if (!due)
 +                    {
@@ -79857,6 +79893,7 @@ index 000000000..520e2ab96
 +            case Phase.Charge:
 +                {
 +                    TurnAim(m, s);
++                    TrackTurn(s);
 +                    var heldMs = (int)(tick - s.ChargeStarted) * 1000 / Fixed.TicksPerSecond;
 +
 +                    if (s.Held && heldMs < Config.ChargeMaxHoldMs)
@@ -79873,9 +79910,11 @@ index 000000000..520e2ab96
 +                    if (s.MountSide != 0)
 +                    {
 +                        SideAim(m, s);
++                        TrackTurn(s);
 +                    }
 +
-+                    if (!s.Hit)
++                    // A blade keeps striking new bodies through its release; a stop on hit ends that.
++                    if (!s.Stopped)
 +                    {
 +                        CheckHit(m, s, tick);
 +                    }
@@ -80230,9 +80269,8 @@ index 000000000..520e2ab96
 +
 +        MordhuoMovement.GetPosition(m, out var ax, out var ay);
 +
-+        Mobile best = null;
-+        var bestDistance = double.MaxValue;
-+        var bestAngle = 0.0;
++        // Every body under the blade this tick that this release hasn't struck yet (made only when there is one).
++        List<(Mobile Target, double Distance, double Angle)> struck = null;
 +
 +        // The nearest mobile at all, and why it wasn't hit (DebugHits, telemetry).
 +        Mobile nearest = null;
@@ -80271,19 +80309,23 @@ index 000000000..520e2ab96
 +                nearestReason = reason ?? "hit";
 +            }
 +
-+            if (reason != null || distance >= bestDistance)
++            if (reason != null || s.Struck.Contains(target))
 +            {
 +                continue;
 +            }
 +
-+            best = target;
-+            bestDistance = distance;
-+            bestAngle = angle;
++            (struck ??= []).Add((target, distance, angle));
 +        }
 +
 +        var msIntoRelease = ElapsedMs(s, tick);
 +
-+        if (best == null)
++        // A release that has already struck someone has no miss to report.
++        if (struck == null && s.Struck.Count > 0)
++        {
++            return;
++        }
++
++        if (struck == null)
 +        {
 +            // While the blade is out, why the nearest body isn't struck; reported with the release's end.
 +            if (nearest != null && blade.Out)
@@ -80335,7 +80377,28 @@ index 000000000..520e2ab96
 +            return;
 +        }
 +
++        // Nearest first: a parry, block, chamber or clash ends the release, as does a stop on hit.
++        struck.Sort((a, b) => a.Distance.CompareTo(b.Distance));
++
++        foreach (var (target, distance, angle) in struck)
++        {
++            Strike(m, s, target, distance, angle, frame, share, msIntoRelease, tick);
++
++            if (s.Phase != Phase.Release || s.Stopped)
++            {
++                break;
++            }
++        }
++    }
++
++    // One body under the blade: the skill check, then clash, chamber, block, parry, or the blow lands.
++    private static void Strike(
++        Mobile m, CombatState s, Mobile best, double bestDistance, double bestAngle, int frame, double share,
++        int msIntoRelease, uint tick
++    )
++    {
 +        s.Hit = true;
++        s.Struck.Add(best);
 +
 +        // The blow reached a body, which in UO is a swing at a target: its weapon skill check runs
 +        // for the gain alone. Whether the blow connects was decided above; the roll is ignored.
@@ -80404,14 +80467,26 @@ index 000000000..520e2ab96
 +        }
 +
 +        var glance = !Config.ReleaseSweep && share < 1.0;
++
++        // Turned past the spin limit since the windup began (Mordhau): a glancing blow that bounces off.
++        var overturned = Config.MaxAttackTurnDegrees > 0 && Math.Abs(s.Turned) > Config.MaxAttackTurnDegrees;
 +        var frontal = FrontalStop(m, s, best, out var pace);
-+        var bonus = s.Bonus * (glance ? Config.GlanceDamageModifier : 1.0) *
++        var bonus = s.Bonus * (glance ? Config.GlanceDamageModifier : 1.0) * (overturned ? Config.OverturnDamageModifier : 1.0) *
 +                    (frontal ? 1 + Config.FrontalStopBonusMin + (Config.FrontalStopBonusMax - Config.FrontalStopBonusMin) * pace : 1.0);
 +        var hitsBefore = best.Hits;
 +
 +        m.DoHarmful(best);
 +        var weapon = s.Weapon ?? m.Weapon as BaseWeapon;
-+        weapon?.OnHit(m, best, bonus);
++        HitSoundOverride = glance || overturned ? Config.GlanceSound : -1;
++
++        try
++        {
++            weapon?.OnHit(m, best, bonus);
++        }
++        finally
++        {
++            HitSoundOverride = -1;
++        }
 +
 +        // A landed blow refunds stamina (Mordhau HitStaminaReward).
 +        if (!s.Scripted)
@@ -80426,6 +80501,8 @@ index 000000000..520e2ab96
 +            w.WriteNumber("frame", frame);
 +            w.WriteNumber("share", share);
 +            w.WriteBoolean("glance", glance);
++            w.WriteBoolean("overturned", overturned);
++            w.WriteNumber("turned", Math.Round(s.Turned));
 +            w.WriteNumber("bonus", Math.Round(bonus, 2));
 +            w.WriteNumber("relms", msIntoRelease);
 +            w.WriteNumber("dist", Math.Round(bestDistance, 3));
@@ -80465,7 +80542,7 @@ index 000000000..520e2ab96
 +
 +        Flinch(best, m, s.Type, tick);
 +
-+        if (s.Timing.StopOnHit && s.Phase == Phase.Release)
++        if ((s.Timing.StopOnHit || overturned) && s.Phase == Phase.Release && !s.Stopped)
 +        {
 +            StopOnHit(m, s, frame, tick);
 +        }
@@ -81713,6 +81790,24 @@ index 000000000..520e2ab96
 +        s.AimBody = c.LastInput.AimBody;
 +    }
 +
++    // Adds this tick's turn of the attack's aim to its total since the windup began.
++    private static void TrackTurn(CombatState s)
++    {
++        if (s.AimX == 0 && s.AimY == 0)
++        {
++            return;
++        }
++
++        if (s.TurnAimX != 0 || s.TurnAimY != 0)
++        {
++            var delta = Fixed.AngleDelta(Fixed.Angle(s.AimX, s.AimY), Fixed.Angle(s.TurnAimX, s.TurnAimY));
++            s.Turned += delta * 360.0 / Fixed.FullTurn;
++        }
++
++        s.TurnAimX = s.AimX;
++        s.TurnAimY = s.AimY;
++    }
++
 +    // An attack or parry points where the player aims; with no aim yet, along the facing.
 +    private static void TrackAim(Mobile m, CombatState s)
 +    {
@@ -82023,6 +82118,15 @@ index 000000000..520e2ab96
 +        // A stop on hit: the swing is rewinding from the contact (Mordhau bStopOnHit).
 +        public bool Stopped;
 +
++        // Who this release has struck: each body once (a blade carries on through several, Mordhau).
++        public readonly List<Mobile> Struck = [];
++
++        // How far the attack's aim has turned since its windup began, in degrees, signed, and the aim
++        // it was last measured from (Mordhau's spin limit, MaxAttackTurnDegrees).
++        public double Turned;
++        public short TurnAimX;
++        public short TurnAimY;
++
 +        // A rider's strike: the flank it goes out to, 1 right, -1 left, 0 none (MountedSideStrikes).
 +        public int MountSide;
 +
@@ -82074,6 +82178,10 @@ index 000000000..520e2ab96
 +            Rising = false;
 +            BreathOut = false;
 +            Stopped = false;
++            Struck.Clear();
++            Turned = 0;
++            TurnAimX = 0;
++            TurnAimY = 0;
 +            MountSide = 0;
 +            MissTarget = null;
 +            MissReason = null;
@@ -83411,10 +83519,10 @@ index 000000000..87f9a2135
 +}
 diff --git a/Projects/UOContent/Mordhuo/LoadTest.cs b/Projects/UOContent/Mordhuo/LoadTest.cs
 new file mode 100644
-index 000000000..55512aa2e
+index 000000000..d0270b332
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/LoadTest.cs
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,264 @@
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -83573,6 +83681,14 @@ index 000000000..55512aa2e
 +    {
 +        var path = Path.Combine(Core.BaseDirectory, ConfigPath);
 +
++        // Leftovers saved from an earlier test are not in the list: clear them once after startup,
++        // whether or not a test is running now (they gather wherever a test put them, on Felucca).
++        if (!_swept)
++        {
++            _swept = true;
++            SweepLeftovers();
++        }
++
 +        if (!File.Exists(path))
 +        {
 +            if (_settings != null || _zombies.Count > 0)
@@ -83604,26 +83720,6 @@ index 000000000..55512aa2e
 +        var map = Map.Felucca;
 +        var center = new Point3D(_settings.X, _settings.Y, map.GetAverageZ(_settings.X, _settings.Y));
 +
-+        // Leftovers from before a restart are not in the list: clear them once.
-+        if (!_swept)
-+        {
-+            _swept = true;
-+            var stale = new List<Mobile>();
-+
-+            foreach (var m in map.GetMobilesInRange(center, _settings.Radius + 20))
-+            {
-+                if (m is Zombie && m.Name == ZombieName)
-+                {
-+                    stale.Add(m);
-+                }
-+            }
-+
-+            foreach (var m in stale)
-+            {
-+                m.Delete();
-+            }
-+        }
-+
 +        _zombies.RemoveAll(m => m.Deleted || !m.Alive);
 +
 +        var target = Math.Min(_settings.Max, (int)Math.Round(MordhuoMovement.ActiveCount * _settings.ZombiesPerPlayer));
@@ -83649,6 +83745,35 @@ index 000000000..55512aa2e
 +            var zombie = new Zombie { Name = ZombieName, Home = center, RangeHome = _settings.Radius };
 +            zombie.MoveToWorld(new Point3D(x, y, z), map);
 +            _zombies.Add(zombie);
++        }
++    }
++
++    // Load-test zombies saved by an earlier test, by their name: tests gather them around Britain's
++    // starting point (Settings' default; the arena ground beside it), so that neighbourhood is searched.
++    private const int LeftoverSearchRange = 60;
++
++    private static void SweepLeftovers()
++    {
++        var stale = new List<Mobile>();
++        var defaults = new Settings();
++        var map = Map.Felucca;
++
++        foreach (var m in map.GetMobilesInRange(new Point3D(defaults.X, defaults.Y, 0), LeftoverSearchRange))
++        {
++            if (m is Zombie && m.Name == ZombieName)
++            {
++                stale.Add(m);
++            }
++        }
++
++        foreach (var m in stale)
++        {
++            m.Delete();
++        }
++
++        if (stale.Count > 0)
++        {
++            logger.Information("Removed {Count} load test zombie(s) left from an earlier test", stale.Count);
 +        }
 +    }
 +
