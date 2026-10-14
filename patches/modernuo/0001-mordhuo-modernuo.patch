@@ -1,10 +1,10 @@
-From 2c2f1507143d44471f964d9064dcc7548216c231 Mon Sep 17 00:00:00 2001
+From f5bd4aeb6a612911251637fbcf50a3b6df67c94c Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 14:56:41 -0700
+Date: Wed, 14 Oct 2026 15:16:28 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 113 commits on the mordhuo branch.
+Squashed from 114 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -42,6 +42,7 @@ Squashed from 113 commits on the mordhuo branch.
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |     3 +-
  .../Items/Weapons/Ranged/BaseRanged.cs        |     7 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
+ .../Server.Mordhuo.ParryDummy.v0.json         |     4 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
  .../Server.Mordhuo.WarCarrot.v0.json          |     4 +
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
@@ -51,15 +52,15 @@ Squashed from 113 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1020 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1033 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3820 +++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3988 +++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
- Projects/UOContent/Mordhuo/GenArenaCommand.cs |   171 +
+ Projects/UOContent/Mordhuo/GenArenaCommand.cs |   175 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
- Projects/UOContent/Mordhuo/LoadTest.cs        |   264 +
+ Projects/UOContent/Mordhuo/LoadTest.cs        |   284 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
@@ -69,6 +70,7 @@ Squashed from 113 commits on the mordhuo branch.
  .../Mordhuo/Movement/MovementController.cs    |   529 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    61 +
  .../Mordhuo/Movement/ObserverSync.cs          |   173 +
+ Projects/UOContent/Mordhuo/ParryDummy.cs      |    36 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
@@ -80,7 +82,7 @@ Squashed from 113 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 74 files changed, 85454 insertions(+), 38 deletions(-)
+ 76 files changed, 85699 insertions(+), 38 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -103,6 +105,7 @@ Squashed from 113 commits on the mordhuo branch.
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/Wrong.json
  create mode 100644 Projects/Server/Network/NetworkCounters.cs
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
@@ -124,6 +127,7 @@ Squashed from 113 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MovementController.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/ObserverSync.cs
+ create mode 100644 Projects/UOContent/Mordhuo/ParryDummy.cs
  create mode 100644 Projects/UOContent/Mordhuo/TrainingDummy.cs
 
 diff --git a/Distribution/Data/Mordhuo/decoration.json b/Distribution/Data/Mordhuo/decoration.json
@@ -76544,6 +76548,17 @@ index 000000000..8cba306d7
 +  ]
 +}
 \ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
+new file mode 100644
+index 000000000..7b6430c26
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.ParryDummy"
++}
+\ No newline at end of file
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
 new file mode 100644
 index 000000000..6ec18435d
@@ -77091,10 +77106,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..49e137d73
+index 000000000..d5d976576
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1020 @@
+@@ -0,0 +1,1033 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77268,6 +77283,13 @@ index 000000000..49e137d73
 +    public double GlanceArcShare { get; set; } = 0.1;
 +
 +    /// <summary>
++    ///     The parry dummy (ParryDummy) times its parry so the blow it expects lands this far into the
++    ///     parry window (0.6: a little past the middle, room either side), but always raises it while
++    ///     the attack is still winding up, so feints and morphs beat it.
++    /// </summary>
++    public double ParryDummyContactShare { get; set; } = 0.6;
++
++    /// <summary>
 +    ///     The sound of any glancing blow, whatever the weapon, in place of its hit sound (Captain,
 +    ///     2026-10-14: a dull thump). 0x13B is UO's hit07, one of its punch thumps (hit01-hit22 are
 +    ///     0x135-0x14A); 0x233, blunt01, is the mace's own hit. Audition with [sound 0x13B.
@@ -77276,11 +77298,11 @@ index 000000000..49e137d73
 +
 +    /// <summary>
 +    ///     An attack started in the guard just after a successful parry is a riposte: its windup is
-+    ///     cut by this share. 69 % is derived from Mordhau's horde ogre motion,
-+    ///     RiposteEarlyRelease 0.225 s with RiposteEarlyReleaseTimeFactor 1.4, applied to a 550 ms
-+    ///     windup (550 / 1.4 - 225 = 168 ms); regular weapons' values are compiled into the game.
++    ///     cut by this share. 30 % (Captain, 2026-10-14: ripostes were too fast to parry): Mordhau's base
++    ///     stab motion has RiposteEarlyRelease 0.3, read as a share. Was 69 %, from the horde ogre's
++    ///     motion (550 / 1.4 - 225 = 168 ms of windup, about half a 325 ms parry window).
 +    /// </summary>
-+    public double RiposteWindupReduction { get; set; } = 0.69;
++    public double RiposteWindupReduction { get; set; } = 0.3;
 +
 +    /// <summary>
 +    ///     Pressing a different attack input during a windup or charge morphs the attack into that
@@ -77946,7 +77968,7 @@ index 000000000..49e137d73
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 6;
++    private const int CurrentProfileVersion = 7;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -78105,6 +78127,12 @@ index 000000000..49e137d73
 +            if (from < 6 && System.Array.IndexOf(config.CouchWeapons, "WarCarrot") < 0)
 +            {
 +                config.CouchWeapons = [..config.CouchWeapons, "WarCarrot"];
++            }
++
++            // Version 7: ripostes wind up 30 % faster, not 69 %.
++            if (from < 7 && System.Math.Abs(config.RiposteWindupReduction - 0.69) < 1e-9)
++            {
++                config.RiposteWindupReduction = 0.3;
 +            }
 +
 +            config.ProfileVersion = CurrentProfileVersion;
@@ -78361,10 +78389,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..2e2f41f10
+index 000000000..a39b06559
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,3820 @@
+@@ -0,0 +1,3988 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -79849,6 +79877,174 @@ index 000000000..2e2f41f10
 +        }
 +
 +        _added.Clear();
++
++        TickParryDummies(tick);
++    }
++
++    // ------------------------------------------------------------------ the parry dummy
++
++    // The last windup each parry dummy parried (attacker, the windup's start), so one windup gets one parry.
++    private static readonly Dictionary<Mobile, (Mobile Attacker, uint WindupStarted)> _dummyParried = [];
++
++    // Each parry dummy watches for a windup that will reach it and raises its parry while that windup
++    // is still running, timed so the expected contact falls ParryDummyContactShare into the window.
++    // Pressing within the windup is the point: a feint wastes the parry, a morph (a fresh, longer
++    // windup) lands after it, in the miss lockout. It never tires.
++    private static void TickParryDummies(uint tick)
++    {
++        foreach (var dummy in ParryDummy.Instances)
++        {
++            if (dummy.Deleted || dummy.Map == null || dummy.Map == Map.Internal || !dummy.Alive)
++            {
++                continue;
++            }
++
++            dummy.Stam = dummy.StamMax;
++
++            if (_states.TryGetValue(dummy, out var own) && own.Phase is not (Phase.Parried or Phase.Flinch))
++            {
++                continue;
++            }
++
++            foreach (var attacker in dummy.Map.GetMobilesInRange(dummy.Location, ParryDummyWatchRange))
++            {
++                if (attacker == dummy || !_states.TryGetValue(attacker, out var a) || a.Timing == null ||
++                    a.Phase is not (Phase.Windup or Phase.Charge) ||
++                    _dummyParried.TryGetValue(dummy, out var last) && last.Attacker == attacker && last.WindupStarted == a.PhaseStarted)
++                {
++                    continue;
++                }
++
++                if (!ExpectedContactMs(attacker, a, dummy, out var contactMs))
++                {
++                    continue;
++                }
++
++                // A charge can be let go at any moment: the dummy commits at once.
++                var windowMs = Config.ParryWindowMs + (Config.ShieldFor(dummy)?.ParryWindowBonusMs ?? 0);
++                var windupLeftMs = a.Phase == Phase.Charge ? 0 : Math.Max(0, (int)(a.PhaseEnds - tick)) * 1000 / Fixed.TicksPerSecond;
++                var pressInMs = a.Phase == Phase.Charge
++                    ? 0
++                    : Math.Min(windupLeftMs + contactMs - windowMs * Config.ParryDummyContactShare, windupLeftMs - 1000.0 / Fixed.TicksPerSecond);
++
++                if (pressInMs > 500.0 / Fixed.TicksPerSecond)
++                {
++                    continue;
++                }
++
++                if (StartScriptedParry(dummy, attacker, tick))
++                {
++                    _dummyParried[dummy] = (attacker, a.PhaseStarted);
++                }
++
++                break;
++            }
++        }
++    }
++
++    private const int ParryDummyWatchRange = 5;
++
++    // When, after its release begins, an attack winding up would meet the defender, if it would at all:
++    // within its reach (a little to spare, the attacker may step in) and in its arc of the attacker's
++    // aim. A strike sweeps right to left, an overhead lands from OverheadHitStart, a stab reaches
++    // further as it extends (ReleaseSweep's model).
++    private static bool ExpectedContactMs(Mobile attacker, CombatState a, Mobile defender, out double contactMs)
++    {
++        contactMs = 0;
++
++        if (!Unit(a.AimX, a.AimY, out var ux, out var uy))
++        {
++            return false;
++        }
++
++        MordhuoMovement.GetPosition(attacker, out var ax, out var ay);
++        MordhuoMovement.GetPosition(defender, out var dx0, out var dy0);
++        var dx = (dx0 - ax) / (double)Fixed.One;
++        var dy = (dy0 - ay) / (double)Fixed.One;
++        var distance = Math.Sqrt(dx * dx + dy * dy);
++        var full = Config.ArmReachCm + a.Timing.LengthCm;
++
++        if (distance > (full + Config.BodyRadiusCm) / (double)Config.TileCm + 0.5)
++        {
++            return false;
++        }
++
++        var cos = distance > 0 ? (dx * ux + dy * uy) / distance : 1.0;
++        var side = distance > 0 ? (-dx * uy + dy * ux) / distance : 0.0;
++        var phi = Math.Atan2(side, cos);
++        var half = Config.ArcDegrees(a.Type) * Math.PI / 360.0;
++
++        if (Math.Abs(phi) > half + Math.PI / 12)
++        {
++            return false;
++        }
++
++        var releaseMs = (double)a.Timing.ReleaseMs;
++
++        switch (a.Type)
++        {
++            case Protocol.AttackStab:
++                {
++                    var needed = Math.Clamp((distance * Config.TileCm - Config.BodyRadiusCm) / full, 0, 1);
++                    var extend = needed <= Config.StabStartShare ? 0 : (needed - Config.StabStartShare) / (1 - Config.StabStartShare);
++                    contactMs = releaseMs * Config.StabExtendFraction * extend;
++                    break;
++                }
++            case Protocol.AttackOverhead:
++                {
++                    contactMs = releaseMs * Config.OverheadHitStart;
++                    break;
++                }
++            default:
++                {
++                    var progress = Math.Clamp((half - phi) / (2 * half), 0, 1);
++                    contactMs = releaseMs * Config.StrikeSweepFraction * progress;
++                    break;
++                }
++        }
++
++        return true;
++    }
++
++    /// <summary>A server-driven parry (the parry dummy): raised toward the attacker, as a player's would be.</summary>
++    public static bool StartScriptedParry(Mobile m, Mobile toward, uint tick)
++    {
++        if (!m.Alive || m.Frozen || m.Paralyzed)
++        {
++            return false;
++        }
++
++        if (_states.TryGetValue(m, out var s))
++        {
++            if (s.Phase is not (Phase.Parried or Phase.Flinch or Phase.Done))
++            {
++                return false;
++            }
++
++            s.Reset();
++        }
++        else
++        {
++            s = new CombatState();
++            _states[m] = s;
++        }
++
++        s.Scripted = true;
++        var windowMs = Config.ParryWindowMs + (Config.ShieldFor(m)?.ParryWindowBonusMs ?? 0);
++        s.Phase = Phase.Parry;
++        s.PhaseEnds = tick + Ticks(windowMs);
++        s.PhaseStarted = tick;
++        AimAt(m, toward, s);
++        m.Direction = m.GetDirectionTo(toward);
++        SendAction(m, Config.ParryGroup, Config.ParryFirstFrame, Config.ParryLastFrame, Math.Min(Config.ParryRaiseMs, windowMs), false, true);
++
++        if (MordhuoTelemetry.Active)
++        {
++            MordhuoTelemetry.Begin("parryup", tick, m, toward);
++            MordhuoTelemetry.End();
++        }
++
++        return true;
 +    }
 +
 +    private static void Advance(Mobile m, CombatState s, uint tick)
@@ -83099,10 +83295,10 @@ index 000000000..2f9018b04
 +}
 diff --git a/Projects/UOContent/Mordhuo/GenArenaCommand.cs b/Projects/UOContent/Mordhuo/GenArenaCommand.cs
 new file mode 100644
-index 000000000..ccd81d369
+index 000000000..3edf5a5b0
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/GenArenaCommand.cs
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,175 @@
 +using System;
 +using Server.Commands;
 +using Server.Logging;
@@ -83256,7 +83452,11 @@ index 000000000..ccd81d369
 +            swinging.MoveToWorld(new Point3D(p.X + Spacing * _dx, p.Y + Spacing * _dy, p.Z), from.Map);
 +            swinging.Direction = swinging.GetDirectionTo(from);
 +
-+            from.SendMessage($"Placed a still and a swinging training dummy; removed {removed} old ones.");
++            var parrying = new ParryDummy();
++            parrying.MoveToWorld(new Point3D(p.X + 2 * Spacing * _dx, p.Y + 2 * Spacing * _dy, p.Z), from.Map);
++            parrying.Direction = parrying.GetDirectionTo(from);
++
++            from.SendMessage($"Placed a still, a swinging and a parrying training dummy; removed {removed} old ones.");
 +            MordhuoArena.Refresh();
 +            logger.Information(
 +                "{Mobile} placed the arena training dummies at ({X}, {Y}, {Z}) on {Map}",
@@ -83511,10 +83711,10 @@ index 000000000..87f9a2135
 +}
 diff --git a/Projects/UOContent/Mordhuo/LoadTest.cs b/Projects/UOContent/Mordhuo/LoadTest.cs
 new file mode 100644
-index 000000000..d0270b332
+index 000000000..e994e9a0e
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/LoadTest.cs
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,284 @@
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -83556,7 +83756,13 @@ index 000000000..d0270b332
 +        public int Y { get; set; } = 1628;
 +
 +        public int Radius { get; set; } = 8;
++
++        /// <summary>A parry dummy at the centre, for the bots to swing at (removed with the file).</summary>
++        public bool ParryDummy { get; set; }
 +    }
++
++    private const string ParryDummyName = "a load test parry dummy";
++    private static Mobile _parryDummy;
 +
 +    private static readonly List<Mobile> _zombies = [];
 +    private static Settings _settings;
@@ -83683,7 +83889,7 @@ index 000000000..d0270b332
 +
 +        if (!File.Exists(path))
 +        {
-+            if (_settings != null || _zombies.Count > 0)
++            if (_settings != null || _zombies.Count > 0 || _parryDummy != null)
 +            {
 +                DeleteAll();
 +                _settings = null;
@@ -83711,6 +83917,17 @@ index 000000000..d0270b332
 +
 +        var map = Map.Felucca;
 +        var center = new Point3D(_settings.X, _settings.Y, map.GetAverageZ(_settings.X, _settings.Y));
++
++        if (_settings.ParryDummy && _parryDummy?.Deleted != false)
++        {
++            _parryDummy = new ParryDummy { Name = ParryDummyName };
++            _parryDummy.MoveToWorld(center, map);
++        }
++        else if (!_settings.ParryDummy && _parryDummy != null)
++        {
++            _parryDummy.Delete();
++            _parryDummy = null;
++        }
 +
 +        _zombies.RemoveAll(m => m.Deleted || !m.Alive);
 +
@@ -83752,7 +83969,7 @@ index 000000000..d0270b332
 +
 +        foreach (var m in map.GetMobilesInRange(new Point3D(defaults.X, defaults.Y, 0), LeftoverSearchRange))
 +        {
-+            if (m is Zombie && m.Name == ZombieName)
++            if (m is Zombie && m.Name == ZombieName || m is ParryDummy && m.Name == ParryDummyName)
 +            {
 +                stale.Add(m);
 +            }
@@ -83771,6 +83988,9 @@ index 000000000..d0270b332
 +
 +    private static void DeleteAll()
 +    {
++        _parryDummy?.Delete();
++        _parryDummy = null;
++
 +        foreach (var m in _zombies)
 +        {
 +            m.Delete();
@@ -85943,6 +86163,48 @@ index 000000000..d36567ffc
 +        }
 +
 +        _gone.Clear();
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/ParryDummy.cs b/Projects/UOContent/Mordhuo/ParryDummy.cs
+new file mode 100644
+index 000000000..f57bb0f8b
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/ParryDummy.cs
+@@ -0,0 +1,36 @@
++using System.Collections.Generic;
++using ModernUO.Serialization;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A training dummy that parries (Captain, 2026-10-14): it watches for attacks winding up that
++///     will reach it and raises its parry while each one is still winding up, timed so the blow
++///     would land in the window. It commits to every windup it sees, so a feint wastes its parry and
++///     a morph lands in its miss lockout. It never attacks or ripostes, and never tires
++///     (MordhuoCombat.TickParryDummies).
++/// </summary>
++[SerializationGenerator(0, false)]
++public partial class ParryDummy : TrainingDummy
++{
++    public static new HashSet<ParryDummy> Instances { get; } = [];
++
++    [Constructible]
++    public ParryDummy() : base(false)
++    {
++        Name = "a parrying training dummy";
++        Instances.Add(this);
++    }
++
++    [AfterDeserialization]
++    private void AfterParryDummyDeserialization()
++    {
++        Instances.Add(this);
++    }
++
++    public override void OnAfterDelete()
++    {
++        base.OnAfterDelete();
++        Instances.Remove(this);
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/TrainingDummy.cs b/Projects/UOContent/Mordhuo/TrainingDummy.cs
