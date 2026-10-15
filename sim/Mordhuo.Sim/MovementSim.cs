@@ -475,7 +475,9 @@ public static class MovementSim
     }
 
     // Moving: facing follows velocity, so turns sweep round. At rest, or when the input says so
-    // (strafe, backpedal), it follows the aim.
+    // (strafe, backpedal), it follows the aim. Velocity the player isn't steering (no direction held,
+    // or one more than 90° from it: a parry's or flinch's knockback) leaves facing alone, so a shove
+    // doesn't turn the character round (Captain, 2026-10-14).
     private static void UpdateFacing(ref MovementState s, in MovementInput input, in TickParams p)
     {
         int angle;
@@ -484,7 +486,8 @@ public static class MovementSim
         {
             angle = Fixed.Angle(input.AimX, input.AimY);
         }
-        else if (Fixed.Length(s.VX, s.VY) >= p.MinFacingSpeed)
+        else if (Fixed.Length(s.VX, s.VY) >= p.MinFacingSpeed && input.HasDirection &&
+                 (long)s.VX * input.DirX + (long)s.VY * input.DirY > 0)
         {
             angle = Fixed.Angle(s.VX, s.VY);
         }

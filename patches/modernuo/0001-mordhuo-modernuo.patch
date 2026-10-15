@@ -1,10 +1,10 @@
-From f5bd4aeb6a612911251637fbcf50a3b6df67c94c Mon Sep 17 00:00:00 2001
+From fb866d660bda479e02b683089e2adfa991430c19 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 15:16:28 -0700
+Date: Wed, 14 Oct 2026 21:05:36 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 114 commits on the mordhuo branch.
+Squashed from 124 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -42,6 +42,7 @@ Squashed from 114 commits on the mordhuo branch.
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |     3 +-
  .../Items/Weapons/Ranged/BaseRanged.cs        |     7 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
+ .../Server.Mordhuo.GmParryDummy.v0.json       |     4 +
  .../Server.Mordhuo.ParryDummy.v0.json         |     4 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
  .../Server.Mordhuo.WarCarrot.v0.json          |     4 +
@@ -52,15 +53,16 @@ Squashed from 114 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1033 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1090 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  3988 +++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4133 ++++
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
- Projects/UOContent/Mordhuo/GenArenaCommand.cs |   175 +
+ Projects/UOContent/Mordhuo/GenArenaCommand.cs |   179 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
+ Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
- Projects/UOContent/Mordhuo/LoadTest.cs        |   284 +
+ Projects/UOContent/Mordhuo/LoadTest.cs        |   308 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
@@ -70,7 +72,7 @@ Squashed from 114 commits on the mordhuo branch.
  .../Mordhuo/Movement/MovementController.cs    |   529 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    61 +
  .../Mordhuo/Movement/ObserverSync.cs          |   173 +
- Projects/UOContent/Mordhuo/ParryDummy.cs      |    36 +
+ Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
@@ -82,7 +84,7 @@ Squashed from 114 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 76 files changed, 85699 insertions(+), 38 deletions(-)
+ 78 files changed, 86029 insertions(+), 38 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -105,6 +107,7 @@ Squashed from 114 commits on the mordhuo branch.
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/Wrong.json
  create mode 100644 Projects/Server/Network/NetworkCounters.cs
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
@@ -116,6 +119,7 @@ Squashed from 114 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenArenaCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenWorldCommand.cs
+ create mode 100644 Projects/UOContent/Mordhuo/GmParryDummy.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/WarCarrot.cs
  create mode 100644 Projects/UOContent/Mordhuo/LoadTest.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
@@ -76548,6 +76552,17 @@ index 000000000..8cba306d7
 +  ]
 +}
 \ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
+new file mode 100644
+index 000000000..2291db367
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.GmParryDummy"
++}
+\ No newline at end of file
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
 new file mode 100644
 index 000000000..7b6430c26
@@ -77106,10 +77121,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..d5d976576
+index 000000000..bca46b1ba
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1033 @@
+@@ -0,0 +1,1090 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77275,19 +77290,50 @@ index 000000000..d5d976576
 +    public double GlanceDamageModifier { get; set; } = 0.6;
 +
 +    /// <summary>
-+    ///     A glancing blow (Captain, 2026-10-14): contact within this share of either end of the
-+    ///     release's arc (a strike's sweep, an overhead's downstroke; a stab has no arc and never
-+    ///     glances). It does GlanceDamageModifier of the damage, bounces off (stops on the hit, whatever
-+    ///     the weapon) and plays GlanceSound. 0 turns glances off.
++    ///     A glancing blow (Captain, 2026-10-14): contact within this share of either end of a strike's
++    ///     sweep. A stab has no arc, and an overhead's hitting span already leaves out its ends, so
++    ///     neither glances. It does GlanceDamageModifier of the damage, bounces off (stops on the hit,
++    ///     whatever the weapon) and plays GlanceSound. 0 turns glances off. Kept tight (0.03, was 0.1):
++    ///     Mordhau's glances come of extreme camera play a UO player can't make.
 +    /// </summary>
-+    public double GlanceArcShare { get; set; } = 0.1;
++    public double GlanceArcShare { get; set; } = 0.03;
 +
 +    /// <summary>
-+    ///     The parry dummy (ParryDummy) times its parry so the blow it expects lands this far into the
-+    ///     parry window (0.6: a little past the middle, room either side), but always raises it while
-+    ///     the attack is still winding up, so feints and morphs beat it.
++    ///     The parry dummy (ParryDummy) commits to an incoming attack this far through its windup
++    ///     (Captain, 2026-10-14), so a feint or morph after that fools it; with ParryDummyWindowMs it
++    ///     decides which windups outlast its parry (too soon). Calibrated at touching range
++    ///     (build-check/loadtest/parrycalib.py, which takes the window): stabs are met at once and parried,
++    ///     overheads land later and fail first, and further off contact comes later, so more are too soon.
 +    /// </summary>
-+    public double ParryDummyContactShare { get; set; } = 0.6;
++    public double ParryDummyWindupShare { get; set; } = 0.35;
++
++    /// <summary>
++    ///     The parry dummy's own parry window, longer than a player's (0: the players' ParryWindowMs).
++    ///     Committing at 61 % on the players' 350 ms left about 40 ms of a katana's windup in which a morph
++    ///     could still fool it (morphs end MorphCutoffMs before the release), so it commits earlier, at
++    ///     ParryDummyWindupShare 0.35, and holds 515 ms (Captain, 2026-10-14): at touching range the
++    ///     625 ms windups and faster are parried (they need 508), the 650 ms and slower are too soon (519
++    ///     and up), and a katana leaves ~190 ms to morph after it commits.
++    /// </summary>
++    public int ParryDummyWindowMs { get; set; } = 515;
++
++    /// <summary>
++    ///     When 0 or more, the parry dummy holds its parry until this long past the blow's expected
++    ///     contact; -1 (the default since 2026-10-14) holds it ParryDummyWindowMs, so committing early
++    ///     can mean parrying too soon.
++    /// </summary>
++    public int ParryDummyHoldMarginMs { get; set; } = -1;
++
++    /// <summary>
++    ///     A good accel (Captain, 2026-10-14): turning with the swing so it lands in this first share of
++    ///     the span of its release in which it can land (a strike's sweep, an overhead's hitting span, a
++    ///     stab's whole release). The GM parry dummy parries the contact it foresaw when the release
++    ///     began, and reacts at once to any other, but not to a good accel or a good drag.
++    /// </summary>
++    public double GoodAccelShare { get; set; } = 0.2;
++
++    /// <summary>A good drag: turning against the swing so it lands in this last share of that span (GoodAccelShare).</summary>
++    public double GoodDragShare { get; set; } = 0.2;
 +
 +    /// <summary>
 +    ///     The sound of any glancing blow, whatever the weapon, in place of its hit sound (Captain,
@@ -77641,10 +77687,10 @@ index 000000000..d5d976576
 +    ///     its files), plus a shield's ParryWindowBonusMs (its ParryWindowOffset: kite 50, round 100). The
 +    ///     pose is up exactly this long (Captain, 2026-10-13).
 +    /// </summary>
-+    public int ParryWindowMs { get; set; } = 325;
++    public int ParryWindowMs { get; set; } = 350;
 +
 +    /// <summary>A parry that caught nothing locks out the next parry (and attacks) this long.</summary>
-+    public int ParryMissRecoveryMs { get; set; } = 450;
++    public int ParryMissRecoveryMs { get; set; } = 600;
 +
 +    /// <summary>After a successful parry, the guard holds this long before the defender is free.</summary>
 +    public int ParrySuccessRecoveryMs { get; set; } = 200;
@@ -77663,7 +77709,7 @@ index 000000000..d5d976576
 +
 +    public int ParryLastFrame { get; set; } = 1;
 +
-+    public int ParryRaiseMs { get; set; } = 100;
++    public int ParryRaiseMs { get; set; } = 0;
 +
 +    /// <summary>
 +    ///     Being hit flinches: a windup or charge is cancelled (a release is not; both blows land),
@@ -77968,7 +78014,7 @@ index 000000000..d5d976576
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 7;
++    private const int CurrentProfileVersion = 9;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -78133,6 +78179,32 @@ index 000000000..d5d976576
 +            if (from < 7 && System.Math.Abs(config.RiposteWindupReduction - 0.69) < 1e-9)
 +            {
 +                config.RiposteWindupReduction = 0.3;
++            }
++
++            // Version 8 (Captain, 2026-10-14): a parry is up at once, active 350 ms, and a miss locks out
++            // 600 ms (no attack, parry or queued press).
++            if (from < 8)
++            {
++                if (config.ParryWindowMs == 325)
++                {
++                    config.ParryWindowMs = 350;
++                }
++
++                if (config.ParryMissRecoveryMs == 450)
++                {
++                    config.ParryMissRecoveryMs = 600;
++                }
++
++                if (config.ParryRaiseMs == 100)
++                {
++                    config.ParryRaiseMs = 0;
++                }
++            }
++
++            // Version 9 (Captain, 2026-10-14): glances only in the first and last 3 % of the sweep.
++            if (from < 9 && System.Math.Abs(config.GlanceArcShare - 0.1) < 1e-9)
++            {
++                config.GlanceArcShare = 0.03;
 +            }
 +
 +            config.ProfileVersion = CurrentProfileVersion;
@@ -78389,10 +78461,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..a39b06559
+index 000000000..9dc4c9d0f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,3988 @@
+@@ -0,0 +1,4133 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -78441,6 +78513,11 @@ index 000000000..a39b06559
 +
 +    private static readonly Dictionary<Mobile, CombatState> _states = [];
 +    private static readonly List<(Mobile Mobile, CombatState State)> _added = [];
++
++    // The states a Tick pass advances, copied first: a GM parry dummy's parry starts mid-pass (as a release
++    // begins) and must be in _states for that release's first hit check, which an idle dummy's new state
++    // would otherwise break the pass's enumeration for.
++    private static readonly List<KeyValuePair<Mobile, CombatState>> _pass = [];
 +    private static readonly List<Mobile> _finished = [];
 +
 +    // No fighting until this tick: disarmed (DisarmLockoutMs), trampled (TrampleLockoutMs).
@@ -78900,7 +78977,7 @@ index 000000000..a39b06559
 +        s.PhaseEnds = tick + Ticks(windowMs);
 +        s.PhaseStarted = tick;
 +        TrackAim(m, s);
-+        SendAction(m, Config.ParryGroup, Config.ParryFirstFrame, Config.ParryLastFrame, Math.Min(Config.ParryRaiseMs, windowMs), false, true);
++        SendAction(m, Config.ParryGroup, Config.ParryFirstFrame, Config.ParryLastFrame, Math.Max(1, Math.Min(Config.ParryRaiseMs, windowMs)), false, true);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -79835,7 +79912,9 @@ index 000000000..a39b06559
 +        // A press that didn't start an attack leaves no side behind for another.
 +        _pressSide = 0;
 +
-+        foreach (var (m, s) in _states)
++        _pass.AddRange(_states);
++
++        foreach (var (m, s) in _pass)
 +        {
 +            // Only those drawn by actions keep a state that isn't scripted: a training dummy's knockdown
 +            // (trampled, couched) must run its course like a player's.
@@ -79853,6 +79932,8 @@ index 000000000..a39b06559
 +                _finished.Add(m);
 +            }
 +        }
++
++        _pass.Clear();
 +
 +        // A flinch can restart a state that finished earlier in the same pass; only remove what's still done.
 +        foreach (var m in _finished)
@@ -79886,10 +79967,15 @@ index 000000000..a39b06559
 +    // The last windup each parry dummy parried (attacker, the windup's start), so one windup gets one parry.
 +    private static readonly Dictionary<Mobile, (Mobile Attacker, uint WindupStarted)> _dummyParried = [];
 +
-+    // Each parry dummy watches for a windup that will reach it and raises its parry while that windup
-+    // is still running, timed so the expected contact falls ParryDummyContactShare into the window.
-+    // Pressing within the windup is the point: a feint wastes the parry, a morph (a fresh, longer
-+    // windup) lands after it, in the miss lockout. It never tires.
++    // A GM parry dummy's parry for a release it foresaw: raised by the end of RaiseTick, held to HoldUntil.
++    private static readonly Dictionary<Mobile, (Mobile Attacker, uint ReleaseStarted, uint RaiseTick, uint HoldUntil)> _gmPlans = [];
++
++    // Each parry dummy watches for a windup that will reach it and commits ParryDummyWindupShare of the
++    // way through it (25 %), on the players' window unless ParryDummyHoldMarginMs makes it hold until
++    // just past the expected contact. Committing early is the point: a feint after that wastes the
++    // parry, and the follow-up, like a morph's fresh and longer windup, lands in the miss lockout; on
++    // the players' window a slow windup may simply outlast the parry. A charge, which may be let go at
++    // any moment, is met at once. It never tires.
 +    private static void TickParryDummies(uint tick)
 +    {
 +        foreach (var dummy in ParryDummy.Instances)
@@ -79900,6 +79986,12 @@ index 000000000..a39b06559
 +            }
 +
 +            dummy.Stam = dummy.StamMax;
++
++            if (dummy is GmParryDummy)
++            {
++                RaisePlannedParry(dummy, tick);
++                continue;
++            }
 +
 +            if (_states.TryGetValue(dummy, out var own) && own.Phase is not (Phase.Parried or Phase.Flinch))
 +            {
@@ -79920,19 +80012,19 @@ index 000000000..a39b06559
 +                    continue;
 +                }
 +
-+                // A charge can be let go at any moment: the dummy commits at once.
-+                var windowMs = Config.ParryWindowMs + (Config.ShieldFor(dummy)?.ParryWindowBonusMs ?? 0);
-+                var windupLeftMs = a.Phase == Phase.Charge ? 0 : Math.Max(0, (int)(a.PhaseEnds - tick)) * 1000 / Fixed.TicksPerSecond;
-+                var pressInMs = a.Phase == Phase.Charge
-+                    ? 0
-+                    : Math.Min(windupLeftMs + contactMs - windowMs * Config.ParryDummyContactShare, windupLeftMs - 1000.0 / Fixed.TicksPerSecond);
++                var elapsedMs = WindupElapsed(a, tick) * 1000.0 / Fixed.TicksPerSecond;
 +
-+                if (pressInMs > 500.0 / Fixed.TicksPerSecond)
++                if (a.Phase == Phase.Windup && elapsedMs < a.WindupMs * Config.ParryDummyWindupShare)
 +                {
 +                    continue;
 +                }
 +
-+                if (StartScriptedParry(dummy, attacker, tick))
++                var windupLeftMs = a.Phase == Phase.Charge ? 0 : Math.Max(0, (int)(a.PhaseEnds - tick)) * 1000 / Fixed.TicksPerSecond;
++                var holdMs = Config.ParryDummyHoldMarginMs >= 0
++                    ? (int)Math.Ceiling(windupLeftMs + contactMs) + Config.ParryDummyHoldMarginMs
++                    : Math.Max(0, Config.ParryDummyWindowMs);
++
++                if (StartScriptedParry(dummy, attacker, tick, holdMs))
 +                {
 +                    _dummyParried[dummy] = (attacker, a.PhaseStarted);
 +                }
@@ -79997,7 +80089,8 @@ index 000000000..a39b06559
 +                }
 +            default:
 +                {
-+                    var progress = Math.Clamp((half - phi) / (2 * half), 0, 1);
++                    var leftToRight = a.Phase == Phase.Release ? a.LeftToRight : SweepsLeftToRight(attacker, a);
++                    var progress = Math.Clamp((leftToRight ? half + phi : half - phi) / (2 * half), 0, 1);
 +                    contactMs = releaseMs * Config.StrikeSweepFraction * progress;
 +                    break;
 +                }
@@ -80006,8 +80099,12 @@ index 000000000..a39b06559
 +        return true;
 +    }
 +
-+    /// <summary>A server-driven parry (the parry dummy): raised toward the attacker, as a player's would be.</summary>
-+    public static bool StartScriptedParry(Mobile m, Mobile toward, uint tick)
++    /// <summary>
++    ///     A server-driven parry (the parry dummy): raised toward the attacker, as a player's would be,
++    ///     held for at least holdMs (longer than a player's window, the dummy's privilege), or exactly
++    ///     holdMs with exactHold (the GM parry dummy's, timed to the blow it foresaw).
++    /// </summary>
++    public static bool StartScriptedParry(Mobile m, Mobile toward, uint tick, int holdMs = 0, bool exactHold = false)
 +    {
 +        if (!m.Alive || m.Frozen || m.Paralyzed)
 +        {
@@ -80030,13 +80127,13 @@ index 000000000..a39b06559
 +        }
 +
 +        s.Scripted = true;
-+        var windowMs = Config.ParryWindowMs + (Config.ShieldFor(m)?.ParryWindowBonusMs ?? 0);
++        var windowMs = exactHold ? Math.Max(1, holdMs) : Math.Max(holdMs, Config.ParryWindowMs + (Config.ShieldFor(m)?.ParryWindowBonusMs ?? 0));
 +        s.Phase = Phase.Parry;
 +        s.PhaseEnds = tick + Ticks(windowMs);
 +        s.PhaseStarted = tick;
 +        AimAt(m, toward, s);
 +        m.Direction = m.GetDirectionTo(toward);
-+        SendAction(m, Config.ParryGroup, Config.ParryFirstFrame, Config.ParryLastFrame, Math.Min(Config.ParryRaiseMs, windowMs), false, true);
++        SendAction(m, Config.ParryGroup, Config.ParryFirstFrame, Config.ParryLastFrame, Math.Max(1, Math.Min(Config.ParryRaiseMs, windowMs)), false, true);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -80381,11 +80478,20 @@ index 000000000..a39b06559
 +        SendAction(m, Config.StunPoseGroup, from, to, Config.StunBreathMs, true, true, false, true);
 +    }
 +
++    // Which way a strike sweeps across the aim, as the art draws it (Captain, 2026-10-14): UO's people
++    // animations are right-handed, a strike crossing from the attacker's right to his left, but the
++    // client draws the north, right and east facings (up-right, right, down-right on screen) as mirror
++    // images of the west, left and south ones, swinging left-handed, left to right. A rider's side
++    // strike goes by its flank instead (MountSide: the left flank's runs left to right).
++    private static bool SweepsLeftToRight(Mobile m, CombatState s) =>
++        s.MountSide != 0 ? s.MountSide < 0 : (int)(m.Direction & Direction.Mask) <= (int)Direction.East;
++
 +    private static void BeginRelease(Mobile m, CombatState s, uint tick)
 +    {
 +        s.Phase = Phase.Release;
 +        s.PhaseEnds = tick + Ticks(s.Timing.ReleaseMs);
 +        s.PhaseStarted = tick;
++        s.LeftToRight = SweepsLeftToRight(m, s);
 +        m.DisruptiveAction();
 +        SendAction(m, s.Group, s.WindupEnd + 1, s.ReleaseEnd, s.Timing.ReleaseMs, true, false, true, false, s);
 +
@@ -80402,7 +80508,111 @@ index 000000000..a39b06559
 +            m.PlaySound(s.Weapon.MissSound);
 +        }
 +
++        ReactToRelease(m, s, tick);
 +        CheckHit(m, s, tick);
++    }
++
++    // The GM parry dummy (Captain, 2026-10-14) reads each release as it begins, never the windup, so a
++    // feint or morph can't fool it. Contact it foresees it parries right then (raised two ticks ahead,
++    // held until a good drag's share of the hitting span is left); contact it didn't foresee, it parries
++    // the instant the blade reaches it (GmReactToContact), unless that is a good accel or a good drag.
++    // A foreseen release that makes no contact leaves it in its miss lockout.
++    private static void ReactToRelease(Mobile attacker, CombatState a, uint tick)
++    {
++        if (ParryDummy.Instances.Count == 0 || attacker.Map == null)
++        {
++            return;
++        }
++
++        foreach (var dummy in ParryDummy.Instances)
++        {
++            if (dummy is not GmParryDummy || dummy == attacker || dummy.Deleted || !dummy.Alive || dummy.Map != attacker.Map ||
++                !dummy.InRange(attacker.Location, ParryDummyWatchRange) || !GmCanParry(dummy) ||
++                !ExpectedContactMs(attacker, a, dummy, out var contactMs))
++            {
++                continue;
++            }
++
++            var lead = 2000.0 / Fixed.TicksPerSecond;
++            var raiseMs = Math.Max(0, contactMs - lead);
++            HitWindow(a, out var startMs, out var endMs);
++            var holdMs = Math.Max(contactMs + lead, endMs - (endMs - startMs) * Config.GoodDragShare);
++            var plan = (attacker, a.PhaseStarted, tick + (uint)Ticks((int)raiseMs), tick + (uint)Math.Max(1, Ticks((int)Math.Ceiling(holdMs))));
++
++            if (raiseMs < 1000.0 / Fixed.TicksPerSecond)
++            {
++                GmParry(dummy, attacker, tick, plan.Item4);
++            }
++            else
++            {
++                _gmPlans[dummy] = plan;
++            }
++        }
++    }
++
++    private static bool GmCanParry(Mobile dummy) =>
++        !_states.TryGetValue(dummy, out var own) || own.Phase is Phase.Parried or Phase.Flinch or Phase.Done;
++
++    private static void GmParry(Mobile dummy, Mobile attacker, uint tick, uint holdUntil)
++    {
++        _gmPlans.Remove(dummy);
++        var holdMs = (int)Math.Max(1, (int)(holdUntil - tick)) * 1000 / Fixed.TicksPerSecond;
++        StartScriptedParry(dummy, attacker, tick, holdMs, true);
++    }
++
++    // At the end of a tick, a foreseen parry due by the next one goes up; a plan for a release that has
++    // ended (parried, flinched) is dropped.
++    private static void RaisePlannedParry(Mobile dummy, uint tick)
++    {
++        if (!_gmPlans.TryGetValue(dummy, out var plan))
++        {
++            return;
++        }
++
++        if (plan.Attacker.Deleted || !_states.TryGetValue(plan.Attacker, out var a) || a.Phase != Phase.Release ||
++            a.PhaseStarted != plan.ReleaseStarted || !GmCanParry(dummy))
++        {
++            _gmPlans.Remove(dummy);
++            return;
++        }
++
++        if ((int)(tick + 1 - plan.RaiseTick) >= 0)
++        {
++            GmParry(dummy, plan.Attacker, tick, plan.HoldUntil);
++        }
++    }
++
++    // A blade reaching a GM parry dummy it isn't parrying: it parries at once, unless the contact is a
++    // good accel (in the release's first GoodAccelShare) or a good drag (its last GoodDragShare).
++    private static void GmReactToContact(Mobile dummy, Mobile attacker, CombatState a, int msIntoRelease, uint tick)
++    {
++        if (dummy is not GmParryDummy || !GmCanParry(dummy) || a.Timing == null)
++        {
++            return;
++        }
++
++        HitWindow(a, out var startMs, out var endMs);
++        var share = (msIntoRelease - startMs) / Math.Max(1.0, endMs - startMs);
++
++        if (share < Config.GoodAccelShare || share > 1 - Config.GoodDragShare)
++        {
++            return;
++        }
++
++        GmParry(dummy, attacker, tick, a.PhaseStarted + (uint)Ticks((int)Math.Ceiling(endMs - (endMs - startMs) * Config.GoodDragShare)));
++    }
++
++    // When in its release an attack can land: a strike while it sweeps, an overhead from OverheadHitStart
++    // to OverheadHitEnd, a stab throughout (ReleaseSweep's model); ms from the release's start.
++    private static void HitWindow(CombatState a, out double startMs, out double endMs)
++    {
++        double releaseMs = a.Timing.ReleaseMs;
++        (startMs, endMs) = !Config.ReleaseSweep ? (0, releaseMs) : a.Type switch
++        {
++            Protocol.AttackStab     => (0, releaseMs),
++            Protocol.AttackOverhead => (releaseMs * Config.OverheadHitStart, releaseMs * Config.OverheadHitEnd),
++            _                       => (0, releaseMs * Math.Max(0.01, Config.StrikeSweepFraction))
++        };
 +    }
 +
 +    private static void BeginRecovery(Mobile m, CombatState s, uint tick, int ms)
@@ -80494,7 +80704,7 @@ index 000000000..a39b06559
 +                continue;
 +            }
 +
-+            (struck ??= []).Add((target, distance, angle, ArcProgress(s, tick, phi)));
++            (struck ??= []).Add((target, distance, angle, ArcProgress(s, blade, phi, halfWidth)));
 +        }
 +
 +        var msIntoRelease = ElapsedMs(s, tick);
@@ -80562,6 +80772,7 @@ index 000000000..a39b06559
 +
 +        foreach (var (target, distance, angle, arc) in struck)
 +        {
++            GmReactToContact(target, m, s, msIntoRelease, tick);
 +            Strike(m, s, target, distance, angle, frame, share, arc, msIntoRelease, tick);
 +
 +            if (s.Phase != Phase.Release || s.Stopped)
@@ -80797,20 +81008,25 @@ index 000000000..a39b06559
 +                    var now = half - 2 * half * Math.Min(1, f / sweep);
 +                    var before = half - 2 * half * Math.Min(1, fPrev / sweep);
 +
-+                    // Right to left across the aim. A rider's strike sweeps its flank back to front, against
-+                    // the horse's motion, so the blade's speed adds to the gallop's (Captain, 2026-10-13): on
-+                    // the right flank (aim square to the right of the heading) right to left already is;
-+                    // on the left it's turned round.
-+                    return s.MountSide < 0 ? new BladeSpan(1, -before, -now) : new BladeSpan(1, now, before);
++                    // Right to left across the aim, or left to right on a mirrored facing (SweepsLeftToRight).
++                    // A rider's strike sweeps its flank back to front, against the horse's motion, so the
++                    // blade's speed adds to the gallop's (Captain, 2026-10-13): on the right flank (aim
++                    // square to the right of the heading) right to left already is; on the left it's turned round.
++                    return s.LeftToRight ? new BladeSpan(1, -before, -now) : new BladeSpan(1, now, before);
 +                }
 +        }
 +    }
 +
-+    // How far along the release's arc a body is met: 0 at its start, 1 at its end, -1 for a thrust (no
-+    // arc) or with ReleaseSweep off. A strike sweeps across the aim, so it's where the body sits in the
-+    // arc (phi, positive to the attacker's right); an overhead comes down in front, so it's how far
-+    // through its hitting span this tick is.
-+    private static double ArcProgress(CombatState s, uint tick, double phi)
++    // How far along the release's arc a body is met: 0 at its start, 1 at its end, -1 where a blow has
++    // no arc to glance on: a thrust, and an overhead, whose hitting span (OverheadHitStart to
++    // OverheadHitEnd) already leaves out the swing's high and low ends, so a body in front was always met
++    // on its first tick and every overhead glanced (Captain, 2026-10-14). -1 too with ReleaseSweep off.
++    // A strike's is where its blade meets the body this tick: the body's leading edge, or where the
++    // blade was at the tick's start if the body was already under it (phi, positive to the attacker's
++    // right; blade, this tick's span about the current aim). So a drag or accel is judged by when it
++    // landed, not by where the body's centre sits about an aim that has since turned: a drag reaching
++    // a body's edge with its centre past the arc's end was taken for a glance (Captain, 2026-10-14).
++    private static double ArcProgress(CombatState s, BladeSpan blade, double phi, double halfWidth)
 +    {
 +        if (!Config.ReleaseSweep)
 +        {
@@ -80820,22 +81036,18 @@ index 000000000..a39b06559
 +        switch (s.Type)
 +        {
 +            case Protocol.AttackStab:
++            case Protocol.AttackOverhead:
 +                {
 +                    return -1;
 +                }
-+            case Protocol.AttackOverhead:
-+                {
-+                    var releaseMs = Math.Max(1.0, s.Timing.ReleaseMs);
-+                    var f = (ElapsedMs(s, tick) - 500.0 / Fixed.TicksPerSecond) / releaseMs;
-+                    var span = Math.Max(0.01, Config.OverheadHitEnd - Config.OverheadHitStart);
-+                    return Math.Clamp((f - Config.OverheadHitStart) / span, 0, 1);
-+                }
 +            default:
 +                {
-+                    // Right to left (a rider's left-flank strike runs left to right).
++                    // Right to left, from Hi to Lo; left to right, Lo to Hi (SweepsLeftToRight).
 +                    var half = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
-+                    var p = Math.Clamp((half - phi) / (2 * half), 0, 1);
-+                    return s.MountSide < 0 ? 1 - p : p;
++
++                    return s.LeftToRight
++                        ? Math.Clamp((Math.Max(blade.Lo, phi - halfWidth) + half) / (2 * half), 0, 1)
++                        : Math.Clamp((half - Math.Min(blade.Hi, phi + halfWidth)) / (2 * half), 0, 1);
 +                }
 +        }
 +    }
@@ -82321,6 +82533,10 @@ index 000000000..a39b06559
 +        // A rider's strike: the flank it goes out to, 1 right, -1 left, 0 none (MountedSideStrikes).
 +        public int MountSide;
 +
++        // A strike sweeping left to right across the aim, not right to left (SweepsLeftToRight), fixed as
++        // its release begins.
++        public bool LeftToRight;
++
 +        // The nearest body a release's blade passed without striking, and why (DebugHits, telemetry).
 +        public Mobile MissTarget;
 +        public double MissDistance;
@@ -82371,6 +82587,7 @@ index 000000000..a39b06559
 +            Stopped = false;
 +            Struck.Clear();
 +            MountSide = 0;
++            LeftToRight = false;
 +            MissTarget = null;
 +            MissReason = null;
 +            WindupMs = 0;
@@ -83295,10 +83512,10 @@ index 000000000..2f9018b04
 +}
 diff --git a/Projects/UOContent/Mordhuo/GenArenaCommand.cs b/Projects/UOContent/Mordhuo/GenArenaCommand.cs
 new file mode 100644
-index 000000000..3edf5a5b0
+index 000000000..1b297d244
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/GenArenaCommand.cs
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,179 @@
 +using System;
 +using Server.Commands;
 +using Server.Logging;
@@ -83456,7 +83673,11 @@ index 000000000..3edf5a5b0
 +            parrying.MoveToWorld(new Point3D(p.X + 2 * Spacing * _dx, p.Y + 2 * Spacing * _dy, p.Z), from.Map);
 +            parrying.Direction = parrying.GetDirectionTo(from);
 +
-+            from.SendMessage($"Placed a still, a swinging and a parrying training dummy; removed {removed} old ones.");
++            var gm = new GmParryDummy();
++            gm.MoveToWorld(new Point3D(p.X + 3 * Spacing * _dx, p.Y + 3 * Spacing * _dy, p.Z), from.Map);
++            gm.Direction = gm.GetDirectionTo(from);
++
++            from.SendMessage($"Placed a still, a swinging, a parry and a GM parry training dummy; removed {removed} old ones.");
 +            MordhuoArena.Refresh();
 +            logger.Information(
 +                "{Mobile} placed the arena training dummies at ({X}, {Y}, {Z}) on {Map}",
@@ -83652,6 +83873,32 @@ index 000000000..dd07e2912
 +        new Teleporter(to, to.Map).MoveToWorld(at, at.Map);
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/GmParryDummy.cs b/Projects/UOContent/Mordhuo/GmParryDummy.cs
+new file mode 100644
+index 000000000..f0cd4ab7d
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/GmParryDummy.cs
+@@ -0,0 +1,20 @@
++using ModernUO.Serialization;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A parry dummy that never guesses (Captain, 2026-10-14): it reads each release as it begins, never
++///     the windup, so feints and morphs can't fool it, and parries the contact it foresees. Contact it
++///     didn't foresee (an accel or a drag) it parries the instant the blade reaches it, unless that is a
++///     good accel or a good drag (CombatConfig.GoodAccelShare, GoodDragShare). A foreseen release that
++///     makes no contact leaves it in its miss lockout. MordhuoCombat.ReactToRelease, GmReactToContact.
++/// </summary>
++[SerializationGenerator(0, false)]
++public partial class GmParryDummy : ParryDummy
++{
++    [Constructible]
++    public GmParryDummy()
++    {
++        Name = "a GM parry dummy";
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/Items/WarCarrot.cs b/Projects/UOContent/Mordhuo/Items/WarCarrot.cs
 new file mode 100644
 index 000000000..87f9a2135
@@ -83711,10 +83958,10 @@ index 000000000..87f9a2135
 +}
 diff --git a/Projects/UOContent/Mordhuo/LoadTest.cs b/Projects/UOContent/Mordhuo/LoadTest.cs
 new file mode 100644
-index 000000000..e994e9a0e
+index 000000000..1d5c7fd8e
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/LoadTest.cs
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,308 @@
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -83759,6 +84006,12 @@ index 000000000..e994e9a0e
 +
 +        /// <summary>A parry dummy at the centre, for the bots to swing at (removed with the file).</summary>
 +        public bool ParryDummy { get; set; }
++
++        /// <summary>With ParryDummy, make it a GM parry dummy (parries as each release begins).</summary>
++        public bool GmParryDummy { get; set; }
++
++        /// <summary>A weapon type the load-test characters are armed with (e.g. Dagger, Katana, Halberd); empty leaves theirs.</summary>
++        public string BotWeapon { get; set; } = "";
 +    }
 +
 +    private const string ParryDummyName = "a load test parry dummy";
@@ -83872,6 +84125,19 @@ index 000000000..e994e9a0e
 +
 +            m.Hits = m.HitsMax;
 +            m.Stam = m.StamMax;
++
++            if (!string.IsNullOrEmpty(_settings.BotWeapon) && m.Weapon?.GetType().Name != _settings.BotWeapon &&
++                AssemblyHandler.FindTypeByName(_settings.BotWeapon) is { } weaponType &&
++                typeof(Items.BaseWeapon).IsAssignableFrom(weaponType))
++            {
++                (m.FindItemOnLayer(Layer.OneHanded) ?? m.FindItemOnLayer(Layer.TwoHanded))?.Delete();
++                m.FindItemOnLayer(Layer.TwoHanded)?.Delete();
++
++                if (Activator.CreateInstance(weaponType) is Item weapon)
++                {
++                    m.EquipItem(weapon);
++                }
++            }
 +        }
 +    }
 +
@@ -83918,9 +84184,14 @@ index 000000000..e994e9a0e
 +        var map = Map.Felucca;
 +        var center = new Point3D(_settings.X, _settings.Y, map.GetAverageZ(_settings.X, _settings.Y));
 +
++        if (_parryDummy?.Deleted == false && _settings.ParryDummy && _parryDummy is GmParryDummy != _settings.GmParryDummy)
++        {
++            _parryDummy.Delete();
++        }
++
 +        if (_settings.ParryDummy && _parryDummy?.Deleted != false)
 +        {
-+            _parryDummy = new ParryDummy { Name = ParryDummyName };
++            _parryDummy = _settings.GmParryDummy ? new GmParryDummy { Name = ParryDummyName } : new ParryDummy { Name = ParryDummyName };
 +            _parryDummy.MoveToWorld(center, map);
 +        }
 +        else if (!_settings.ParryDummy && _parryDummy != null)
@@ -83982,7 +84253,7 @@ index 000000000..e994e9a0e
 +
 +        if (stale.Count > 0)
 +        {
-+            logger.Information("Removed {Count} load test zombie(s) left from an earlier test", stale.Count);
++            logger.Information("Removed {Count} load test zombie(s) and dummies left from an earlier test", stale.Count);
 +        }
 +    }
 +
@@ -86167,12 +86438,14 @@ index 000000000..d36567ffc
 +}
 diff --git a/Projects/UOContent/Mordhuo/ParryDummy.cs b/Projects/UOContent/Mordhuo/ParryDummy.cs
 new file mode 100644
-index 000000000..f57bb0f8b
+index 000000000..01094f9f4
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/ParryDummy.cs
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,112 @@
++using System;
 +using System.Collections.Generic;
 +using ModernUO.Serialization;
++using Server.Logging;
 +
 +namespace Server.Mordhuo;
 +
@@ -86186,12 +86459,18 @@ index 000000000..f57bb0f8b
 +[SerializationGenerator(0, false)]
 +public partial class ParryDummy : TrainingDummy
 +{
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(ParryDummy));
++
 +    public static new HashSet<ParryDummy> Instances { get; } = [];
++
++    // Its name (Captain, 2026-10-14); the first ones were "a parrying training dummy".
++    private const string DummyName = "a fast-reacting, gullible parry dummy";
++    private const string OldName = "a parrying training dummy";
 +
 +    [Constructible]
 +    public ParryDummy() : base(false)
 +    {
-+        Name = "a parrying training dummy";
++        Name = DummyName;
 +        Instances.Add(this);
 +    }
 +
@@ -86199,6 +86478,74 @@ index 000000000..f57bb0f8b
 +    private void AfterParryDummyDeserialization()
 +    {
 +        Instances.Add(this);
++
++        if (Name == OldName)
++        {
++            Name = DummyName;
++        }
++    }
++
++    // An arena built before the parry dummies existed gets them: 3 and 6 tiles on along the line from
++    // the still dummy to the swinging one, where [GenArena now puts them. Once the world has loaded;
++    // nothing if either of those two is missing, and each only if the arena has none of its kind.
++    public static void Initialize()
++    {
++        Timer.DelayCall(TimeSpan.FromSeconds(3), AddToArena);
++    }
++
++    private static void AddToArena()
++    {
++        TrainingDummy still = null, swinging = null;
++        bool hasParry = false, hasGm = false;
++
++        foreach (var dummy in TrainingDummy.Instances)
++        {
++            if (dummy is ParryDummy)
++            {
++                if (!dummy.Name.StartsWith("a load test", StringComparison.Ordinal))
++                {
++                    hasParry |= dummy is not GmParryDummy;
++                    hasGm |= dummy is GmParryDummy;
++                }
++
++                continue;
++            }
++
++            if (dummy.Swings)
++            {
++                swinging ??= dummy;
++            }
++            else
++            {
++                still ??= dummy;
++            }
++        }
++
++        if (still == null || swinging == null || still.Map != swinging.Map)
++        {
++            return;
++        }
++
++        var dx = swinging.X - still.X;
++        var dy = swinging.Y - still.Y;
++
++        if (!hasParry)
++        {
++            Place(new ParryDummy(), swinging, dx, dy, 1);
++        }
++
++        if (!hasGm)
++        {
++            Place(new GmParryDummy(), swinging, dx, dy, 2);
++        }
++    }
++
++    private static void Place(ParryDummy dummy, TrainingDummy swinging, int dx, int dy, int steps)
++    {
++        var at = new Point3D(swinging.X + steps * dx, swinging.Y + steps * dy, swinging.Z);
++        dummy.MoveToWorld(at, swinging.Map);
++        dummy.Direction = swinging.Direction;
++        logger.Information("Added {Name} to the arena at {Location}", dummy.Name, at);
 +    }
 +
 +    public override void OnAfterDelete()
