@@ -1,10 +1,10 @@
-From ca4d9cf2f3b8bd4fb1c329d8d5f8a284b7dcb316 Mon Sep 17 00:00:00 2001
+From a04bfc3cdb1070deec77a9ef85272999af5a8d07 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 17 Oct 2026 12:02:14 -0700
+Date: Sat, 17 Oct 2026 14:28:12 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 128 commits on the mordhuo branch.
+Squashed from 129 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -70,8 +70,8 @@ Squashed from 128 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   342 +
- .../Mordhuo/Movement/MovementController.cs    |   530 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   386 +
+ .../Mordhuo/Movement/MovementController.cs    |   531 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    61 +
  .../Mordhuo/Movement/ObserverSync.cs          |   173 +
  Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
@@ -86,7 +86,7 @@ Squashed from 128 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 80 files changed, 86558 insertions(+), 38 deletions(-)
+ 80 files changed, 86603 insertions(+), 38 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -85864,10 +85864,10 @@ index 000000000..9bff93077
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..694440d2f
+index 000000000..096963a3a
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,386 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -85973,6 +85973,50 @@ index 000000000..694440d2f
 +
 +        x = Fixed.TileCenter(m.X);
 +        y = Fixed.TileCenter(m.Y);
++    }
++
++    /// <summary>
++    ///     Hook: a moving player's body pressed against another this tick (bodies are solid, so it was
++    ///     held up there), with the unit direction from the player to it. Called for the first body met,
++    ///     after the trample (whom a trample knocked down lies passable and isn't reported). For a companion
++    ///     assembly: GTUO's riders ease its townsfolk aside. Unset, nothing happens.
++    /// </summary>
++    public static Action<Mobile, Mobile, double, double> PressedAgainst { get; set; }
++
++    internal static void CheckPressed(Mobile m, MovementController c)
++    {
++        var hook = PressedAgainst;
++        var vx = c.IntendedVX;
++        var vy = c.IntendedVY;
++
++        if (hook == null || vx == 0 && vy == 0 || m.Map == null || m.Map == Map.Internal || !m.Alive)
++        {
++            return;
++        }
++
++        // Touching as the trample counts it: the circles' separation and a tenth to spare.
++        var contact = TickParams.BodyDistance + TickParams.BodyDistance / 10;
++
++        foreach (var other in m.Map.GetMobilesInRange(m.Location, 2))
++        {
++            if (other == m || !other.Alive || other.Hidden || Combat.MordhuoCombat.IsLying(other))
++            {
++                continue;
++            }
++
++            GetPosition(other, out var tx, out var ty);
++            var dx = tx - c.State.X;
++            var dy = ty - c.State.Y;
++            var distance = Fixed.Length(dx, dy);
++
++            if (distance > contact || distance == 0 || vx * dx + vy * dy <= 0)
++            {
++                continue;
++            }
++
++            hook(m, other, dx / (double)distance, dy / (double)distance);
++            return;
++        }
 +    }
 +
 +    /// <summary>Moving faster than walk speed under MORDHUO movement.</summary>
@@ -86212,10 +86256,10 @@ index 000000000..694440d2f
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..8a26f74f3
+index 000000000..f957bef9c
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,531 @@
 +using System;
 +using System.Buffers;
 +using System.Buffers.Binary;
@@ -86402,6 +86446,7 @@ index 000000000..8a26f74f3
 +        ApplyFacing();
 +        UpdateRunning();
 +        Combat.MordhuoCombat.CheckTrample(_mobile, this, tick);
++        MordhuoMovement.CheckPressed(_mobile, this);
 +        Combat.MordhuoCombat.RegenStamina(_mobile, this, tick);
 +        SendSnapshots(tick);
 +    }
