@@ -1,10 +1,10 @@
-From de45fa10611a230dec0047737b2a4d417b93b7e6 Mon Sep 17 00:00:00 2001
+From bafe7d8384523865e9341c94839ee05eeaa06cd3 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 17 Oct 2026 11:03:15 -0700
+Date: Sat, 17 Oct 2026 11:43:23 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 62 commits on the mordhuo branch.
+Squashed from 63 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -12,8 +12,8 @@ Squashed from 62 commits on the mordhuo branch.
  src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  src/ClassicUO.Client/Game/GameActions.cs      |   7 +-
- .../Game/GameObjects/Mobile.cs                | 407 ++++++++++
- .../Game/GameObjects/MobileAnimation.cs       |   6 +
+ .../Game/GameObjects/Mobile.cs                | 458 +++++++++++
+ .../Game/GameObjects/MobileAnimation.cs       |   8 +
  .../Game/GameObjects/MordhuoCarrot.cs         | 106 +++
  .../Game/GameObjects/MordhuoCarrotHold.cs     | 190 +++++
  .../Game/GameObjects/PlayerMobile.cs          |   6 +
@@ -38,7 +38,7 @@ Squashed from 62 commits on the mordhuo branch.
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  .../Network/Socket/TcpSocketWrapper.cs        |   2 +
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 32 files changed, 3420 insertions(+), 30 deletions(-)
+ 32 files changed, 3473 insertions(+), 30 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
@@ -202,10 +202,10 @@ index 988fc4a27..baa300bd0 100644
                  Client.Game.UO.GameCursor.ItemHold.Enabled = false;
                  Client.Game.UO.GameCursor.ItemHold.Dropped = true;
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-index f6dda530d..e5798b2df 100644
+index f6dda530d..be4eaf0ee 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-@@ -200,6 +200,68 @@ namespace ClassicUO.Game.GameObjects
+@@ -200,6 +200,71 @@ namespace ClassicUO.Game.GameObjects
          public bool IsFemale;
          public bool IsRenamable;
          public bool IsRunning;
@@ -222,6 +222,9 @@ index f6dda530d..e5798b2df 100644
 +        // MORDHUO: the pose drawn instead of the normal animation (0xFF: none): an action or the crouch.
 +        public byte MordhuoPoseGroup = 0xFF;
 +        public byte MordhuoPoseFrame;
++
++        // MORDHUO: the pose is an animal's or monster's own group (a knockdown, MapMordhuoFall), not a person's.
++        public bool MordhuoPoseAnyBody;
 +        private float _mordhuoCrouch;
 +        private uint _mordhuoCrouchTime;
 +
@@ -274,7 +277,7 @@ index f6dda530d..e5798b2df 100644
          public long LastStepSoundTime;
          public NotorietyFlag NotorietyFlag;
          public RaceType Race;
-@@ -262,6 +324,314 @@ namespace ClassicUO.Game.GameObjects
+@@ -262,6 +327,362 @@ namespace ClassicUO.Game.GameObjects
              ProcessAnimation(true);
          }
  
@@ -463,9 +466,57 @@ index f6dda530d..e5798b2df 100644
 +                return;
 +            }
 +
++            MordhuoPoseAnyBody = MapMordhuoFall(ref group, ref frame);
 +            MordhuoPoseGroup = group;
 +            MordhuoPoseFrame = frame;
 +            CalculateRandomIdleTime();
++        }
++
++        // MORDHUO: a knockdown is sent as a person's death fall (groups 21 and 22, frames 0 to the action's
++        // last). An animal or monster falls with its own death animation instead (UO's choice of die group
++        // for its body, GetDeathAction), its frames stretched over the same span. True when mapped.
++        private const byte MORDHUO_FALL_BACKWARD = 21;
++        private const byte MORDHUO_FALL_FORWARD = 22;
++
++        private bool MapMordhuoFall(ref byte group, ref byte frame)
++        {
++            if (group != MORDHUO_FALL_BACKWARD && group != MORDHUO_FALL_FORWARD || group != _mordhuoActionGroup)
++            {
++                return false;
++            }
++
++            var animations = Client.Game.UO.Animations;
++            ushort graphic = GetGraphicForAnimation();
++
++            if (graphic >= animations.MaxAnimationCount)
++            {
++                return false;
++            }
++
++            animations.ConvertBodyIfNeeded(ref graphic);
++            AnimationGroupsType type = animations.GetAnimType(graphic);
++
++            if (type == AnimationGroupsType.Human || type == AnimationGroupsType.Equipment)
++            {
++                return false;
++            }
++
++            AnimationFlags flags = animations.GetAnimFlags(graphic);
++            byte die = Client.Game.UO.FileManager.Animations.GetDeathAction(graphic, flags, type, group == MORDHUO_FALL_FORWARD);
++            byte dir = (byte)((byte)Direction & 7);
++            bool mirror = false;
++            animations.GetAnimDirection(ref dir, ref mirror);
++            int count = animations.GetAnimationFrames(graphic, die, dir, out _, out _).Length;
++
++            if (count == 0)
++            {
++                return false;
++            }
++
++            int span = Math.Max(_mordhuoActionFirst, _mordhuoActionLast);
++            frame = (byte)(span > 0 ? (int)Math.Round(frame * (count - 1) / (double)span) : count - 1);
++            group = die;
++            return true;
 +        }
 +
 +        // MORDHUO: a footfall on each frame where a foot lands (read off the walk and run sprites), so
@@ -589,7 +640,7 @@ index f6dda530d..e5798b2df 100644
          public void ClearSteps()
          {
              Steps.Clear();
-@@ -520,6 +890,13 @@ namespace ClassicUO.Game.GameObjects
+@@ -520,6 +941,13 @@ namespace ClassicUO.Game.GameObjects
  
          private bool NoIterateAnimIndex()
          {
@@ -603,7 +654,7 @@ index f6dda530d..e5798b2df 100644
              return !ExecuteAnimation
                  || (LastStepTime > Time.Ticks - Constants.WALKING_DELAY && Steps.Count == 0);
          }
-@@ -572,6 +949,16 @@ namespace ClassicUO.Game.GameObjects
+@@ -572,6 +1000,16 @@ namespace ClassicUO.Game.GameObjects
          {
              ProcessSteps(out var dir, evalutate);
              ProcessFootstepsSound();
@@ -620,7 +671,7 @@ index f6dda530d..e5798b2df 100644
  
              if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
              {
-@@ -587,6 +974,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -587,6 +1025,15 @@ namespace ClassicUO.Game.GameObjects
              animations.GetAnimDirection(ref dir, ref mirror);
              int currentDelay = Constants.CHARACTER_ANIMATION_DELAY;
  
@@ -636,7 +687,7 @@ index f6dda530d..e5798b2df 100644
              if (id < animations.MaxAnimationCount && dir < 5)
              {
                  var frames = animations.GetAnimationFrames(
-@@ -605,6 +1001,11 @@ namespace ClassicUO.Game.GameObjects
+@@ -605,6 +1052,11 @@ namespace ClassicUO.Game.GameObjects
                          AnimIndex
                          + (AnimationFromServer && !_isAnimationForwardDirection ? -1 : 1);
  
@@ -648,7 +699,7 @@ index f6dda530d..e5798b2df 100644
                      if (AnimationFromServer)
                      {
                          currentDelay += currentDelay * (_animationInterval + 1);
-@@ -677,6 +1078,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -677,6 +1129,12 @@ namespace ClassicUO.Game.GameObjects
                      }
  
                      AnimIndex = (byte)(frameIndex % frames.Length);
@@ -662,15 +713,17 @@ index f6dda530d..e5798b2df 100644
                  else if ((Serial & 0x80000000) != 0)
                  {
 diff --git a/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs b/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs
-index 0ccfa8c69..ca5b1d3c3 100644
+index 0ccfa8c69..bc56bc035 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/MobileAnimation.cs
-@@ -545,6 +545,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -545,6 +545,14 @@ namespace ClassicUO.Game.GameObjects
  
              bool uop = (flags & AnimationFlags.UseUopAnimation) != 0;
  
-+            // MORDHUO: a held pose (crouch) replaces the body's animation and its equipment's alike.
-+            if (mobile.MordhuoPoseGroup != 0xFF && (type == AnimationGroupsType.Human || type == AnimationGroupsType.Equipment))
++            // MORDHUO: a held pose (crouch) replaces the body's animation and its equipment's alike; an animal's
++            // or monster's knockdown is already its own group (MapMordhuoFall).
++            if (mobile.MordhuoPoseGroup != 0xFF &&
++                (type == AnimationGroupsType.Human || type == AnimationGroupsType.Equipment || mobile.MordhuoPoseAnyBody))
 +            {
 +                return mobile.MordhuoPoseGroup;
 +            }
