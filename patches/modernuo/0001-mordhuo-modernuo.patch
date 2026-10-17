@@ -1,10 +1,10 @@
-From fb866d660bda479e02b683089e2adfa991430c19 Mon Sep 17 00:00:00 2001
+From c918ae5c142594003c8151e73cae2eb812711b2f Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 21:05:36 -0700
+Date: Sat, 17 Oct 2026 11:11:26 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 124 commits on the mordhuo branch.
+Squashed from 126 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -50,14 +50,16 @@ Squashed from 124 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |    18 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
- Projects/UOContent/Mobiles/PlayerMobile.cs    |    44 +-
+ Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
+ Projects/UOContent/Mobiles/PlayerMobile.cs    |    50 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1090 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1159 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4133 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4179 ++++
+ .../Mordhuo/Combat/MordhuoKnockdown.cs        |   305 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   549 +
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   550 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   179 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
@@ -68,8 +70,8 @@ Squashed from 124 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   337 +
- .../Mordhuo/Movement/MovementController.cs    |   529 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   342 +
+ .../Mordhuo/Movement/MovementController.cs    |   530 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    61 +
  .../Mordhuo/Movement/ObserverSync.cs          |   173 +
  Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
@@ -84,7 +86,7 @@ Squashed from 124 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 78 files changed, 86029 insertions(+), 38 deletions(-)
+ 80 files changed, 86468 insertions(+), 38 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -115,6 +117,7 @@ Squashed from 124 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoKnockdown.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenArenaCommand.cs
@@ -76719,8 +76722,25 @@ index fcd5d46b0..6a7357bc4 100644
          {
              return;
          }
+diff --git a/Projects/UOContent/Mobiles/BaseCreature.cs b/Projects/UOContent/Mobiles/BaseCreature.cs
+index f0210d4f6..41b1a4303 100644
+--- a/Projects/UOContent/Mobiles/BaseCreature.cs
++++ b/Projects/UOContent/Mobiles/BaseCreature.cs
+@@ -1845,6 +1845,12 @@ public virtual double GetControlChance(Mobile m, bool useBaseSkill = false)
+ 
+         public override void Damage(int amount, Mobile from = null, bool informMount = true, bool ignoreEvilOmen = false)
+         {
++            // MORDHUO: nobody is hurt while knocked down (MordhuoKnockdown).
++            if (Mordhuo.Combat.MordhuoCombat.IsDown(this))
++            {
++                return;
++            }
++
+             var oldHits = Hits;
+ 
+             // Blood oath reflects the original damage the attacker dealt, before other modifiers.
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index a138371ba..2df9aa503 100644
+index a138371ba..ed5a25be5 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
 @@ -573,6 +573,42 @@ public override int HitsMax
@@ -76797,6 +76817,19 @@ index a138371ba..2df9aa503 100644
              ReceivedHonorContext?.OnTargetDamaged(from, amount);
              SentHonorContext?.OnSourceDamaged(from, amount);
  
+@@ -2693,6 +2735,12 @@ private static void SendToStaffMessage(PlayerMobile from, string text)
+ 
+         public override void Damage(int amount, Mobile from = null, bool informMount = true, bool ignoreEvilOmen = false)
+         {
++            // MORDHUO: nobody is hurt while knocked down (MordhuoKnockdown).
++            if (Mordhuo.Combat.MordhuoCombat.IsDown(this))
++            {
++                return;
++            }
++
+             var damageBonus = 1.0;
+ 
+             if (EvilOmenSpell.EndEffect(this) && !ignoreEvilOmen)
 diff --git a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs b/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
 index 27f270648..8cf96788a 100644
 --- a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
@@ -77121,10 +77154,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..bca46b1ba
+index 000000000..175c7c4e8
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1090 @@
+@@ -0,0 +1,1159 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77917,12 +77950,66 @@ index 000000000..bca46b1ba
 +
 +    public int DismountFallMs { get; set; } = 600;
 +
-+    /// <summary>Lying on the ground, between the fall and getting up (Captain, 2026-10-13: briefly, then up in 1 s).</summary>
-+    public int KnockdownLieMs { get; set; } = 1000;
++    /// <summary>
++    ///     Lying on the ground, between the fall and getting up: with the fall and the rise, every knockdown
++    ///     is 3 s from fall to standing (Captain, 2026-10-17; was 1 s, 2026-10-13).
++    /// </summary>
++    public int KnockdownLieMs { get; set; } = 1800;
 +
 +    public int DismountRiseMs { get; set; } = 600;
 +
 +    public int DismountLockoutMs { get; set; } = 1800;
++
++    /// <summary>
++    ///     The shove (F on foot, war or peace mode; MordhuoKnockdown): a
++    ///     two-handed push toward the aim on the Wrestle swing (ShoveGroup, frames 0 to ShoveContactFrame over
++    ///     ShoveWindupMs, then back over ShoveRecoveryMs), for ShoveStaminaCost. At the windup's end the
++    ///     nearest person within ShoveReachTiles (centre to centre) and ShoveConeDegrees of the aim goes down,
++    ///     pushed away at ShoveKnockbackCmPerSecond. No damage, not parried or blocked, not a harmful act;
++    ///     riders and creatures that aren't people can't be shoved. Our own invention: Mordhau's kick has no
++    ///     timings in our dumps, so these are first guesses for play to settle.
++    /// </summary>
++    public bool ShoveEnabled { get; set; } = true;
++
++    public int ShoveWindupMs { get; set; } = 250;
++
++    public int ShoveRecoveryMs { get; set; } = 450;
++
++    public int ShoveStaminaCost { get; set; } = 10;
++
++    public double ShoveReachTiles { get; set; } = 1.1;
++
++    public int ShoveConeDegrees { get; set; } = 90;
++
++    /// <summary>
++    ///     The push on someone a shove or a punch puts down: small, so they fall nearly in place (Captain,
++    ///     2026-10-17: 400 cut by 90 %). An NPC or dummy, which has no position between tiles, is moved a
++    ///     whole tile only by a push of KnockdownTileShoveMinCmPerSecond or more (a trample, an unhorsing).
++    /// </summary>
++    public int ShoveKnockbackCmPerSecond { get; set; } = 40;
++
++    public int KnockdownTileShoveMinCmPerSecond { get; set; } = 300;
++
++    public int ShoveGroup { get; set; } = 31;
++
++    public int ShoveContactFrame { get; set; } = 3;
++
++    /// <summary>
++    ///     A landed punch from a person (not a creature's bite or claw) puts the target down instead of
++    ///     flinching them, with a chance from the puncher's Wrestling: PunchKnockdownChanceAt0 at none,
++    ///     PunchKnockdownChanceAt100 at 100, in a straight line (Captain, 2026-10-17: 20 % to 90 %).
++    /// </summary>
++    public bool PunchKnockdownEnabled { get; set; } = true;
++
++    public double PunchKnockdownChanceAt0 { get; set; } = 0.20;
++
++    public double PunchKnockdownChanceAt100 { get; set; } = 0.90;
++
++    /// <summary>After getting up from any knockdown, no shove or punch can put you down again this long (Captain, 2026-10-17).</summary>
++    public int GetUpGraceMs { get; set; } = 2000;
++
++    /// <summary>A parry pressed while down is held and raised the instant the knockdown ends (Captain, 2026-10-17).</summary>
++    public bool QueueParryWhileDown { get; set; } = true;
 +
 +    /// <summary>A ridden mount faster than its walk tramples someone on foot it runs into (CheckTrample).</summary>
 +    public bool TrampleEnabled { get; set; } = true;
@@ -78014,7 +78101,7 @@ index 000000000..bca46b1ba
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 9;
++    private const int CurrentProfileVersion = 10;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -78205,6 +78292,21 @@ index 000000000..bca46b1ba
 +            if (from < 9 && System.Math.Abs(config.GlanceArcShare - 0.1) < 1e-9)
 +            {
 +                config.GlanceArcShare = 0.03;
++            }
++
++            // Version 10 (Captain, 2026-10-17): every knockdown 3 s from fall to standing; a shove or punch
++            // knockdown falls nearly in place (a tenth of the first push).
++            if (from < 10)
++            {
++                if (config.KnockdownLieMs == 1000)
++                {
++                    config.KnockdownLieMs = 1800;
++                }
++
++                if (config.ShoveKnockbackCmPerSecond == 400)
++                {
++                    config.ShoveKnockbackCmPerSecond = 40;
++                }
 +            }
 +
 +            config.ProfileVersion = CurrentProfileVersion;
@@ -78461,10 +78563,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..9dc4c9d0f
+index 000000000..712275c60
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4133 @@
+@@ -0,0 +1,4179 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -78504,7 +78606,7 @@ index 000000000..9dc4c9d0f
 +///     StartScriptedAttack. Classic autoswing is off for realtime players (BaseWeapon.OnSwing), and
 +///     so is UO's random shield parry (BaseShield.OnHit).
 +/// </summary>
-+public static class MordhuoCombat
++public static partial class MordhuoCombat
 +{
 +    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MordhuoCombat));
 +
@@ -78542,7 +78644,8 @@ index 000000000..9dc4c9d0f
 +
 +    // Human bodies drawn by server-timed actions. Other attackers (an orc swinging at a player)
 +    // show their own classic swing at the windup's start instead.
-+    private static bool UsesActions(Mobile m) => IsRealtime(m) || m is TrainingDummy;
++    // An NPC knocked down is drawn by actions too, from the fall until it is up again (MordhuoKnockdown).
++    private static bool UsesActions(Mobile m) => IsRealtime(m) || m is TrainingDummy || _downedNpcs.Contains(m);
 +
 +    /// <summary>The attack a weapon swings by nature: piercing weapons stab, bashing ones come down overhead.</summary>
 +    public static int NaturalAttackType(BaseWeapon weapon) =>
@@ -78944,6 +79047,13 @@ index 000000000..9dc4c9d0f
 +    /// </summary>
 +    public static void OnParry(Mobile m)
 +    {
++        // Pressed while knocked down: held, and raised the instant the knockdown ends (QueueParryWhileDown).
++        if (Config.QueueParryWhileDown && _states.TryGetValue(m, out var down) && down.Phase == Phase.Stunned && down.Downed)
++        {
++            down.ParryQueued = true;
++            return;
++        }
++
 +        if (!CanAct(m) || EmptyHanded(m) || m.Weapon is BaseRanged)
 +        {
 +            return;
@@ -78970,6 +79080,11 @@ index 000000000..9dc4c9d0f
 +            _states[m] = s;
 +        }
 +
++        RaiseParry(m, s, tick);
++    }
++
++    private static void RaiseParry(Mobile m, CombatState s, uint tick)
++    {
 +        // Active from the press for the window (Mordhau's, the shield's ParryWindowOffset on top); the pose
 +        // comes up within it and is held to its end.
 +        var windowMs = Config.ParryWindowMs + (Config.ShieldFor(m)?.ParryWindowBonusMs ?? 0);
@@ -79312,7 +79427,7 @@ index 000000000..9dc4c9d0f
 +
 +        foreach (var target in m.Map.GetMobilesInRange(m.Location, (int)Math.Ceiling(CouchReach(s)) + 1))
 +        {
-+            if (target == m || !target.Alive || !m.CanSee(target) || !m.CanBeHarmful(target, false) ||
++            if (target == m || !target.Alive || !m.CanSee(target) || !m.CanBeHarmful(target, false) || IsDown(target) ||
 +                !CouchPoint(m, s, c, target, out var distance, out var ux, out var uy, out var offNose) ||
 +                distance >= bestDistance)
 +            {
@@ -79547,16 +79662,25 @@ index 000000000..9dc4c9d0f
 +    {
 +        var dir = (int)(victim.Direction & Direction.Mask);
 +        var backward = ux * Direction8.Dx(dir) + uy * Direction8.Dy(dir) < 0;
++        var downMs = KnockdownMs;
 +
 +        if (MordhuoMovement.TryGetController(victim, out var vc))
 +        {
 +            KnockbackAlong(vc, ux, uy, knockbackCmPerSecond);
 +        }
-+        else if (victim is TrainingDummy && knockbackCmPerSecond > 0)
++        else if (knockbackCmPerSecond >= Config.KnockdownTileShoveMinCmPerSecond)
 +        {
-+            // A training dummy has no position between tiles to knock along: a whole tile, where one is
-+            // free (a player goes about half a tile; Captain, 2026-10-13).
++            // A training dummy or an NPC has no position between tiles to knock along: a whole tile, where
++            // one is free, for a hard push (a player goes about half a tile; Captain, 2026-10-13). A shove or
++            // a punch is too gentle for that: they fall where they stood.
 +            ShoveOneTile(victim, ux, uy);
++        }
++
++        // An NPC down can't move or fight until it is up; it is drawn by actions meanwhile.
++        if (!IsRealtime(victim) && victim is not TrainingDummy)
++        {
++            _downedNpcs.Add(victim);
++            victim.Freeze(TimeSpan.FromMilliseconds(downMs));
 +        }
 +
 +        if (_states.TryGetValue(victim, out var v))
@@ -79571,15 +79695,16 @@ index 000000000..9dc4c9d0f
 +
 +        v.Phase = Phase.Stunned;
 +        v.PhaseStarted = tick;
-+        v.PhaseEnds = tick + Ticks(Config.DismountFallMs + Config.KnockdownLieMs + Config.DismountRiseMs);
++        v.PhaseEnds = tick + Ticks(downMs);
 +        v.Scripted = false;
 +        v.Downed = true;
 +        v.Group = backward ? Config.DismountBackwardGroup : Config.DismountForwardGroup;
 +        SendAction(
 +            victim, v.Group, 0, Config.DismountLastFrame, Config.DismountFallMs, true, false, false, true, null,
-+            fallHeight: fallHeight, fallMs: fallHeight > 0 ? Config.DismountDropMs : 0
++            fallHeight: fallHeight, fallMs: fallHeight > 0 ? Config.DismountDropMs : 0, downed: true
 +        );
 +        LockOut(victim, tick, lockoutMs);
++        KnockedDown?.Invoke(victim);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -79946,6 +80071,9 @@ index 000000000..9dc4c9d0f
 +                {
 +                    SendAction(m, Protocol.ActionEnd, 0, 0, 0, false);
 +                }
++
++                // Up again (or gone): back to classic animation, after the end above has been drawn.
++                _downedNpcs.Remove(m);
 +            }
 +        }
 +
@@ -80300,6 +80428,7 @@ index 000000000..9dc4c9d0f
 +                }
 +            case Phase.Stunned when s.Downed:
 +                {
++                    // Getting up: solid again from here (the rise isn't sent as downed), unhurtable to the end.
 +                    if (!s.Rising && (int)(tick - (s.PhaseEnds - Ticks(Config.DismountRiseMs))) >= 0)
 +                    {
 +                        s.Rising = true;
@@ -80308,9 +80437,14 @@ index 000000000..9dc4c9d0f
 +
 +                    if (due)
 +                    {
-+                        s.Phase = Phase.Done;
++                        OnStoodUp(m, s, tick);
 +                    }
 +
++                    return;
++                }
++            case Phase.ShoveWindup or Phase.ShoveRecovery:
++                {
++                    AdvanceShove(m, s, tick, due);
 +                    return;
 +                }
 +            case Phase.ShieldRaise:
@@ -80689,6 +80823,7 @@ index 000000000..9dc4c9d0f
 +                : distance > bodyRadius && !blade.Covers(phi, halfWidth) ? (Config.ReleaseSweep ? "not where the blade is now" : "outside the arc")
 +                : !m.InLOS(target) ? "no line of sight"
 +                : !m.CanBeHarmful(target, false) ? "can't be harmed"
++                : IsDown(target) ? "on the ground"
 +                : null;
 +
 +            if (distance < nearestDistance)
@@ -80917,6 +81052,12 @@ index 000000000..9dc4c9d0f
 +        {
 +            bc.ForceCrash();
 +            OnMountCrash(best);
++        }
++
++        // A punch can put its target down, the likelier the better the puncher wrestles (PunchKnockdown*).
++        if (s.Weapon is Fists or null && TryPunchKnockdown(m, best, tick))
++        {
++            return;
 +        }
 +
 +        // Out of stamina (Mordhau): a blow disarms, and a punch also stuns.
@@ -82314,7 +82455,7 @@ index 000000000..9dc4c9d0f
 +    private static void SendAction(
 +        Mobile m, int group, int firstFrame, int lastFrame, int durationMs, bool slows, bool endAligned,
 +        bool facesAim, bool roots, CombatState aim, bool aimLocked = false, bool mountPose = false, bool couched = false,
-+        int fallHeight = 0, int fallMs = 0
++        int fallHeight = 0, int fallMs = 0, bool downed = false
 +    )
 +    {
 +        // Action frames are human animation groups; other bodies keep their classic animations.
@@ -82340,7 +82481,8 @@ index 000000000..9dc4c9d0f
 +                    (facesAim ? Protocol.ActionFacesAim : 0) |
 +                    (roots ? Protocol.ActionRoots : 0) |
 +                    (mountPose ? Protocol.ActionMount : 0) |
-+                    (couched ? Protocol.ActionCouched : 0);
++                    (couched ? Protocol.ActionCouched : 0) |
++                    (downed ? Protocol.ActionDowned : 0);
 +
 +        var cap = aim?.Timing == null || m.Mounted ? 0 : (int)Math.Round(aim.Timing.TurnCapDegreesPerSecond * Config.TurnCapScale);
 +        // Only a release turns under its cap; everything else follows the cursor (or is held).
@@ -82471,6 +82613,8 @@ index 000000000..9dc4c9d0f
 +        Stunned,
 +        CouchLower,
 +        Couched,
++        ShoveWindup,
++        ShoveRecovery,
 +        Done
 +    }
 +
@@ -82520,6 +82664,9 @@ index 000000000..9dc4c9d0f
 +        // A couch: the 7-frame swing frame the weapon is held at.
 +        public int CouchFrame;
 +        public bool Rising;
++
++        // A parry pressed while down, raised the moment the knockdown ends.
++        public bool ParryQueued;
 +
 +        // A stun's breathing: the next sway is back out (StunBreath).
 +        public bool BreathOut;
@@ -82583,6 +82730,7 @@ index 000000000..9dc4c9d0f
 +            Downed = false;
 +            CouchFrame = 0;
 +            Rising = false;
++            ParryQueued = false;
 +            BreathOut = false;
 +            Stopped = false;
 +            Struck.Clear();
@@ -82598,9 +82746,320 @@ index 000000000..9dc4c9d0f
 +        }
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoKnockdown.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoKnockdown.cs
+new file mode 100644
+index 000000000..ae5d0eb66
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Combat/MordhuoKnockdown.cs
+@@ -0,0 +1,305 @@
++using System;
++using System.Collections.Generic;
++using Mordhuo.Sim;
++using Server.Items;
++using Server.Spells;
++
++namespace Server.Mordhuo.Combat;
++
++// Knockdowns as a mechanic of their own (MORDHUO.md 4.5, 4.21): the shove, punches that knock down, what
++// being down means, and getting up. Every knockdown (trample, couch, unhorsing too) follows these rules:
++// down, nobody can hurt you; lying, others walk over you; up, a short grace before you can be shoved down
++// again; and a parry pressed while down comes up the instant you stand.
++public static partial class MordhuoCombat
++{
++    // NPCs knocked down: drawn by actions and frozen until they are up (UsesActions).
++    private static readonly HashSet<Mobile> _downedNpcs = [];
++
++    // When each mobile's get-up grace ends (GetUpGraceMs): no shove or punch puts it down again before then.
++    private static readonly Dictionary<Mobile, uint> _getUpGraceUntil = [];
++
++    /// <summary>Raised whenever anyone is knocked down, by anything.</summary>
++    public static event Action<Mobile> KnockedDown;
++
++    /// <summary>Raised when a shove puts someone down: the shover, then the one shoved.</summary>
++    public static event Action<Mobile, Mobile> Shoved;
++
++    /// <summary>Down from a knockdown until fully up again: no blow, shot, throw or damage reaches them.</summary>
++    public static bool IsDown(Mobile m) => TryDownState(m, out _);
++
++    /// <summary>Lying on the ground (down, not yet getting up): not a solid body, so others can walk over it.</summary>
++    public static bool IsLying(Mobile m) => TryDownState(m, out var s) && !s.Rising;
++
++    // A knockdown's state, whether already in _states or created this tick (_added).
++    private static bool TryDownState(Mobile m, out CombatState s)
++    {
++        if (_states.TryGetValue(m, out s))
++        {
++            return s.Phase == Phase.Stunned && s.Downed;
++        }
++
++        foreach (var (added, state) in _added)
++        {
++            if (added == m)
++            {
++                s = state;
++                return s.Phase == Phase.Stunned && s.Downed;
++            }
++        }
++
++        s = null;
++        return false;
++    }
++
++    // A shove or a punch can put down a person on foot (a player, a human-bodied NPC, a training dummy) who
++    // isn't already down or just up. Riders, and creatures that aren't people, stand firm.
++    private static bool CanBeKnockedDown(Mobile m, uint tick) =>
++        m.Alive && !m.Deleted && !m.Mounted && (m.Body.IsHuman || m is TrainingDummy) && !IsDown(m) &&
++        !InGetUpGrace(m, tick);
++
++    private static bool InGetUpGrace(Mobile m, uint tick)
++    {
++        if (!_getUpGraceUntil.TryGetValue(m, out var until))
++        {
++            return false;
++        }
++
++        if ((int)(tick - until) < 0)
++        {
++            return true;
++        }
++
++        _getUpGraceUntil.Remove(m);
++        return false;
++    }
++
++    // Any knockdown, fall to standing (3 s by default: Captain, 2026-10-17).
++    private static int KnockdownMs => Config.DismountFallMs + Config.KnockdownLieMs + Config.DismountRiseMs;
++
++    // The end of any knockdown: the grace starts, and a parry pressed while down is raised now.
++    private static void OnStoodUp(Mobile m, CombatState s, uint tick)
++    {
++        _getUpGraceUntil[m] = tick + Ticks(Config.GetUpGraceMs);
++
++        if (s.ParryQueued && IsRealtime(m) && m.Warmode && m.Alive && !EmptyHanded(m) && m.Weapon is not BaseRanged)
++        {
++            s.Reset();
++            RaiseParry(m, s, tick);
++            return;
++        }
++
++        s.Phase = Phase.Done;
++    }
++
++    /// <summary>
++    ///     F on foot (Mordhau's kick key; F in the saddle couches), in war or peace mode: a two-handed push toward the
++    ///     aim that puts the nearest person within ShoveReachTiles and ShoveConeDegrees on the ground. Not
++    ///     a blow: it does no damage, isn't parried or blocked, and isn't a harmful act. Allowed idle or in
++    ///     a recovery; not from the saddle.
++    /// </summary>
++    public static void OnShove(Mobile m)
++    {
++        if (!Config.ShoveEnabled || !IsRealtime(m) || !m.Alive || m.Frozen || m.Paralyzed || m.Mounted ||
++            m.Spell is Spell { IsCasting: true } || Disarmed(m) || m.Stam < Cost(Config.ShoveStaminaCost))
++        {
++            return;
++        }
++
++        var tick = MordhuoMovement.CurrentTick;
++
++        if (_states.TryGetValue(m, out var s))
++        {
++            if (s.Phase is not (Phase.Done or Phase.Recovery or Phase.Parried))
++            {
++                return;
++            }
++
++            s.Reset();
++        }
++        else
++        {
++            s = new CombatState();
++            _states[m] = s;
++        }
++
++        SpendStamina(m, Cost(Config.ShoveStaminaCost));
++        s.Phase = Phase.ShoveWindup;
++        s.PhaseStarted = tick;
++        s.PhaseEnds = tick + Ticks(Config.ShoveWindupMs);
++        TrackAim(m, s);
++        SendAction(m, Config.ShoveGroup, 0, Config.ShoveContactFrame, Config.ShoveWindupMs, true, true, true);
++
++        if (MordhuoTelemetry.Active)
++        {
++            MordhuoTelemetry.Begin("shove", tick, m, null);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // The windup's end: the push lands on whoever is there, then the arms come back.
++    private static void AdvanceShove(Mobile m, CombatState s, uint tick, bool due)
++    {
++        if (s.Phase == Phase.ShoveRecovery)
++        {
++            if (due)
++            {
++                s.Phase = Phase.Done;
++            }
++
++            return;
++        }
++
++        TrackAim(m, s);
++
++        if (!due)
++        {
++            return;
++        }
++
++        var target = FindShoveTarget(m, s, tick);
++
++        if (target != null)
++        {
++            MordhuoMovement.GetPosition(m, out var ax, out var ay);
++            MordhuoMovement.GetPosition(target, out var tx, out var ty);
++
++            if (!Unit(tx - ax, ty - ay, out var ux, out var uy))
++            {
++                Unit(s.AimX, s.AimY, out ux, out uy);
++            }
++
++            Knockdown(target, ux, uy, tick, Config.ShoveKnockbackCmPerSecond, 0, KnockdownMs);
++            target.SendMessage("You are shoved to the ground!");
++            Shoved?.Invoke(m, target);
++        }
++
++        if (MordhuoTelemetry.Active)
++        {
++            MordhuoTelemetry.Begin(target != null ? "shoved" : "shovemiss", tick, m, target);
++            MordhuoTelemetry.End();
++        }
++
++        s.Phase = Phase.ShoveRecovery;
++        s.PhaseStarted = tick;
++        s.PhaseEnds = tick + Ticks(Config.ShoveRecoveryMs);
++        SendAction(m, Config.ShoveGroup, Config.ShoveContactFrame, LastFrame, Config.ShoveRecoveryMs, true);
++    }
++
++    // The nearest person in reach and inside the cone around the aim, in sight, who can go down.
++    private static Mobile FindShoveTarget(Mobile m, CombatState s, uint tick)
++    {
++        if (m.Map == null || !Unit(s.AimX, s.AimY, out var aimX, out var aimY))
++        {
++            return null;
++        }
++
++        MordhuoMovement.GetPosition(m, out var ax, out var ay);
++        var cosCone = Math.Cos(Config.ShoveConeDegrees * Math.PI / 360.0);
++        Mobile best = null;
++        var bestDistance = double.MaxValue;
++
++        foreach (var target in m.Map.GetMobilesInRange(m.Location, (int)Math.Ceiling(Config.ShoveReachTiles) + 1))
++        {
++            if (target == m || !m.CanSee(target) || !CanBeKnockedDown(target, tick) || !m.CanBeHarmful(target, false) ||
++                !m.InLOS(target))
++            {
++                continue;
++            }
++
++            MordhuoMovement.GetPosition(target, out var tx, out var ty);
++            var dx = (tx - ax) / (double)Fixed.One;
++            var dy = (ty - ay) / (double)Fixed.One;
++            var distance = Math.Sqrt(dx * dx + dy * dy);
++
++            if (distance > Config.ShoveReachTiles || distance >= bestDistance ||
++                distance > 0 && (dx * aimX + dy * aimY) / distance < cosCone)
++            {
++                continue;
++            }
++
++            best = target;
++            bestDistance = distance;
++        }
++
++        return best;
++    }
++
++    // A landed punch from a person (a player, or an NPC with a human body: a creature's bite or claw isn't
++    // a punch) puts the target down with a chance from the puncher's Wrestling, PunchKnockdownChanceAt0 at
++    // none to PunchKnockdownChanceAt100 at grandmaster, in a straight line (GTUO.md Ruling 8). It replaces
++    // the flinch; the punch's damage has already landed.
++    private static bool TryPunchKnockdown(Mobile m, Mobile target, uint tick)
++    {
++        if (!Config.PunchKnockdownEnabled || !(m.Player || m.Body.IsHuman) || !CanBeKnockedDown(target, tick))
++        {
++            return false;
++        }
++
++        var wrestling = Math.Clamp(m.Skills[SkillName.Wrestling].Value / 100.0, 0, 1);
++        var chance = Config.PunchKnockdownChanceAt0 +
++                     (Config.PunchKnockdownChanceAt100 - Config.PunchKnockdownChanceAt0) * wrestling;
++
++        if (Utility.RandomDouble() >= chance)
++        {
++            return false;
++        }
++
++        MordhuoMovement.GetPosition(m, out var ax, out var ay);
++        MordhuoMovement.GetPosition(target, out var tx, out var ty);
++
++        if (!Unit(tx - ax, ty - ay, out var ux, out var uy))
++        {
++            var dir = (int)(m.Direction & Direction.Mask);
++            ux = Direction8.Dx(dir);
++            uy = Direction8.Dy(dir);
++        }
++
++        Knockdown(target, ux, uy, tick, Config.ShoveKnockbackCmPerSecond, 0, KnockdownMs);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("punchdown", tick, m, target);
++            w.WriteNumber("chance", Math.Round(chance, 3));
++            MordhuoTelemetry.End();
++        }
++
++        return true;
++    }
++
++    /// <summary>
++    ///     Puts someone down as a shove would, pushed away from <paramref name="by" /> (or along their own
++    ///     facing): for content that knocks people down by script. False if they can't go down right now.
++    /// </summary>
++    public static bool KnockDown(Mobile victim, Mobile by = null)
++    {
++        var tick = MordhuoMovement.CurrentTick;
++
++        if (victim?.Map == null || !CanBeKnockedDown(victim, tick))
++        {
++            return false;
++        }
++
++        double ux, uy;
++        MordhuoMovement.GetPosition(victim, out var vx, out var vy);
++
++        if (by != null)
++        {
++            MordhuoMovement.GetPosition(by, out var bx, out var by2);
++
++            if (!Unit(vx - bx, vy - by2, out ux, out uy))
++            {
++                ux = 0;
++                uy = 1;
++            }
++        }
++        else
++        {
++            var dir = (int)(victim.Direction & Direction.Mask);
++            ux = -Direction8.Dx(dir);
++            uy = -Direction8.Dy(dir);
++        }
++
++        Knockdown(victim, ux, uy, tick, Config.ShoveKnockbackCmPerSecond, 0, KnockdownMs);
++        return true;
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..6bcfadb0b
+index 000000000..cb47ae79d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 @@ -0,0 +1,351 @@
@@ -82754,7 +83213,7 @@ index 000000000..6bcfadb0b
 +
 +        foreach (var m in caster.Map.GetMobilesInRange(p, 0))
 +        {
-+            if (m.X != p.X || m.Y != p.Y || !caster.CanSee(m) || harmful && (m == caster || !m.Alive))
++            if (m.X != p.X || m.Y != p.Y || !caster.CanSee(m) || harmful && (m == caster || !m.Alive || MordhuoCombat.IsDown(m)))
 +            {
 +                continue;
 +            }
@@ -82957,10 +83416,10 @@ index 000000000..6bcfadb0b
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..2f9018b04
+index 000000000..86397b0c7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,549 @@
+@@ -0,0 +1,550 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -83315,7 +83774,8 @@ index 000000000..2f9018b04
 +
 +            foreach (var m in f.Map.GetMobilesInRange(new Point3D(tileX, tileY, f.GroundZ), 2))
 +            {
-+                if (m == f.Thrower || !m.Alive || m.Hidden)
++                // Someone knocked down is below the flight: it passes over them (MordhuoKnockdown).
++                if (m == f.Thrower || !m.Alive || m.Hidden || MordhuoCombat.IsDown(m))
 +                {
 +                    continue;
 +                }
@@ -85314,10 +85774,10 @@ index 000000000..9bff93077
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..063250b36
+index 000000000..694440d2f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,342 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -85506,6 +85966,11 @@ index 000000000..063250b36
 +                    Combat.MordhuoCombat.OnCouch(from);
 +                    break;
 +                }
++            case Protocol.Shove:
++                {
++                    Combat.MordhuoCombat.OnShove(from);
++                    break;
++                }
 +            case Protocol.AttackParry:
 +                {
 +                    Combat.MordhuoCombat.OnParry(from);
@@ -85657,10 +86122,10 @@ index 000000000..063250b36
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..56b3f4c12
+index 000000000..8a26f74f3
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,529 @@
+@@ -0,0 +1,530 @@
 +using System;
 +using System.Buffers;
 +using System.Buffers.Binary;
@@ -85969,7 +86434,8 @@ index 000000000..56b3f4c12
 +    }
 +
 +    // Living, visible mobiles nearby are solid: MORDHUO-moved ones at their exact position, others
-+    // at their tile centre. Ghosts and the hidden pass through.
++    // at their tile centre. Ghosts and the hidden pass through, and so does anyone lying knocked
++    // down (stepped over: how a blocked doorway is cleared, MordhuoKnockdown).
 +    private void GatherBodies()
 +    {
 +        _bodyCount = 0;
@@ -85982,7 +86448,7 @@ index 000000000..56b3f4c12
 +
 +        foreach (var other in m.Map.GetMobilesInRange(m.Location, BodyRange))
 +        {
-+            if (other == m || !other.Alive || other.Hidden)
++            if (other == m || !other.Alive || other.Hidden || Combat.MordhuoCombat.IsLying(other))
 +            {
 +                continue;
 +            }

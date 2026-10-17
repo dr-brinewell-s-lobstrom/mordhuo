@@ -1,10 +1,10 @@
-From 2bbc1c6370aebf65a53539dc8ebed03266b40901 Mon Sep 17 00:00:00 2001
+From de45fa10611a230dec0047737b2a4d417b93b7e6 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 14 Oct 2026 14:56:41 -0700
+Date: Sat, 17 Oct 2026 11:03:15 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 61 commits on the mordhuo branch.
+Squashed from 62 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -12,7 +12,7 @@ Squashed from 61 commits on the mordhuo branch.
  src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  src/ClassicUO.Client/Game/GameActions.cs      |   7 +-
- .../Game/GameObjects/Mobile.cs                | 402 ++++++++++
+ .../Game/GameObjects/Mobile.cs                | 407 ++++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   6 +
  .../Game/GameObjects/MordhuoCarrot.cs         | 106 +++
  .../Game/GameObjects/MordhuoCarrotHold.cs     | 190 +++++
@@ -21,14 +21,14 @@ Squashed from 61 commits on the mordhuo branch.
  .../Game/GameObjects/Views/MobileView.cs      |  67 +-
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  53 ++
- .../Game/Managers/MordhuoMovement.cs          | 732 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 736 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 +++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
- .../Game/Managers/MordhuoProjectiles.cs       | 432 +++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 381 +++++++++
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |   8 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 391 +++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 403 +++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  src/ClassicUO.Client/Game/World.cs            |   3 +
  src/ClassicUO.Client/GameController.cs        |   5 +
@@ -38,7 +38,7 @@ Squashed from 61 commits on the mordhuo branch.
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  .../Network/Socket/TcpSocketWrapper.cs        |   2 +
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 32 files changed, 3399 insertions(+), 30 deletions(-)
+ 32 files changed, 3420 insertions(+), 30 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
@@ -202,10 +202,10 @@ index 988fc4a27..baa300bd0 100644
                  Client.Game.UO.GameCursor.ItemHold.Enabled = false;
                  Client.Game.UO.GameCursor.ItemHold.Dropped = true;
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-index f6dda530d..1a56fea3b 100644
+index f6dda530d..e5798b2df 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-@@ -200,6 +200,65 @@ namespace ClassicUO.Game.GameObjects
+@@ -200,6 +200,68 @@ namespace ClassicUO.Game.GameObjects
          public bool IsFemale;
          public bool IsRenamable;
          public bool IsRunning;
@@ -230,6 +230,9 @@ index f6dda530d..1a56fea3b 100644
 +        public bool MordhuoActionFacesAim;
 +        public bool MordhuoActionRoots;
 +        public bool MordhuoActionCouched;
++
++        // MORDHUO: lying knocked down (Protocol.ActionDowned): not a solid body, so others walk over it.
++        public bool MordhuoActionDowned;
 +
 +        // MORDHUO: drawn above the ground for a moment: dropping from the saddle, or a hop (top bit).
 +        private byte _mordhuoFallHeight;
@@ -271,7 +274,7 @@ index f6dda530d..1a56fea3b 100644
          public long LastStepSoundTime;
          public NotorietyFlag NotorietyFlag;
          public RaceType Race;
-@@ -262,6 +321,312 @@ namespace ClassicUO.Game.GameObjects
+@@ -262,6 +324,314 @@ namespace ClassicUO.Game.GameObjects
              ProcessAnimation(true);
          }
  
@@ -330,11 +333,12 @@ index f6dda530d..1a56fea3b 100644
 +            return (int)MathF.Round((_mordhuoFallHeight & 0x80) != 0 ? height * 4f * t * (1f - t) : height * (1f - t * t));
 +        }
 +
-+        public void PlayMordhuoAction(byte group, byte first, byte last, int durationMs, bool slows, bool endAligned = false, bool facesAim = false, bool roots = false, bool couched = false)
++        public void PlayMordhuoAction(byte group, byte first, byte last, int durationMs, bool slows, bool endAligned = false, bool facesAim = false, bool roots = false, bool couched = false, bool downed = false)
 +        {
 +            MordhuoActionFacesAim = group != 0xFF && facesAim;
 +            MordhuoActionCouched = group != 0xFF && couched;
 +            MordhuoActionRoots = group != 0xFF && roots;
++            MordhuoActionDowned = group != 0xFF && downed;
 +
 +            if (group == 0xFF)
 +            {
@@ -428,6 +432,7 @@ index f6dda530d..1a56fea3b 100644
 +                    MordhuoActionFacesAim = false;
 +                    MordhuoActionRoots = false;
 +                    MordhuoActionCouched = false;
++                    MordhuoActionDowned = false;
 +                    MordhuoRiderTurn = 0;
 +                }
 +                else
@@ -584,7 +589,7 @@ index f6dda530d..1a56fea3b 100644
          public void ClearSteps()
          {
              Steps.Clear();
-@@ -520,6 +885,13 @@ namespace ClassicUO.Game.GameObjects
+@@ -520,6 +890,13 @@ namespace ClassicUO.Game.GameObjects
  
          private bool NoIterateAnimIndex()
          {
@@ -598,7 +603,7 @@ index f6dda530d..1a56fea3b 100644
              return !ExecuteAnimation
                  || (LastStepTime > Time.Ticks - Constants.WALKING_DELAY && Steps.Count == 0);
          }
-@@ -572,6 +944,16 @@ namespace ClassicUO.Game.GameObjects
+@@ -572,6 +949,16 @@ namespace ClassicUO.Game.GameObjects
          {
              ProcessSteps(out var dir, evalutate);
              ProcessFootstepsSound();
@@ -615,7 +620,7 @@ index f6dda530d..1a56fea3b 100644
  
              if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
              {
-@@ -587,6 +969,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -587,6 +974,15 @@ namespace ClassicUO.Game.GameObjects
              animations.GetAnimDirection(ref dir, ref mirror);
              int currentDelay = Constants.CHARACTER_ANIMATION_DELAY;
  
@@ -631,7 +636,7 @@ index f6dda530d..1a56fea3b 100644
              if (id < animations.MaxAnimationCount && dir < 5)
              {
                  var frames = animations.GetAnimationFrames(
-@@ -605,6 +996,11 @@ namespace ClassicUO.Game.GameObjects
+@@ -605,6 +1001,11 @@ namespace ClassicUO.Game.GameObjects
                          AnimIndex
                          + (AnimationFromServer && !_isAnimationForwardDirection ? -1 : 1);
  
@@ -643,7 +648,7 @@ index f6dda530d..1a56fea3b 100644
                      if (AnimationFromServer)
                      {
                          currentDelay += currentDelay * (_animationInterval + 1);
-@@ -677,6 +1073,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -677,6 +1078,12 @@ namespace ClassicUO.Game.GameObjects
                      }
  
                      AnimIndex = (byte)(frameIndex % frames.Length);
@@ -1333,10 +1338,10 @@ index 000000000..890948fdf
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..70aa93c18
+index 000000000..bdfaca941
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,732 @@
+@@ -0,0 +1,736 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1693,7 +1698,8 @@ index 000000000..70aa93c18
 +                (flags & Protocol.ActionEndAligned) != 0,
 +                (flags & Protocol.ActionFacesAim) != 0,
 +                (flags & Protocol.ActionRoots) != 0,
-+                (flags & Protocol.ActionCouched) != 0
++                (flags & Protocol.ActionCouched) != 0,
++                (flags & Protocol.ActionDowned) != 0
 +            );
 +        }
 +
@@ -1736,6 +1742,8 @@ index 000000000..70aa93c18
 +        private static bool IsLance(Item item) => item != null && (item.Graphic == 0x26C0 || item.Graphic == 0x26CA);
 +
 +        public static void SendCouch() => SendEmpty(Protocol.Couch);
++
++        public static void SendShove() => SendEmpty(Protocol.Shove);
 +
 +        public static void SendShieldKey(bool down)
 +        {
@@ -1962,7 +1970,8 @@ index 000000000..70aa93c18
 +        }
 +
 +        // Living, visible mobiles within two tiles: other MORDHUO players where they're drawn, the rest
-+        // at their tile centre. Matches the server's choice of bodies.
++        // at their tile centre. Matches the server's choice of bodies: anyone lying knocked down is
++        // stepped over.
 +        private static void GatherBodies(World world)
 +        {
 +            _bodyCount = 0;
@@ -1970,7 +1979,7 @@ index 000000000..70aa93c18
 +
 +            foreach (Mobile m in world.Mobiles.Values)
 +            {
-+                if (m == player || m.IsDestroyed || m.IsDead || m.IsHidden ||
++                if (m == player || m.IsDestroyed || m.IsDead || m.IsHidden || m.MordhuoActionDowned ||
 +                    Math.Abs(m.X - player.X) > 2 || Math.Abs(m.Y - player.Y) > 2)
 +                {
 +                    continue;
@@ -3287,10 +3296,10 @@ index 0f6fe42c7..47f221942 100644
              Viewport camera_viewport = Camera.GetViewport();
              Matrix matrix = Camera.ViewTransformMatrix;
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..d084d30ea 100644
+index 20953e874..36fca791d 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,329 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,341 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -3505,12 +3514,24 @@ index 20953e874..d084d30ea 100644
 +
 +            _mordhuoPickupWasDown = e;
 +
-+            // F couches the weapon on a galloping mount, or lifts it (war mode; the server decides).
++            // F: in the saddle it couches the weapon on a galloping mount, or lifts it (war mode); on foot it
++            // shoves toward the cursor, war or peace mode, and whoever it reaches goes down (MORDHUO.md 4.5;
++            // Mordhau's kick key). The server decides whether either happens.
 +            bool f = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_F);
 +
-+            if (f && !_mordhuoCouchWasDown && MordhuoCombatInput())
++            if (f && !_mordhuoCouchWasDown)
 +            {
-+                MordhuoMovement.SendCouch();
++                if (_world.Player.IsMounted)
++                {
++                    if (MordhuoCombatInput())
++                    {
++                        MordhuoMovement.SendCouch();
++                    }
++                }
++                else
++                {
++                    MordhuoMovement.SendShove();
++                }
 +            }
 +
 +            _mordhuoCouchWasDown = f;
@@ -3620,7 +3641,7 @@ index 20953e874..d084d30ea 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +660,22 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +672,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -3643,7 +3664,7 @@ index 20953e874..d084d30ea 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +728,25 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +740,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -3669,7 +3690,7 @@ index 20953e874..d084d30ea 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +777,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +789,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -3679,7 +3700,7 @@ index 20953e874..d084d30ea 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1104,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1116,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -3694,7 +3715,7 @@ index 20953e874..d084d30ea 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1193,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1205,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -3702,7 +3723,7 @@ index 20953e874..d084d30ea 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1209,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1221,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -3715,7 +3736,7 @@ index 20953e874..d084d30ea 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1346,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1358,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -3731,7 +3752,7 @@ index 20953e874..d084d30ea 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1371,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1383,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  

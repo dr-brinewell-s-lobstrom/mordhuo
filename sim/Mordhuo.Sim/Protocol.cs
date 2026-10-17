@@ -56,6 +56,13 @@ public static class Protocol
     /// <summary>Client → server: — (F: couch the lance on a galloping mount, or lift it).</summary>
     public const byte Couch = 0x08;
 
+    /// <summary>
+    ///     Client → server: no payload (F on foot, war or peace mode; F in the saddle is Couch).
+    ///     A shove toward the aim: whoever it reaches goes down. Added within protocol 6: an older
+    ///     server ignores it.
+    /// </summary>
+    public const byte Shove = 0x09;
+
     public const byte AttackStrike = 0;
     public const byte AttackStab = 1;
     public const byte AttackOverhead = 2;
@@ -119,6 +126,13 @@ public static class Protocol
 
     /// <summary>The rider holds a couched lance: the mount turns slower (MovementInput.Couched).</summary>
     public const byte ActionCouched = 0x20;
+
+    /// <summary>
+    ///     Lying on the ground (a knockdown's fall, held until the rise): not a solid body while this
+    ///     action shows, so others walk over it. Added within protocol 6: an older client keeps the body
+    ///     solid and is corrected by the server.
+    /// </summary>
+    public const byte ActionDowned = 0x40;
 
     /// <summary>
     ///     Action aim modes, for the owner's prediction: the aim follows the cursor; it turns toward
