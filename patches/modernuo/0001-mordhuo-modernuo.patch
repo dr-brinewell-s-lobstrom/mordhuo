@@ -1,10 +1,10 @@
-From a04bfc3cdb1070deec77a9ef85272999af5a8d07 Mon Sep 17 00:00:00 2001
+From a4a0fac38321d5c88d52a728e9db2fe57e6ce754 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 17 Oct 2026 14:28:12 -0700
+Date: Sat, 17 Oct 2026 17:13:55 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 129 commits on the mordhuo branch.
+Squashed from 130 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -52,7 +52,7 @@ Squashed from 129 commits on the mordhuo branch.
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
  Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    50 +-
- .../UOContent/Mobiles/Vendors/BaseVendor.cs   |     3 +
+ .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1180 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
@@ -70,6 +70,7 @@ Squashed from 129 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
+ .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   386 +
  .../Mordhuo/Movement/MovementController.cs    |   531 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    61 +
@@ -86,7 +87,7 @@ Squashed from 129 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 80 files changed, 86603 insertions(+), 38 deletions(-)
+ 81 files changed, 86672 insertions(+), 47 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -130,6 +131,7 @@ Squashed from 129 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoRules.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoTelemetry.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoVendorStock.cs
+ create mode 100644 Projects/UOContent/Mordhuo/MordhuoVendorTax.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MovementController.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
@@ -76831,10 +76833,87 @@ index a138371ba..ed5a25be5 100644
  
              if (EvilOmenSpell.EndEffect(this) && !ignoreEvilOmen)
 diff --git a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs b/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
-index 27f270648..8cf96788a 100644
+index 27f270648..c7d4617f2 100644
 --- a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
 +++ b/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
-@@ -655,6 +655,9 @@ protected void LoadSBInfo()
+@@ -223,6 +223,7 @@ public virtual bool OnBuyItems(Mobile buyer, List<BuyItemResponse> list)
+ 
+             var info = GetSellInfo();
+             var totalCost = 0;
++            var tax = 0; // MORDHUO: the share of totalCost that is VendorTax
+             var validBuy = new List<BuyItemResponse>(list.Count);
+             var fromBank = false;
+             var fullPurchase = true;
+@@ -246,7 +247,7 @@ public virtual bool OnBuyItems(Mobile buyer, List<BuyItemResponse> list)
+ 
+                     if (gbi != null)
+                     {
+-                        if (!ProcessSinglePurchase(buy, gbi, validBuy, ref controlSlots, ref fullPurchase, ref totalCost))
++                        if (!ProcessSinglePurchase(buy, gbi, validBuy, ref controlSlots, ref fullPurchase, ref totalCost, ref tax))
+                         {
+                             return false;
+                         }
+@@ -267,7 +268,10 @@ public virtual bool OnBuyItems(Mobile buyer, List<BuyItemResponse> list)
+                         {
+                             if (ssi.IsSellable(item) && ssi.IsResellable(item))
+                             {
+-                                totalCost += ssi.GetBuyPriceFor(item) * amount;
++                                var basePrice = ssi.GetBuyPriceFor(item);
++                                var price = Mordhuo.VendorTax.Buy(basePrice);
++                                totalCost += price * amount;
++                                tax += (price - basePrice) * amount;
+                                 validBuy.Add(buy);
+                                 break;
+                             }
+@@ -285,7 +289,7 @@ public virtual bool OnBuyItems(Mobile buyer, List<BuyItemResponse> list)
+ 
+                     var gbi = LookupDisplayObject(mob);
+ 
+-                    if (gbi != null && !ProcessSinglePurchase(buy, gbi, validBuy, ref controlSlots, ref fullPurchase, ref totalCost))
++                    if (gbi != null && !ProcessSinglePurchase(buy, gbi, validBuy, ref controlSlots, ref fullPurchase, ref totalCost, ref tax))
+                     {
+                         return false;
+                     }
+@@ -339,6 +343,12 @@ public virtual bool OnBuyItems(Mobile buyer, List<BuyItemResponse> list)
+                 return false;
+             }
+ 
++            // MORDHUO: staff buy free, so pay no tax.
++            if (buyer.AccessLevel < AccessLevel.GameMaster)
++            {
++                Mordhuo.VendorTax.Paid(buyer, this, tax);
++            }
++
+             buyer.PlaySound(0x32);
+ 
+             cont = buyer.Backpack ?? buyer.BankBox;
+@@ -489,6 +499,7 @@ public virtual bool OnSellItems(Mobile seller, List<SellItemResponse> list)
+             var buyInfo = GetBuyInfo();
+             var buybackCapacity = Math.Max(0, BuyListLimit - buyInfo.Length);
+             var GiveGold = 0;
++            var tax = 0; // MORDHUO: what VendorTax kept back
+             var Sold = 0;
+ 
+             foreach (var resp in list)
+@@ -581,11 +592,16 @@ public virtual bool OnSellItems(Mobile seller, List<SellItemResponse> list)
+                         }
+                     }
+ 
+-                    GiveGold += ssi.GetSellPriceFor(resp.Item) * amount;
++                    var basePrice = ssi.GetSellPriceFor(resp.Item);
++                    var price = Mordhuo.VendorTax.Sell(basePrice);
++                    GiveGold += price * amount;
++                    tax += (basePrice - price) * amount;
+                     break;
+                 }
+             }
+ 
++            Mordhuo.VendorTax.Paid(seller, this, tax);
++
+             if (GiveGold > 0)
+             {
+                 while (GiveGold > 60000)
+@@ -655,6 +671,9 @@ protected void LoadSBInfo()
                  _buyInfo.AddRange(sbInfo.BuyInfo);
                  _sellInfo.Add(sbInfo.SellInfo);
              }
@@ -76844,6 +76923,60 @@ index 27f270648..8cf96788a 100644
          }
  
          public virtual bool GetGender() => Utility.RandomBool();
+@@ -949,7 +968,7 @@ public virtual void VendorBuy(Mobile from)
+                         buyItem.Name,
+                         cont.Serial,
+                         disp?.Serial ?? _COFFEE,
+-                        buyItem.Price,
++                        Mordhuo.VendorTax.Buy(buyItem.Price),
+                         buyItem.Amount,
+                         buyItem.ItemID,
+                         buyItem.Hue
+@@ -975,7 +994,7 @@ public virtual void VendorBuy(Mobile from)
+                 {
+                     if (ssi.IsSellable(item))
+                     {
+-                        price = ssi.GetBuyPriceFor(item);
++                        price = Mordhuo.VendorTax.Buy(ssi.GetBuyPriceFor(item));
+                         name = ssi.GetNameFor(item);
+                         break;
+                     }
+@@ -1085,7 +1104,7 @@ public virtual void VendorSell(Mobile from)
+ 
+                     if (item.IsStandardLoot() && item.Movable && ssi.IsSellable(item))
+                     {
+-                        set.Add(new SellItemState(item, ssi.GetSellPriceFor(item), ssi.GetNameFor(item)));
++                        set.Add(new SellItemState(item, Mordhuo.VendorTax.Sell(ssi.GetSellPriceFor(item)), ssi.GetNameFor(item)));
+                     }
+                 }
+             }
+@@ -1194,7 +1213,7 @@ private GenericBuyInfo LookupDisplayObject(object obj)
+ 
+         private static bool ProcessSinglePurchase(
+             BuyItemResponse buy, GenericBuyInfo bii, List<BuyItemResponse> validBuy,
+-            ref int controlSlots, ref bool fullPurchase, ref int totalCost
++            ref int controlSlots, ref bool fullPurchase, ref int totalCost, ref int tax
+         )
+         {
+             var amount = buy.Amount;
+@@ -1221,7 +1240,8 @@ private static bool ProcessSinglePurchase(
+                 return false;
+             }
+ 
+-            var totalCostLong = (long)totalCost + bii.Price * amount;
++            var price = Mordhuo.VendorTax.Buy(bii.Price);
++            var totalCostLong = (long)totalCost + (long)price * amount;
+ 
+             if (totalCostLong > int.MaxValue)
+             {
+@@ -1237,6 +1257,7 @@ private static bool ProcessSinglePurchase(
+             }
+             validBuy.Add(buy);
+             totalCost = (int)totalCostLong;
++            tax += (price - bii.Price) * amount;
+ 
+             return true;
+         }
 diff --git a/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
 new file mode 100644
 index 000000000..a63e37487
@@ -85860,6 +85993,54 @@ index 000000000..9bff93077
 +    {
 +        // The fighting carrot, at the farmer's price for the eating kind.
 +        buyInfo.Add(new GenericBuyInfo(typeof(WarCarrot), 3, 20, 0xC78, 0));
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/MordhuoVendorTax.cs b/Projects/UOContent/Mordhuo/MordhuoVendorTax.cs
+new file mode 100644
+index 000000000..60094bd31
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/MordhuoVendorTax.cs
+@@ -0,0 +1,42 @@
++using System;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     MORDHUO hook: a tax on trade with NPC vendors (BaseVendor), for a companion assembly to set (GTUO's
++///     thrones: Lord British's taxes the realm's trade). A rate raises what players pay a vendor and lowers
++///     what a vendor pays them, both in the lists the vendor shows and in the gold that changes hands; each
++///     tax paid is reported. Unset, prices are as ever.
++/// </summary>
++public static class VendorTax
++{
++    /// <summary>The rate, 0 to 0.9, read whenever a price is shown or charged. Unset: no tax.</summary>
++    public static Func<double> Rate { get; set; }
++
++    /// <summary>Each tax paid: the player who traded, the vendor, the gold.</summary>
++    public static Action<Mobile, Mobile, int> Collected { get; set; }
++
++    private static double Current => Math.Clamp(Rate?.Invoke() ?? 0, 0, 0.9);
++
++    /// <summary>What a player pays for something priced at <paramref name="price" />.</summary>
++    public static int Buy(int price)
++    {
++        var rate = Current;
++        return rate <= 0 || price <= 0 ? price : (int)Math.Min(int.MaxValue, Math.Ceiling(price * (1 + rate)));
++    }
++
++    /// <summary>What a vendor pays a player for something it would buy at <paramref name="price" />.</summary>
++    public static int Sell(int price)
++    {
++        var rate = Current;
++        return rate <= 0 || price <= 0 ? price : (int)Math.Floor(price * (1 - rate));
++    }
++
++    internal static void Paid(Mobile trader, Mobile vendor, int tax)
++    {
++        if (tax > 0)
++        {
++            Collected?.Invoke(trader, vendor, tax);
++        }
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
