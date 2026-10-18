@@ -1,10 +1,10 @@
-From a4a0fac38321d5c88d52a728e9db2fe57e6ce754 Mon Sep 17 00:00:00 2001
+From bb99f77e9a855b8954c48ca78c0eaed1ba965ee7 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 17 Oct 2026 17:13:55 -0700
+Date: Sat, 17 Oct 2026 23:24:52 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 130 commits on the mordhuo branch.
+Squashed from 131 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -47,14 +47,14 @@ Squashed from 130 commits on the mordhuo branch.
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
  .../Server.Mordhuo.WarCarrot.v0.json          |     4 +
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
- Projects/UOContent/Misc/Notoriety.cs          |    18 +
+ Projects/UOContent/Misc/Notoriety.cs          |     6 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
  Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
- Projects/UOContent/Mobiles/PlayerMobile.cs    |    50 +-
+ Projects/UOContent/Mobiles/PlayerMobile.cs    |    41 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1180 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1188 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4185 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
@@ -65,7 +65,7 @@ Squashed from 130 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
  Projects/UOContent/Mordhuo/LoadTest.cs        |   308 +
- Projects/UOContent/Mordhuo/MordhuoArena.cs    |   189 +
+ Projects/UOContent/Mordhuo/MordhuoArena.cs    |   191 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
@@ -87,7 +87,7 @@ Squashed from 130 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 81 files changed, 86672 insertions(+), 47 deletions(-)
+ 81 files changed, 86661 insertions(+), 47 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76637,22 +76637,10 @@ index c2d44be2f..5fa835d1f 100644
      {
          World.Broadcast(0x35, true, "Generating doors, please wait.");
 diff --git a/Projects/UOContent/Misc/Notoriety.cs b/Projects/UOContent/Misc/Notoriety.cs
-index f31ad3450..37e8309a2 100644
+index f31ad3450..ef1892ee9 100644
 --- a/Projects/UOContent/Misc/Notoriety.cs
 +++ b/Projects/UOContent/Misc/Notoriety.cs
-@@ -376,12 +376,24 @@ public static int CorpseNotoriety(Mobile source, Corpse target)
-                 }
-             }
- 
-+            // MORDHUO practice arena: looting a fallen sparring partner is no crime.
-+            if (Server.Mordhuo.MordhuoArena.Contains(source) && Server.Mordhuo.MordhuoArena.Contains(target.Location, target.Map))
-+            {
-+                return Notoriety.CanBeAttacked;
-+            }
-+
-             return Notoriety.Innocent;
-         }
- 
+@@ -382,6 +382,12 @@ public static int CorpseNotoriety(Mobile source, Corpse target)
          /* Must be thread-safe */
          public static int MobileNotoriety(Mobile source, Mobile target)
          {
@@ -76665,19 +76653,6 @@ index f31ad3450..37e8309a2 100644
              var bcTarg = target as BaseCreature;
  
              if (Core.AOS && (target.Blessed || bcTarg?.IsInvulnerable == true || target is PlayerVendor or TownCrier))
-@@ -518,6 +530,12 @@ public static int MobileNotoriety(Mobile source, Mobile target)
-                 }
-             }
- 
-+            // MORDHUO practice arena: everyone in it may be fought without crime or murder counts.
-+            if (Server.Mordhuo.MordhuoArena.Contains(source) && Server.Mordhuo.MordhuoArena.Contains(target))
-+            {
-+                return Notoriety.CanBeAttacked;
-+            }
-+
-             return Notoriety.Innocent;
-         }
- 
 diff --git a/Projects/UOContent/Misc/RegenRates.cs b/Projects/UOContent/Misc/RegenRates.cs
 index 02ffc1e46..ff372351d 100644
 --- a/Projects/UOContent/Misc/RegenRates.cs
@@ -76742,10 +76717,10 @@ index f0210d4f6..41b1a4303 100644
  
              // Blood oath reflects the original damage the attacker dealt, before other modifiers.
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index a138371ba..ed5a25be5 100644
+index a138371ba..aca094201 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
-@@ -573,6 +573,42 @@ public override int HitsMax
+@@ -573,6 +573,33 @@ public override int HitsMax
          [CommandProperty(AccessLevel.GameMaster)]
          public override int StamMax => base.StamMax + AosAttributes.GetValue(this, AosAttribute.BonusStam);
  
@@ -76776,19 +76751,10 @@ index a138371ba..ed5a25be5 100644
 +        // MORDHUO: running pauses stamina regeneration (MORDHUO.md §8.5).
 +        public override bool CanRegenStam => base.CanRegenStam && !Mordhuo.MordhuoMovement.IsRunning(this);
 +
-+        // MORDHUO: a crime in a practice arena carries no penalty (no criminal flag, no guards).
-+        public override void CriminalAction(bool message)
-+        {
-+            if (!Mordhuo.MordhuoArena.Contains(this))
-+            {
-+                base.CriminalAction(message);
-+            }
-+        }
-+
          [CommandProperty(AccessLevel.GameMaster)]
          public override int ManaMax => base.ManaMax + AosAttributes.GetValue(this, AosAttribute.BonusMana) +
                                         (Core.ML && Race == Race.Elf ? 20 : 0);
-@@ -677,7 +713,8 @@ public Type EnemyOfOneType
+@@ -677,7 +704,8 @@ public Type EnemyOfOneType
          [CommandProperty(AccessLevel.GameMaster)]
          public bool Young
          {
@@ -76798,7 +76764,7 @@ index a138371ba..ed5a25be5 100644
              set
              {
                  SetFlag(PlayerFlag.Young, value);
-@@ -2304,8 +2341,10 @@ m is BaseCreature creature && !creature.Controlled
+@@ -2304,8 +2332,10 @@ m is BaseCreature creature && !creature.Controlled
                  (pm.DuelContext == null || pm.DuelPlayer == null || !pm.DuelContext.Started || pm.DuelContext.Finished ||
                   pm.DuelPlayer.Eliminated) || base.OnMoveOver(m);
  
@@ -76809,7 +76775,7 @@ index a138371ba..ed5a25be5 100644
              TransformationSpellHelper.UnderTransformation(shoved, typeof(WraithFormSpell)) ||
              base.CheckShove(shoved);
  
-@@ -2372,6 +2411,9 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
+@@ -2372,6 +2402,9 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
  
              StaminaSystem.FatigueOnDamage(this, amount);
  
@@ -76819,7 +76785,7 @@ index a138371ba..ed5a25be5 100644
              ReceivedHonorContext?.OnTargetDamaged(from, amount);
              SentHonorContext?.OnSourceDamaged(from, amount);
  
-@@ -2693,6 +2735,12 @@ private static void SendToStaffMessage(PlayerMobile from, string text)
+@@ -2693,6 +2726,12 @@ private static void SendToStaffMessage(PlayerMobile from, string text)
  
          public override void Damage(int amount, Mobile from = null, bool informMount = true, bool ignoreEvilOmen = false)
          {
@@ -77287,10 +77253,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..55185a530
+index 000000000..7e198336b
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1180 @@
+@@ -0,0 +1,1188 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -78183,9 +78149,10 @@ index 000000000..55185a530
 +    ///     A rider's strike goes out to one side of the horse, chosen by the cursor being left or right of
 +    ///     the horse's heading when it's pressed, and sweeps that flank from back to front, against the
 +    ///     horse's motion: its aim is held square to the heading on that side, turning with the horse
-+    ///     (Mordhau's horse swings; Captain, 2026-10-13). Off: a rider's strike aims at the cursor.
++    ///     (Mordhau's horse swings; Captain, 2026-10-13). Off: a rider's strike aims at the cursor, as on foot
++    ///     (Captain, 2026-10-18: the default; the horse's last turn was too hard to aim by).
 +    /// </summary>
-+    public bool MountedSideStrikes { get; set; } = true;
++    public bool MountedSideStrikes { get; set; }
 +
 +    /// <summary>The rider is drawn turned one facing (45 degrees) toward the side being struck, the horse keeps its own.</summary>
 +    public bool MountedSideTurnsRider { get; set; } = true;
@@ -78255,7 +78222,7 @@ index 000000000..55185a530
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 10;
++    private const int CurrentProfileVersion = 11;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -78461,6 +78428,13 @@ index 000000000..55185a530
 +                {
 +                    config.ShoveKnockbackCmPerSecond = 40;
 +                }
++            }
++
++            // Version 11 (Captain, 2026-10-18): a rider's strike aims at the cursor, as on foot; the flank
++            // chosen by the horse's last turn was too hard to aim (the horse skids on, MovementParams).
++            if (from < 11)
++            {
++                config.MountedSideStrikes = false;
 +            }
 +
 +            config.ProfileVersion = CurrentProfileVersion;
@@ -84955,10 +84929,10 @@ index 000000000..1d5c7fd8e
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoArena.cs b/Projects/UOContent/Mordhuo/MordhuoArena.cs
 new file mode 100644
-index 000000000..a5e156fff
+index 000000000..2f7a722f7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoArena.cs
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,191 @@
 +using System;
 +using System.Collections.Generic;
 +using Server.Logging;
@@ -84968,8 +84942,10 @@ index 000000000..a5e156fff
 +
 +/// <summary>
 +///     Practice arenas: the ground around the [GenArena pieces (supply chests and training dummies),
-+///     wherever a GM puts them. Inside, fighting is no crime, players show grey to one another and
-+///     no guards come, so sparring can start the moment the pieces are down. An arena follows its
++///     wherever a GM puts them. Silent on entry and exit, outside any town's guard zone. Otherwise the
++///     law is as anywhere (Captain, 2026-10-18: combat is permitted everywhere; guards, players and
++///     witnesses enforce the law): fighting a person there is a crime as anywhere, and only the
++///     dummies may be struck without one (TrainingDummy's notoriety). An arena follows its
 +///     pieces and disappears with the last of them. Pieces within two radii of each other share one
 +///     arena: a rectangle around all of them, ArenaRadiusTiles wider on every side.
 +/// </summary>

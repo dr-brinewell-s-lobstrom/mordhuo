@@ -212,7 +212,11 @@ public static class MovementSim
         {
             if (speed > 0)
             {
-                var braked = speed - (speed * p.Friction >> 16) - p.BrakingDecel;
+                // A ridden mount skids down from a gallop; from its walk it stops as one on foot does.
+                var skid = input.Mounted && p.MountBrakingDecel > 0 && speed > Mount(p.WalkSpeed, input, p);
+                var friction = skid ? p.MountFriction : p.Friction;
+                var decel = skid ? p.MountBrakingDecel : p.BrakingDecel;
+                var braked = speed - (speed * friction >> 16) - decel;
 
                 if (braked <= 0)
                 {

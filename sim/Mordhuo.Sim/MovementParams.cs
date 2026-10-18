@@ -111,12 +111,23 @@ public sealed class MovementParams
     /// <summary>A couched lance makes the mount turn this many times slower, per mille (4000: 8 s a circle standing, 20 s at gallop).</summary>
     public int MountCouchTurnFactor { get; set; } = 4000;
 
+    /// <summary>
+    ///     A ridden mount with no input, above its walk speed, skids with this braking instead of
+    ///     BrakingDecel and Friction, so a gallop carries the rider on a little while the swing is aimed
+    ///     (Captain, 2026-10-18: 1.5 tiles; 16000 and 2000 stop a full gallop in 1.54 tiles, 0.37 s, against
+    ///     1.20 tiles, 0.32 s on foot's braking). Below the walk, the usual braking. 0: on foot's throughout.
+    /// </summary>
+    public int MountBrakingDecel { get; set; } = 16000;
+
+    public int MountFriction { get; set; } = 2000;
+
     public int[] ToArray() =>
     [
         WalkSpeed, RunSpeed, WalkAccel, RunAccel, BrakingDecel, Friction, TurnFriction,
         FacingHysteresisDegrees, MinFacingSpeed, BackpedalModifier, SprintConeDegrees, SwingMoveModifier,
         BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost, MountSpeedModifier, MountSprintMs,
-        MountTurnStillMs, MountTurnGallopMs, MountCrashMs, MountCrashShare, MountCouchTurnFactor
+        MountTurnStillMs, MountTurnGallopMs, MountCrashMs, MountCrashShare, MountCouchTurnFactor,
+        MountBrakingDecel, MountFriction
     ];
 
     public static MovementParams FromArray(int[] v) =>
@@ -151,10 +162,14 @@ public sealed class MovementParams
             MountTurnGallopMs = v.Length > 20 ? v[20] : 0,
             MountCrashMs = v.Length > 21 ? v[21] : 0,
             MountCrashShare = v.Length > 22 ? v[22] : 900,
-            MountCouchTurnFactor = v.Length > 23 ? v[23] : 1000
+            MountCouchTurnFactor = v.Length > 23 ? v[23] : 1000,
+
+            // A server from before the gallop's skid brakes a mount as on foot.
+            MountBrakingDecel = v.Length > 24 ? v[24] : 0,
+            MountFriction = v.Length > 25 ? v[25] : 0
         };
 
-    public const int ArrayLength = 24;
+    public const int ArrayLength = 26;
 }
 
 /// <summary>MovementParams converted once to per-tick fixed-point values.</summary>
@@ -191,8 +206,14 @@ public readonly struct TickParams
     public readonly int MountCrashShare; // per mille of the walk-to-gallop span
     public readonly int MountCouchTurnFactor; // per mille
 
+    // A ridden mount's braking above its walk with no input (0: on foot's).
+    public readonly long MountBrakingDecel;
+    public readonly long MountFriction; // Q16 fraction removed per tick
+
     public TickParams(MovementParams p)
     {
+        MountBrakingDecel = Math.Max(0, p.MountBrakingDecel) * Fixed.One / (1000L * Fixed.TicksPerSecond * Fixed.TicksPerSecond);
+        MountFriction = Math.Max(0, p.MountFriction) * 65536L / (1000L * Fixed.TicksPerSecond);
         MountModifier = p.MountSpeedModifier;
         MountTurnStillMs = Math.Max(0, p.MountTurnStillMs);
         MountTurnGallopMs = Math.Max(MountTurnStillMs, p.MountTurnGallopMs);

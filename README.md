@@ -61,8 +61,8 @@ What MORDHUO changes from classic UO, beyond the combat above:
   Energy Bolt fly and can be dodged. Targeting yourself always hits yourself
 - **World**: Felucca only, pre-T2A: no Lost Lands, Khaldun, champion spawns or later creatures;
   spawns curated from ModernUO's own (`[GenWorldPreT2A`)
-- **Practice arena**: Around the `[GenArena` chests and dummies: no crimes, no guards. The dummies
-  teach like any target
+- **Practice arena**: Around the `[GenArena` chests and dummies. Striking a dummy is no crime; the
+  law is otherwise as anywhere. The dummies teach like any target
 - **Razor**: Supported as a plugin: put it in the client's `Data\Plugins\Razor\`
 
 Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGainPerUse`,
@@ -131,9 +131,9 @@ you want to keep the world.
    dummies, one standing still and one that swings at you; Esc skips them.
 
    The ground around the chests and dummies, out to 10 tiles beyond the outermost piece, becomes a
-   **practice arena** at once. Fighting there is no crime: players show grey to each other, nobody
-   is flagged criminal or gets murder counts, and no guards come. The arena moves with the pieces
-   and disappears when the last one is deleted. Set the distance with `ArenaRadiusTiles` in
+   **practice arena** at once. Striking the dummies is no crime; otherwise the law there is as
+   anywhere (fighting a person is judged as it would be outside it), and no town's guards reach
+   inside. The arena moves with the pieces and disappears when the last one is deleted. Set the distance with `ArenaRadiusTiles` in
    `combat.json`.
 
 **Staff characters can't be hurt and can't hurt anyone.** ModernUO makes them *Blessed*. To fight,
@@ -200,8 +200,9 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   NPCs attack realtime players with the same timing, so you can parry and dodge them too.
 
 **From the saddle:**
-- **Side strikes.** A rider's strike falls on the side the horse last turned toward, sweeping
-  back to front along its flank.
+- **Strikes at the cursor.** A rider's strike aims where the cursor is, as on foot. Let go of the
+  gallop and the horse skids on about a tile and a half: turn the cursor onto someone you're passing
+  and swing.
 - **Couching (F).** At 70 % of full gallop or faster, with a couching weapon (spear, short spear,
   war fork, pitchfork, halberd, bardiche, large battle axe, war mace, shepherd's crook, lance),
   the weapon lowers over half a second and is held ahead. Whoever comes within its reach in a
