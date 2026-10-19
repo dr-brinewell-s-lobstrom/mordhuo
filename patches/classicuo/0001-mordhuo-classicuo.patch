@@ -1,10 +1,10 @@
-From bafe7d8384523865e9341c94839ee05eeaa06cd3 Mon Sep 17 00:00:00 2001
+From e67b42869e73a6cbd22b7c55bed17f86fa910f7b Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 17 Oct 2026 11:43:23 -0700
+Date: Mon, 19 Oct 2026 10:27:00 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 63 commits on the mordhuo branch.
+Squashed from 68 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -21,13 +21,14 @@ Squashed from 63 commits on the mordhuo branch.
  .../Game/GameObjects/Views/MobileView.cs      |  67 +-
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  53 ++
- .../Game/Managers/MordhuoMovement.cs          | 736 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 746 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 +++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 381 +++++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 397 ++++++++++
+ .../Game/Managers/MordhuoZones.cs             | 309 ++++++++
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
- src/ClassicUO.Client/Game/Scenes/GameScene.cs |   8 +-
+ src/ClassicUO.Client/Game/Scenes/GameScene.cs |  11 +-
  .../Game/Scenes/GameSceneInputHandler.cs      | 403 +++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  src/ClassicUO.Client/Game/World.cs            |   3 +
@@ -38,7 +39,8 @@ Squashed from 63 commits on the mordhuo branch.
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  .../Network/Socket/TcpSocketWrapper.cs        |   2 +
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
- 32 files changed, 3473 insertions(+), 30 deletions(-)
+ src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
+ 34 files changed, 3842 insertions(+), 30 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
@@ -48,6 +50,7 @@ Squashed from 63 commits on the mordhuo branch.
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
 
 diff --git a/src/ClassicUO.Assets/ProfessionLoader.cs b/src/ClassicUO.Assets/ProfessionLoader.cs
 index 21efffe3d..99f86ab1c 100644
@@ -1391,10 +1394,10 @@ index 000000000..890948fdf
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..bdfaca941
+index 000000000..1aaabaf55
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,746 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1466,6 +1469,7 @@ index 000000000..bdfaca941
 +            Active = false;
 +            MordhuoRemoteMovement.Reset();
 +            MordhuoProjectiles.Reset();
++            MordhuoZones.Reset();
 +        }
 +
 +        public static void SendHello()
@@ -1503,6 +1507,9 @@ index 000000000..bdfaca941
 +                    break;
 +                case Protocol.Effect:
 +                    MordhuoProjectiles.OnEffect(world, ref p);
++                    break;
++                case Protocol.Zones:
++                    MordhuoZones.OnZones(ref p);
 +                    break;
 +            }
 +        }
@@ -2024,11 +2031,17 @@ index 000000000..bdfaca941
 +
 +        // Living, visible mobiles within two tiles: other MORDHUO players where they're drawn, the rest
 +        // at their tile centre. Matches the server's choice of bodies: anyone lying knocked down is
-+        // stepped over.
++        // stepped over, and a ghost meets nobody (the server gives a ghost no bodies; predicted with
++        // them, a ghost was held up at every townsperson and player).
 +        private static void GatherBodies(World world)
 +        {
 +            _bodyCount = 0;
 +            PlayerMobile player = world.Player;
++
++            if (player.IsDead)
++            {
++                return;
++            }
 +
 +            foreach (Mobile m in world.Mobiles.Values)
 +            {
@@ -2911,10 +2924,10 @@ index 000000000..e38d67e6e
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 new file mode 100644
-index 000000000..88e47dba8
+index 000000000..b734e0a40
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
-@@ -0,0 +1,381 @@
+@@ -0,0 +1,397 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement for other players (MORDHUO.md Phase 2, 2.5).
@@ -3003,6 +3016,22 @@ index 000000000..88e47dba8
 +
 +        public static bool IsTracked(uint serial) => _tracks.ContainsKey(serial);
 +
++        /// <summary>
++        ///     The server tick a tracked mobile is drawn at now (behind the latest by its delay), so what it did
++        ///     on a tick (a weapon trail's blade) shows when its sprite gets there. False if untracked.
++        /// </summary>
++        public static bool TryGetRenderTick(uint serial, out double tick)
++        {
++            if (_clockKnown && _tracks.TryGetValue(serial, out Track track) && track.DelayMs >= 0)
++            {
++                tick = (Time.Ticks - _clockOffsetMs - track.DelayMs) / TickMs;
++                return true;
++            }
++
++            tick = 0;
++            return false;
++        }
++
 +        public static int TrackedCount => _tracks.Count;
 +
 +        public static bool TryGetDrawnPosition(uint serial, out long x, out long y)
@@ -3086,7 +3115,7 @@ index 000000000..88e47dba8
 +                    vx,
 +                    vy,
 +                    (flags >> Protocol.BatchFacingShift) & 7,
-+                    (flags & Protocol.BatchFar) != 0 ? far : 1
++                    ((flags & Protocol.BatchFar) != 0 ? far : 1) * ((flags & Protocol.BatchSlow) != 0 ? Protocol.SlowEveryTicks : 1)
 +                );
 +            }
 +        }
@@ -3296,6 +3325,321 @@ index 000000000..88e47dba8
 +        }
 +    }
 +}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs b/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
+new file mode 100644
+index 000000000..bb694021c
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
+@@ -0,0 +1,309 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO weapon trails (TODO 44; [WeaponTrails on). The server sends, each tick, every releasing blade
++// exactly as its hit check placed it (Protocol.Zones): the real blade, of which the animation is the
++// picture. Drawn here as filled arcs over the world, each slice when its attacker's sprite reaches that
++// tick (others are drawn a little behind the server), fading after. Each tick draws only what the blade
++// newly covered, so the older part fades behind it: a strike sweeps a fan across its arc at chest height,
++// a stab's narrow arc grows band by band with the thrust, an overhead comes down in the air in the plane
++// of its aim (its hitting span bright, with the ground it covers beneath, drawn once, fading inward).
++
++using System;
++using System.Collections.Generic;
++using ClassicUO.Game.GameObjects;
++using ClassicUO.IO;
++using ClassicUO.Renderer;
++using Microsoft.Xna.Framework;
++using Mordhuo.Sim;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoZones
++    {
++        // How long a slice stays, fading, once shown; and a slice whose tick never comes is dropped after.
++        private const uint LifeMs = 450;
++        private const uint StaleMs = 2000;
++        private const float Alpha = 0.45f;
++
++        // Heights above the feet, in screen pixels: strikes and stabs at chest height; an overhead pivots
++        // at the shoulder. A tile of height (123 cm) is about 43 pixels on a UO character.
++        private const float ChestPx = 36;
++        private const float ShoulderPx = 44;
++        private const float HeightPxPerTile = 43;
++
++        // An overhead's blade from above and behind the head down to the ground ahead, over its release.
++        private const double OverheadTop = 110 * Math.PI / 180;
++        private const double OverheadBottom = -30 * Math.PI / 180;
++
++        // The finest step of an arc's fan.
++        private const double StepRadians = 4 * Math.PI / 180;
++
++        // A stab's band is at least this deep (tiles), so a held thrust's contact still shows.
++        private const double MinBandTiles = 0.15;
++
++        // Alpha at a fan's centre, as a share of its rim's: an overhead's blade and its ground fade inward.
++        private const float InnerShare = 0.15f;
++
++        private static readonly Color StrikeColor = new Color(255, 150, 40);
++        private static readonly Color StabColor = new Color(90, 200, 255);
++        private static readonly Color OverheadColor = new Color(255, 70, 60);
++        private static readonly Color OverheadIdleColor = new Color(220, 220, 220);
++        private static readonly Color ContactColor = Color.White;
++
++        private sealed class Slice
++        {
++            public uint Serial;
++            public uint Tick;
++            public uint ReceivedAt;
++            public uint ShownAt;
++            public bool Shown;
++            public double X, Y;
++            public int Z;
++            public double Aim, Lo, Hi, Reach, PrevReach;
++            public double Progress, PrevProgress;
++            public byte Type;
++            public byte Flags;
++        }
++
++        private static readonly List<Slice> _slices = new List<Slice>();
++        private static readonly Dictionary<uint, (double Progress, double Reach)> _last = new Dictionary<uint, (double, double)>();
++
++        // The attackers whose overhead ground has been drawn this frame (the newest slice's only).
++        private static readonly HashSet<uint> _grounded = new HashSet<uint>();
++
++        public static void Reset()
++        {
++            _slices.Clear();
++            _last.Clear();
++        }
++
++        public static void OnZones(ref StackDataReader p)
++        {
++            uint tick = p.ReadUInt32BE();
++            int count = p.ReadUInt8();
++            uint now = Time.Ticks;
++
++            for (int i = 0; i < count; i++)
++            {
++                var s = new Slice
++                {
++                    Serial = p.ReadUInt32BE(),
++                    Tick = tick,
++                    ReceivedAt = now,
++                    X = p.ReadUInt32BE() / 4096.0,
++                    Y = p.ReadUInt32BE() / 4096.0,
++                    Z = (sbyte)p.ReadUInt8(),
++                    Aim = p.ReadUInt16BE() / 65536.0 * 2 * Math.PI,
++                    Lo = (short)p.ReadUInt16BE() / 10000.0,
++                    Hi = (short)p.ReadUInt16BE() / 10000.0,
++                    Reach = p.ReadUInt16BE() / 1000.0,
++                    Progress = p.ReadUInt16BE() / 65535.0,
++                    Type = p.ReadUInt8(),
++                    Flags = p.ReadUInt8()
++                };
++
++                // A slice runs from where the last one ended: an overhead's from its last elevation, a stab's
++                // from its last reach. A new release starts afresh.
++                bool going = _last.TryGetValue(s.Serial, out var last) && last.Progress < s.Progress;
++                s.PrevProgress = going ? last.Progress : s.Progress;
++                s.PrevReach = going ? last.Reach : 0;
++                _last[s.Serial] = (s.Progress, s.Reach);
++                _slices.Add(s);
++            }
++        }
++
++        /// <summary>The slices over the world, in its draw pass (GameScene.DrawWorld), in its pixel space.</summary>
++        public static void Draw(World world, UltimaBatcher2D batcher, int offsetX, int offsetY, float depth)
++        {
++            if (_slices.Count == 0)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++            _grounded.Clear();
++
++            for (int i = _slices.Count - 1; i >= 0; i--)
++            {
++                Slice s = _slices[i];
++
++                if (!s.Shown)
++                {
++                    // Others are drawn behind the server: the blade waits for the sprite to get to its tick.
++                    if (now - s.ReceivedAt > StaleMs)
++                    {
++                        _slices.RemoveAt(i);
++                        continue;
++                    }
++
++                    if (MordhuoRemoteMovement.TryGetRenderTick(s.Serial, out double renderTick) && renderTick < s.Tick)
++                    {
++                        continue;
++                    }
++
++                    s.Shown = true;
++                    s.ShownAt = now;
++                }
++
++                uint age = now - s.ShownAt;
++
++                if (age > LifeMs)
++                {
++                    _slices.RemoveAt(i);
++                    continue;
++                }
++
++                float alpha = Alpha * (1f - age / (float)LifeMs);
++                // At the attacker's feet as the sprite stands now, so the trail goes along with a moving
++                // fighter (pinned where the server had them, a slice is left behind as they move on, and
++                // your own sprite runs ahead of the server by your ping); the server's place if unseen.
++                float footX, footY;
++                Mobile mobile = world.Mobiles.Get(s.Serial);
++
++                if (mobile != null && !mobile.IsDestroyed)
++                {
++                    footX = (mobile.X - mobile.Y) * 22 - offsetX + mobile.Offset.X;
++                    footY = (mobile.X + mobile.Y) * 22 - mobile.Z * 4 - offsetY + mobile.Offset.Y - mobile.Offset.Z;
++                }
++                else
++                {
++                    // As a mobile on its tile is drawn: tile centre at X + 0.5.
++                    footX = (float)((s.X - s.Y) * 22) - offsetX;
++                    footY = (float)((s.X + s.Y - 1) * 22) - s.Z * 4 - offsetY;
++                }
++
++                DrawSlice(batcher, s, footX, footY, alpha, depth);
++            }
++        }
++
++        private static void DrawSlice(UltimaBatcher2D batcher, Slice s, float footX, float footY, float alpha, float depth)
++        {
++            bool live = (s.Flags & Protocol.ZoneLive) != 0;
++            bool contact = (s.Flags & Protocol.ZoneContact) != 0;
++
++            switch (s.Type)
++            {
++                case Protocol.AttackOverhead:
++                    {
++                        double from = OverheadTop - (OverheadTop - OverheadBottom) * s.PrevProgress;
++                        double to = OverheadTop - (OverheadTop - OverheadBottom) * s.Progress;
++                        Color color = contact ? ContactColor : live ? OverheadColor : OverheadIdleColor;
++                        VerticalFan(batcher, footX, footY - ShoulderPx, s.Aim, s.Reach, from, to, color, alpha, depth);
++
++                        // What its hitting span covers, at chest height under the falling blade: the same each
++                        // tick, so only the newest slice's (the list is walked newest first).
++                        if (live && _grounded.Add(s.Serial))
++                        {
++                            FlatFan(batcher, footX, footY - ChestPx, s.Reach, s.Aim + s.Lo, s.Aim + s.Hi, color, alpha * 0.5f, depth, InnerShare);
++                        }
++
++                        break;
++                    }
++                case Protocol.AttackStab:
++                    {
++                        // The band the thrust newly reached.
++                        double outer = Math.Max(s.Reach, s.PrevReach);
++                        double inner = Math.Max(0, Math.Min(Math.Min(s.Reach, s.PrevReach), outer - MinBandTiles));
++                        Band(batcher, footX, footY - ChestPx, inner, outer, s.Aim + s.Lo, s.Aim + s.Hi, contact ? ContactColor : StabColor, alpha, depth);
++                        break;
++                    }
++                default:
++                    {
++                        FlatFan(batcher, footX, footY - ChestPx, s.Reach, s.Aim + s.Lo, s.Aim + s.Hi, contact ? ContactColor : StrikeColor, alpha, depth);
++                        break;
++                    }
++            }
++        }
++
++        // A sector lying flat at a height: angles from east toward south (the world's y runs down the screen).
++        private static void FlatFan(UltimaBatcher2D batcher, float cx, float cy, double reach, double a0, double a1, Color color, float alpha, float depth, float innerShare = 1f)
++        {
++            if (reach <= 0)
++            {
++                return;
++            }
++
++            var texture = SolidColorTextureCache.GetTexture(color);
++            Vector3 hue = ShaderHueTranslator.GetHueVector(0, false, alpha);
++            Vector3 innerHue = ShaderHueTranslator.GetHueVector(0, false, alpha * innerShare);
++            int steps = Math.Max(1, (int)Math.Ceiling(Math.Abs(a1 - a0) / StepRadians));
++            var centre = new Vector2(cx, cy);
++            Vector2 prev = Flat(cx, cy, reach, a0);
++
++            for (int i = 1; i <= steps; i++)
++            {
++                Vector2 next = Flat(cx, cy, reach, a0 + (a1 - a0) * i / steps);
++                batcher.DrawTriangle(texture, centre, prev, next, innerHue, hue, hue, depth);
++                prev = next;
++            }
++        }
++
++        // A flat ring's piece between two reaches: a stab's newly reached band.
++        private static void Band(UltimaBatcher2D batcher, float cx, float cy, double inner, double outer, double a0, double a1, Color color, float alpha, float depth)
++        {
++            if (outer <= inner)
++            {
++                return;
++            }
++
++            var texture = SolidColorTextureCache.GetTexture(color);
++            Vector3 hue = ShaderHueTranslator.GetHueVector(0, false, alpha);
++            int steps = Math.Max(1, (int)Math.Ceiling(Math.Abs(a1 - a0) / StepRadians));
++            Vector2 prevIn = Flat(cx, cy, inner, a0);
++            Vector2 prevOut = Flat(cx, cy, outer, a0);
++
++            for (int i = 1; i <= steps; i++)
++            {
++                double a = a0 + (a1 - a0) * i / steps;
++                Vector2 nextIn = Flat(cx, cy, inner, a);
++                Vector2 nextOut = Flat(cx, cy, outer, a);
++                batcher.DrawTriangle(texture, prevIn, prevOut, nextOut, hue, depth);
++                batcher.DrawTriangle(texture, prevIn, nextOut, nextIn, hue, depth);
++                prevIn = nextIn;
++                prevOut = nextOut;
++            }
++        }
++
++        private static Vector2 Flat(float cx, float cy, double reach, double angle)
++        {
++            double dx = reach * Math.Cos(angle);
++            double dy = reach * Math.Sin(angle);
++
++            return new Vector2(cx + (float)((dx - dy) * 22), cy + (float)((dx + dy) * 22));
++        }
++
++        // A sector standing in the vertical plane of the aim, from a pivot: elevation 0 straight ahead,
++        // positive up (and past 90, behind).
++        private static void VerticalFan(UltimaBatcher2D batcher, float px, float py, double aim, double reach, double e0, double e1, Color color, float alpha, float depth)
++        {
++            if (reach <= 0 || Math.Abs(e1 - e0) < 1e-6)
++            {
++                return;
++            }
++
++            var texture = SolidColorTextureCache.GetTexture(color);
++            Vector3 hue = ShaderHueTranslator.GetHueVector(0, false, alpha);
++            Vector3 pivotHue = ShaderHueTranslator.GetHueVector(0, false, alpha * InnerShare);
++            int steps = Math.Max(1, (int)Math.Ceiling(Math.Abs(e1 - e0) / StepRadians));
++            var pivot = new Vector2(px, py);
++            Vector2 prev = Vertical(px, py, aim, reach, e0);
++
++            for (int i = 1; i <= steps; i++)
++            {
++                Vector2 next = Vertical(px, py, aim, reach, e0 + (e1 - e0) * i / steps);
++                batcher.DrawTriangle(texture, pivot, prev, next, pivotHue, hue, hue, depth);
++                prev = next;
++            }
++        }
++
++        private static Vector2 Vertical(float px, float py, double aim, double reach, double elevation)
++        {
++            double along = reach * Math.Cos(elevation);
++            double dx = along * Math.Cos(aim);
++            double dy = along * Math.Sin(aim);
++            double up = reach * Math.Sin(elevation) * HeightPxPerTile;
++
++            return new Vector2(px + (float)((dx - dy) * 22), py + (float)((dx + dy) * 22 - up));
++        }
++    }
++}
 diff --git a/src/ClassicUO.Client/Game/Pathfinder.cs b/src/ClassicUO.Client/Game/Pathfinder.cs
 index be688af83..803e3ad72 100644
 --- a/src/ClassicUO.Client/Game/Pathfinder.cs
@@ -3323,7 +3667,7 @@ index be688af83..803e3ad72 100644
              bool isGM = _world.Player.Graphic == 0x03DB;
  
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameScene.cs b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
-index 0f6fe42c7..47f221942 100644
+index 0f6fe42c7..6d6dcf6c3 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameScene.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
 @@ -755,7 +755,11 @@ namespace ClassicUO.Game.Scenes
@@ -3348,6 +3692,16 @@ index 0f6fe42c7..47f221942 100644
              Viewport r_viewport = batcher.GraphicsDevice.Viewport;
              Viewport camera_viewport = Camera.GetViewport();
              Matrix matrix = Camera.ViewTransformMatrix;
+@@ -1039,6 +1045,9 @@ namespace ClassicUO.Game.Scenes
+                 );
+             }
+ 
++            // MORDHUO weapon trails ([WeaponTrails on): the real blades, over the world.
++            MordhuoZones.Draw(_world, batcher, _offset.X, _offset.Y, MAX_LAYER_DEPTH - 2);
++
+             // draw weather
+             _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
+ 
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 index 20953e874..36fca791d 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
@@ -4152,3 +4506,45 @@ index c5439d23f..e00f07012 100644
  
              _loadPlugin
              (
+diff --git a/src/ClassicUO.Renderer/Batcher2D.cs b/src/ClassicUO.Renderer/Batcher2D.cs
+index 972ca60a0..5ca8a8556 100644
+--- a/src/ClassicUO.Renderer/Batcher2D.cs
++++ b/src/ClassicUO.Renderer/Batcher2D.cs
+@@ -305,6 +305,37 @@ namespace ClassicUO.Renderer
+             PushSprite(texture);
+         }
+ 
++        // MORDHUO weapon trails: a filled triangle of a solid texture (a quad whose last corner repeats the
++        // third; the index order draws 0-1-2, then the degenerate 1-3-2).
++        public void DrawTriangle(Texture2D texture, Vector2 a, Vector2 b, Vector2 c, Vector3 hue, float depth)
++            => DrawTriangle(texture, a, b, c, hue, hue, hue, depth);
++
++        // Each corner its own hue (its alpha too): the shader blends them across the triangle.
++        public void DrawTriangle(Texture2D texture, Vector2 a, Vector2 b, Vector2 c, Vector3 hueA, Vector3 hueB, Vector3 hueC, float depth)
++        {
++            EnsureSize();
++
++            ref PositionNormalTextureColor4 vertex = ref _vertexInfo[_numSprites];
++
++            vertex.Position0 = new Vector3(a.X, a.Y, depth);
++            vertex.Position1 = new Vector3(b.X, b.Y, depth);
++            vertex.Position2 = new Vector3(c.X, c.Y, depth);
++            vertex.Position3 = new Vector3(c.X, c.Y, depth);
++
++            vertex.TextureCoordinate0 = new Vector3(0, 0, 0);
++            vertex.TextureCoordinate1 = new Vector3(1, 0, 0);
++            vertex.TextureCoordinate2 = new Vector3(0, 1, 0);
++            vertex.TextureCoordinate3 = new Vector3(1, 1, 0);
++
++            SetDefaultNormals(ref vertex);
++
++            vertex.Hue0 = hueA;
++            vertex.Hue1 = hueB;
++            vertex.Hue2 = vertex.Hue3 = hueC;
++
++            PushSprite(texture);
++        }
++
+         public void DrawShadow(Texture2D texture, Vector2 position, Rectangle sourceRect, bool flip, float depth)
+         {
+             float width = sourceRect.Width;

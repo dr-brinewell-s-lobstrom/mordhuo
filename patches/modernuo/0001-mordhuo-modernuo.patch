@@ -1,10 +1,10 @@
-From bb99f77e9a855b8954c48ca78c0eaed1ba965ee7 Mon Sep 17 00:00:00 2001
+From 922cbbceca8b966df6e46977ce799f5fe58e516c Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 17 Oct 2026 23:24:52 -0700
+Date: Mon, 19 Oct 2026 10:36:18 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 131 commits on the mordhuo branch.
+Squashed from 136 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -51,15 +51,16 @@ Squashed from 131 commits on the mordhuo branch.
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
  Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
- Projects/UOContent/Mobiles/PlayerMobile.cs    |    41 +-
+ Projects/UOContent/Mobiles/PlayerMobile.cs    |    43 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1188 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4185 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4202 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   550 +
+ .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   182 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   179 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
@@ -71,10 +72,11 @@ Squashed from 131 commits on the mordhuo branch.
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   386 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   503 +
  .../Mordhuo/Movement/MovementController.cs    |   531 +
- .../Mordhuo/Movement/NetcodeConfig.cs         |    61 +
- .../Mordhuo/Movement/ObserverSync.cs          |   173 +
+ .../Mordhuo/Movement/NetcodeConfig.cs         |    71 +
+ .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   209 +
+ .../Mordhuo/Movement/ObserverSync.cs          |   202 +
  Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
@@ -87,7 +89,7 @@ Squashed from 131 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     2 +
- 81 files changed, 86661 insertions(+), 47 deletions(-)
+ 83 files changed, 87227 insertions(+), 47 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -121,6 +123,7 @@ Squashed from 131 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoKnockdown.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenArenaCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenWorldCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GmParryDummy.cs
@@ -135,6 +138,7 @@ Squashed from 131 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/MovementController.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Movement/NpcGlide.cs
  create mode 100644 Projects/UOContent/Mordhuo/Movement/ObserverSync.cs
  create mode 100644 Projects/UOContent/Mordhuo/ParryDummy.cs
  create mode 100644 Projects/UOContent/Mordhuo/TrainingDummy.cs
@@ -76717,7 +76721,7 @@ index f0210d4f6..41b1a4303 100644
  
              // Blood oath reflects the original damage the attacker dealt, before other modifiers.
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index a138371ba..aca094201 100644
+index a138371ba..760fa2734 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
 @@ -573,6 +573,33 @@ public override int HitsMax
@@ -76764,18 +76768,20 @@ index a138371ba..aca094201 100644
              set
              {
                  SetFlag(PlayerFlag.Young, value);
-@@ -2304,8 +2332,10 @@ m is BaseCreature creature && !creature.Controlled
+@@ -2304,8 +2332,12 @@ m is BaseCreature creature && !creature.Controlled
                  (pm.DuelContext == null || pm.DuelPlayer == null || !pm.DuelContext.Started || pm.DuelContext.Finished ||
                   pm.DuelPlayer.Eliminated) || base.OnMoveOver(m);
  
 +        // MORDHUO: two MORDHUO-moved bodies may share a tile; their circles keep them apart (Mordhuo/Movement).
++        // A gliding NPC's body is a circle too, drawn and met off its tile.
          public override bool CheckShove(Mobile shoved) =>
              IgnoreMobiles || shoved.IgnoreMobiles ||
-+            Mordhuo.MordhuoMovement.IsActive(this) && Mordhuo.MordhuoMovement.IsActive(shoved) ||
++            Mordhuo.MordhuoMovement.IsActive(this) &&
++            (Mordhuo.MordhuoMovement.IsActive(shoved) || Mordhuo.MordhuoMovement.IsGliding(shoved)) ||
              TransformationSpellHelper.UnderTransformation(shoved, typeof(WraithFormSpell)) ||
              base.CheckShove(shoved);
  
-@@ -2372,6 +2402,9 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
+@@ -2372,6 +2404,9 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
  
              StaminaSystem.FatigueOnDamage(this, amount);
  
@@ -76785,7 +76791,7 @@ index a138371ba..aca094201 100644
              ReceivedHonorContext?.OnTargetDamaged(from, amount);
              SentHonorContext?.OnSourceDamaged(from, amount);
  
-@@ -2693,6 +2726,12 @@ private static void SendToStaffMessage(PlayerMobile from, string text)
+@@ -2693,6 +2728,12 @@ private static void SendToStaffMessage(PlayerMobile from, string text)
  
          public override void Damage(int amount, Mobile from = null, bool informMount = true, bool ignoreEvilOmen = false)
          {
@@ -78691,10 +78697,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..eb02c2a94
+index 000000000..19215f814
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4185 @@
+@@ -0,0 +1,4202 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -80222,6 +80228,7 @@ index 000000000..eb02c2a94
 +        _added.Clear();
 +
 +        TickParryDummies(tick);
++        MordhuoZones.Flush(tick);
 +    }
 +
 +    // ------------------------------------------------------------------ the parry dummy
@@ -80977,6 +80984,22 @@ index 000000000..eb02c2a94
 +        }
 +
 +        var msIntoRelease = ElapsedMs(s, tick);
++
++        // Weapon trails (MordhuoZones): this tick's blade as just tested, to its tip (reach less a body's
++        // radius, as the test measured to body centres). An overhead outside its hitting span is drawn whole
++        // but not live; a strike past its sweep has nothing to draw.
++        if (MordhuoZones.Wanted && (blade.Out || s.Type == Protocol.AttackOverhead))
++        {
++            var halfArc = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
++            MordhuoZones.Record(
++                m, ax, ay, ux, uy,
++                blade.Out ? blade.Lo : -halfArc,
++                blade.Out ? blade.Hi : halfArc,
++                Math.Max(0, (blade.Out ? reach : (full + Config.BodyRadiusCm) / (double)Config.TileCm) - bodyRadius),
++                Math.Clamp(msIntoRelease / Math.Max(1.0, s.Timing.ReleaseMs), 0, 1),
++                s.Type, blade.Out, struck != null
++            );
++        }
 +
 +        // A release that has already struck someone has no miss to report.
 +        if (struck == null && s.Struck.Count > 0)
@@ -84167,6 +84190,194 @@ index 000000000..86397b0c7
 +        public double Friction;
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs
+new file mode 100644
+index 000000000..56a4f8989
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs
+@@ -0,0 +1,182 @@
++using System;
++using System.Buffers;
++using System.Collections.Generic;
++using System.IO;
++using Mordhuo.Sim;
++using Server.Commands;
++using Server.Mobiles;
++using Server.Network;
++
++namespace Server.Mordhuo.Combat;
++
++/// <summary>
++///     Weapon trails (Captain, 2026-10-18: "an in-game animated realtime sweeping arc precisely on the pixels
++///     the swing is affecting"; TODO 44): the blade as the hit check places it each tick (CheckHit), sent to
++///     the players who asked for it with [WeaponTrails on, for every attack releasing in range. The client
++///     draws it as a filled arc: the real blade, of which the animation is the picture.
++/// </summary>
++public static class MordhuoZones
++{
++    private readonly record struct Entry(
++        Mobile Attacker, uint X, uint Y, sbyte Z, ushort Aim, short Lo, short Hi, ushort Reach, ushort Progress, byte Type,
++        byte Flags
++    );
++
++    private static readonly HashSet<Mobile> _on = [];
++    private static readonly List<Entry> _entries = [];
++    private static readonly Dictionary<NetState, List<Entry>> _byClient = [];
++
++    // Test only: while this file exists, everyone gets trails (load-test cameras can't type commands).
++    private static bool _all;
++    private static long _nextAllCheck;
++
++    private static string AllPath => Path.Combine(Core.BaseDirectory, "Configuration", "Mordhuo", "weapontrails-all");
++
++    public static void Configure()
++    {
++        CommandSystem.Register("WeaponTrails", AccessLevel.Player, WeaponTrails_OnCommand);
++    }
++
++    [Usage("WeaponTrails [on|off]")]
++    [Description("Draws every weapon's real arc as it swings, for you and anyone in range (on, off, or alone to switch).")]
++    private static void WeaponTrails_OnCommand(CommandEventArgs e)
++    {
++        var from = e.Mobile;
++        var arg = e.Length > 0 ? e.GetString(0).ToLowerInvariant() : "";
++        var on = arg switch
++        {
++            "on"  => true,
++            "off" => false,
++            _     => !_on.Contains(from)
++        };
++
++        if (on)
++        {
++            _on.Add(from);
++            from.SendMessage("Weapon trails on: every blade's real arc is drawn as it swings. [WeaponTrails off to stop.");
++        }
++        else
++        {
++            _on.Remove(from);
++            from.SendMessage("Weapon trails off.");
++        }
++    }
++
++    /// <summary>Anyone wants trails: CheckHit records its blades only then.</summary>
++    public static bool Wanted
++    {
++        get
++        {
++            var now = Core.TickCount;
++
++            if (now - _nextAllCheck >= 0)
++            {
++                _nextAllCheck = now + 2000;
++                _all = File.Exists(AllPath);
++            }
++
++            return _all || _on.Count > 0;
++        }
++    }
++
++    /// <summary>One attacker's blade this tick (angles in radians about the aim, reach in tiles to the tip).</summary>
++    public static void Record(
++        Mobile m, long x, long y, double ux, double uy, double lo, double hi, double reachTiles, double progress, int type,
++        bool live, bool contact
++    )
++    {
++        var aim = Math.Atan2(uy, ux);
++
++        if (aim < 0)
++        {
++            aim += 2 * Math.PI;
++        }
++
++        _entries.Add(
++            new Entry(
++                m,
++                (uint)(x >> Protocol.BatchShift),
++                (uint)(y >> Protocol.BatchShift),
++                (sbyte)m.Z,
++                (ushort)((int)Math.Round(aim / (2 * Math.PI) * 65536) & 0xFFFF),
++                (short)Math.Clamp(Math.Round(lo * 10000), short.MinValue, short.MaxValue),
++                (short)Math.Clamp(Math.Round(hi * 10000), short.MinValue, short.MaxValue),
++                (ushort)Math.Clamp(Math.Round(reachTiles * 1000), 0, ushort.MaxValue),
++                (ushort)Math.Clamp(Math.Round(progress * 65535), 0, ushort.MaxValue),
++                (byte)type,
++                (byte)((live ? Protocol.ZoneLive : 0) | (contact ? Protocol.ZoneContact : 0))
++            )
++        );
++    }
++
++    /// <summary>The tick's blades, to each player with trails on who can see the attacker; end of the combat tick.</summary>
++    public static void Flush(uint tick)
++    {
++        if (_entries.Count == 0)
++        {
++            return;
++        }
++
++        foreach (var e in _entries)
++        {
++            var m = e.Attacker;
++
++            if (m.Deleted || m.Map == null)
++            {
++                continue;
++            }
++
++            foreach (var ns in m.Map.GetClientsInRange(m.Location))
++            {
++                if (ns.Mobile is not { } viewer || !(_all || _on.Contains(viewer)) || !MordhuoMovement.IsActive(viewer) ||
++                    !viewer.CanSee(m))
++                {
++                    continue;
++                }
++
++                if (!_byClient.TryGetValue(ns, out var list))
++                {
++                    _byClient[ns] = list = [];
++                }
++
++                list.Add(e);
++            }
++        }
++
++        _entries.Clear();
++
++        foreach (var (ns, list) in _byClient)
++        {
++            var count = Math.Min(list.Count, 255);
++            var length = 3 + 1 + 4 + 1 + count * Protocol.ZoneEntryLength;
++            var packet = new byte[length];
++            var writer = new SpanWriter(packet);
++            writer.Write(Protocol.PacketId);
++            writer.Write((ushort)length);
++            writer.Write(Protocol.Zones);
++            writer.Write(tick);
++            writer.Write((byte)count);
++
++            for (var i = 0; i < count; i++)
++            {
++                var e = list[i];
++                writer.Write(e.Attacker.Serial.Value);
++                writer.Write(e.X);
++                writer.Write(e.Y);
++                writer.Write(e.Z);
++                writer.Write(e.Aim);
++                writer.Write(e.Lo);
++                writer.Write(e.Hi);
++                writer.Write(e.Reach);
++                writer.Write(e.Progress);
++                writer.Write(e.Type);
++                writer.Write(e.Flags);
++            }
++
++            ns.Send(packet);
++            list.Clear();
++        }
++
++        _byClient.Clear();
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/GenArenaCommand.cs b/Projects/UOContent/Mordhuo/GenArenaCommand.cs
 new file mode 100644
 index 000000000..1b297d244
@@ -86021,10 +86232,10 @@ index 000000000..60094bd31
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..096963a3a
+index 000000000..978f71bc6
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,386 @@
+@@ -0,0 +1,503 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -86057,6 +86268,13 @@ index 000000000..096963a3a
 +    private static readonly Dictionary<Mobile, MovementController> _controllers = [];
 +    private static readonly List<Mobile> _expired = [];
 +
++    // NPCs' MORDHUO bodies ([SmoothNpcs): those near MORDHUO players, while it's on.
++    private const string SmoothNpcsPath = "Configuration/Mordhuo/smooth-npcs";
++    private const int SmoothNpcsRange = 24;
++    private static readonly Dictionary<Mobile, NpcGlide> _glides = [];
++    private static readonly HashSet<Mobile> _near = [];
++    private static bool _smoothNpcs;
++
 +    private static long _epoch;
 +    private static uint _tick;
 +
@@ -86077,6 +86295,8 @@ index 000000000..096963a3a
 +        IncomingPackets.Register(Protocol.PacketId, 0, true, &OnPacket);
 +        CommandSystem.Register("MovementReload", AccessLevel.Administrator, MovementReload_OnCommand);
 +        CommandSystem.Register("NetcodeReload", AccessLevel.Administrator, NetcodeReload_OnCommand);
++        CommandSystem.Register("SmoothNpcs", AccessLevel.Administrator, SmoothNpcs_OnCommand);
++        _smoothNpcs = File.Exists(Path.Combine(Core.BaseDirectory, SmoothNpcsPath));
 +    }
 +
 +    public static void Initialize()
@@ -86098,9 +86318,13 @@ index 000000000..096963a3a
 +
 +    // The engine's step and turn updates between two MORDHUO players say nothing a snapshot hasn't.
 +    private static bool SuppressMovementUpdate(Mobile beholder, Mobile subject) =>
-+        Netcode.SuppressClassicMoves && _controllers.ContainsKey(beholder) && _controllers.ContainsKey(subject);
++        Netcode.SuppressClassicMoves && _controllers.ContainsKey(beholder) &&
++        (_controllers.ContainsKey(subject) || _glides.ContainsKey(subject));
 +
 +    public static bool IsActive(Mobile m) => m != null && _controllers.ContainsKey(m);
++
++    /// <summary>An NPC with a MORDHUO body (NpcGlide): drawn and met where it glides, still moved and fighting as UO's.</summary>
++    public static bool IsGliding(Mobile m) => m != null && _glides.ContainsKey(m);
 +
 +    public static int ActiveCount => _controllers.Count;
 +
@@ -86125,6 +86349,12 @@ index 000000000..096963a3a
 +        {
 +            x = c.State.X;
 +            y = c.State.Y;
++            return;
++        }
++
++        if (_glides.TryGetValue(m, out var g))
++        {
++            g.GetPosition(out x, out y);
 +            return;
 +        }
 +
@@ -86322,6 +86552,9 @@ index 000000000..096963a3a
 +    {
 +        var started = Stopwatch.GetTimestamp();
 +
++        // NPC bodies first: players' bodies meet them where they are this tick.
++        TickGlides();
++
 +        foreach (var (mobile, controller) in _controllers)
 +        {
 +            if (mobile.Deleted || mobile.NetState == null)
@@ -86340,7 +86573,7 @@ index 000000000..096963a3a
 +
 +        if (Netcode.ObserverBatches)
 +        {
-+            ObserverSync.Tick(_tick, _controllers);
++            ObserverSync.Tick(_tick, _controllers, _glides);
 +        }
 +
 +        MordhuoNetStats.OnPhases(
@@ -86360,6 +86593,101 @@ index 000000000..096963a3a
 +
 +            _expired.Clear();
 +        }
++    }
++
++    // Once a second, which NPCs glide: every non-player near a MORDHUO player, while [SmoothNpcs is on.
++    private static void TickGlides()
++    {
++        if (_tick % (uint)Fixed.TicksPerSecond == 0)
++        {
++            ChooseGlides();
++        }
++
++        foreach (var (mobile, glide) in _glides)
++        {
++            if (mobile.Deleted)
++            {
++                _expired.Add(mobile);
++            }
++            else if (mobile.Map != null && mobile.Map != Map.Internal)
++            {
++                glide.Tick(_tick);
++            }
++        }
++
++        foreach (var mobile in _expired)
++        {
++            _glides.Remove(mobile);
++        }
++
++        _expired.Clear();
++    }
++
++    private static void ChooseGlides()
++    {
++        _near.Clear();
++
++        if (_smoothNpcs && Netcode.ObserverBatches)
++        {
++            foreach (var player in _controllers.Keys)
++            {
++                if (player.Map == null || player.Map == Map.Internal)
++                {
++                    continue;
++                }
++
++                foreach (var m in player.Map.GetMobilesInRange(player.Location, SmoothNpcsRange))
++                {
++                    if (!m.Player && m.NetState == null && !m.Deleted)
++                    {
++                        _near.Add(m);
++                    }
++                }
++            }
++        }
++
++        foreach (var m in _near)
++        {
++            if (!_glides.ContainsKey(m))
++            {
++                _glides[m] = new NpcGlide(m, _tick);
++            }
++        }
++
++        foreach (var m in _glides.Keys)
++        {
++            if (!_near.Contains(m))
++            {
++                _expired.Add(m);
++            }
++        }
++    }
++
++    [Usage("SmoothNpcs [on|off]")]
++    [Description("MORDHUO bodies for NPCs near players: drawn gliding at any angle and met where they're drawn, still moved and fighting as UO's. Alone, switches. Kept over restarts (Configuration/Mordhuo/smooth-npcs).")]
++    private static void SmoothNpcs_OnCommand(CommandEventArgs e)
++    {
++        var arg = e.Length > 0 ? e.GetString(0).ToLowerInvariant() : "";
++        _smoothNpcs = arg switch
++        {
++            "on"  => true,
++            "off" => false,
++            _     => !_smoothNpcs
++        };
++
++        var path = Path.Combine(Core.BaseDirectory, SmoothNpcsPath);
++
++        if (_smoothNpcs)
++        {
++            File.WriteAllText(path, "on");
++        }
++        else if (File.Exists(path))
++        {
++            File.Delete(path);
++        }
++
++        e.Mobile.SendMessage($"Smooth NPCs {(_smoothNpcs ? "on" : "off")}.");
++        logger.Information("{Mobile} turned smooth NPCs {State}", e.Mobile, _smoothNpcs ? "on" : "off");
 +    }
 +
 +    [Usage("MovementReload")]
@@ -86413,7 +86741,7 @@ index 000000000..096963a3a
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..f957bef9c
+index 000000000..857a8e179
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 @@ -0,0 +1,531 @@
@@ -86432,7 +86760,7 @@ index 000000000..f957bef9c
 +///     with the same inputs and reconciles against the snapshots this sends), and turns every tile
 +///     crossing into an ordinary Mobile.Move.
 +/// </summary>
-+public sealed class MovementController
++public sealed class MovementController : IObserved
 +{
 +    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MovementController));
 +
@@ -86950,10 +87278,10 @@ index 000000000..f957bef9c
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs b/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
 new file mode 100644
-index 000000000..6c164d6da
+index 000000000..2a135c5ee
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,71 @@
 +using System.IO;
 +using Server.Json;
 +
@@ -87005,6 +87333,16 @@ index 000000000..6c164d6da
 +    /// </summary>
 +    public bool SuppressClassicMoves { get; set; } = true;
 +
++    /// <summary>
++    ///     Smooth NPCs ([SmoothNpcs) updated a third as often as players (Protocol.SlowEveryTicks): 20 Hz
++    ///     near, 10 far. They walk predictably, and the client draws them a little further behind to
++    ///     interpolate (Captain, 2026-10-19: "let's try cutting update rate to 1/3rd locally first").
++    /// </summary>
++    public bool SlowNpcs { get; set; } = true;
++
++    /// <summary>With SlowNpcs, an NPC in war mode or with a combatant goes at a player's rate to observers this close.</summary>
++    public int NpcCombatFullTiles { get; set; } = 4;
++
 +    public static NetcodeConfig Load()
 +    {
 +        var path = System.IO.Path.Combine(Core.BaseDirectory, Path);
@@ -87015,12 +87353,227 @@ index 000000000..6c164d6da
 +        return config;
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/Movement/NpcGlide.cs b/Projects/UOContent/Mordhuo/Movement/NpcGlide.cs
+new file mode 100644
+index 000000000..2eb91fdf1
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Movement/NpcGlide.cs
+@@ -0,0 +1,209 @@
++using System;
++using System.Buffers.Binary;
++using Mordhuo.Sim;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     An NPC's MORDHUO body (Captain, 2026-10-19: "give NPCs the new MordhUO 360 degree smooth movement, but
++///     their combat remains classical"). The NPC still moves tile by tile as UO moves it (its AI, GTUO's
++///     walkers, a push); this body glides after its tile with momentum, through the corners of the
++///     stair-stepped path, so it is drawn moving at any angle and players meet its circle where it is drawn.
++///     Observers get it in their ObserverBatch as they get MORDHUO players. Combat sees no MORDHUO mobile in
++///     it (IsActive stays the players'), so it fights the classic way.
++/// </summary>
++public sealed class NpcGlide : IObserved
++{
++    // The body's pull toward where the tile is heading (per second), and how far ahead of the tile it aims,
++    // as a share of the time between its steps: half a step ahead is the middle of the stair-stepped path.
++    private const double Gain = 6;
++    private const double LeadShare = 0.4;
++
++    // A step later than this many step gaps (and at least StopMs) means the NPC has stopped.
++    private const double LapseGaps = 1.6;
++    private const double StopMs = 500;
++
++    // Further than this from its tile (a teleport, a spawn, a slide gone wrong), the body is put there.
++    private const double SnapTiles = 2.5;
++
++    // Moving slower than this (tiles a second) it faces as the NPC does; faster, along its way.
++    private const double FacingSpeed = 0.5;
++
++    // A walking NPC's body never goes faster than this share of MORDHUO's walk: under the client's run pose
++    // (1.4), so catching up after a nudge or an uneven step never reads as a sprint (Captain, 2026-10-19:
++    // "running should only occur if the NPC has a good reason"). One whose last step ran may run.
++    private const double WalkCapShare = 1.35;
++    private const double RunCapShare = 1.5;
++
++    private readonly Mobile _mobile;
++    private Map _map;
++    private int _tileX, _tileY;
++    private long _lastStepMs;
++    private double _gapMs = 400;
++
++    // The body, in tiles and tiles a second; the tile's pace, from its last step.
++    private double _x, _y, _vx, _vy;
++    private double _paceX, _paceY;
++    private bool _running;
++    private int _facing;
++
++    private long _sentX, _sentY, _sentVX, _sentVY;
++    private int _sentZ;
++    private byte _sentFlags;
++
++    public NpcGlide(Mobile mobile, uint tick)
++    {
++        _mobile = mobile;
++        Snap(tick);
++    }
++
++    public uint Version { get; private set; }
++
++    public uint TeleportTick { get; private set; }
++
++    public byte[] Entry { get; } = new byte[Protocol.BatchEntryLength];
++
++    public void GetPosition(out long x, out long y)
++    {
++        x = (long)(_x * Fixed.One);
++        y = (long)(_y * Fixed.One);
++    }
++
++    public void Tick(uint tick)
++    {
++        var m = _mobile;
++        var now = Core.TickCount;
++
++        if (m.Map != _map || Math.Abs(m.X + 0.5 - _x) > SnapTiles || Math.Abs(m.Y + 0.5 - _y) > SnapTiles)
++        {
++            Snap(tick);
++            return;
++        }
++
++        if (m.X != _tileX || m.Y != _tileY)
++        {
++            // A step (or two at once): the tile's pace from the time since the last, kept within reason.
++            _gapMs = Math.Clamp(now - _lastStepMs, 100, 1000);
++            _paceX = (m.X - _tileX) * 1000.0 / _gapMs;
++            _paceY = (m.Y - _tileY) * 1000.0 / _gapMs;
++            _tileX = m.X;
++            _tileY = m.Y;
++            _lastStepMs = now;
++            _running = (m.Direction & Direction.Running) != 0;
++        }
++        else if (now - _lastStepMs > Math.Max(StopMs, _gapMs * LapseGaps))
++        {
++            _paceX = 0;
++            _paceY = 0;
++            _running = false;
++        }
++
++        // Toward a point a little ahead of the tile along its pace, at its pace plus the error's pull, no
++        // faster than its gait allows, turning as fast as MORDHUO accelerates.
++        var lead = _gapMs / 1000.0 * LeadShare;
++        var ax = _tileX + 0.5 + _paceX * lead;
++        var ay = _tileY + 0.5 + _paceY * lead;
++        var wantX = _paceX + (ax - _x) * Gain;
++        var wantY = _paceY + (ay - _y) * Gain;
++        var max = _running
++            ? MordhuoMovement.Params.RunSpeed / 1000.0 * RunCapShare
++            : MordhuoMovement.Params.WalkSpeed / 1000.0 * WalkCapShare;
++        var want = Math.Sqrt(wantX * wantX + wantY * wantY);
++
++        if (want > max)
++        {
++            wantX *= max / want;
++            wantY *= max / want;
++        }
++
++        var dt = 1.0 / Fixed.TicksPerSecond;
++        var accel = Math.Max(MordhuoMovement.Params.WalkAccel, MordhuoMovement.Params.BrakingDecel) / 1000.0 * dt;
++        var dvx = wantX - _vx;
++        var dvy = wantY - _vy;
++        var dv = Math.Sqrt(dvx * dvx + dvy * dvy);
++
++        if (dv > accel)
++        {
++            dvx *= accel / dv;
++            dvy *= accel / dv;
++        }
++
++        _vx += dvx;
++        _vy += dvy;
++        _x += _vx * dt;
++        _y += _vy * dt;
++
++        var speed = Math.Sqrt(_vx * _vx + _vy * _vy);
++        _facing = speed > FacingSpeed ? Facing(_vx, _vy, _facing) : (int)(m.Direction & Direction.Mask);
++        UpdateEntry(speed > FacingSpeed * 0.5);
++    }
++
++    // UO's eight directions (North 0, clockwise) from a heading; a heading near the line between two keeps
++    // the one it has, so a path along a 22.5° line doesn't flicker between sprites.
++    private static int Facing(double vx, double vy, int current)
++    {
++        var angle = Math.Atan2(vx, -vy) / (Math.PI / 4);
++        var nearest = ((int)Math.Round(angle) % 8 + 8) % 8;
++
++        if (nearest != current)
++        {
++            var off = Math.Abs(Math.IEEERemainder(angle - current, 8));
++
++            if (off < 0.65)
++            {
++                return current;
++            }
++        }
++
++        return nearest;
++    }
++
++    private void Snap(uint tick)
++    {
++        var m = _mobile;
++        _map = m.Map;
++        _tileX = m.X;
++        _tileY = m.Y;
++        _x = m.X + 0.5;
++        _y = m.Y + 0.5;
++        _vx = _vy = _paceX = _paceY = 0;
++        _lastStepMs = Core.TickCount;
++        _facing = (int)(m.Direction & Direction.Mask);
++        TeleportTick = tick;
++        Version++;
++        UpdateEntry(false);
++    }
++
++    // As MovementController.UpdateEntry: what ObserverSync sends, and a new Version when it changes.
++    private void UpdateEntry(bool moving)
++    {
++        var flags = (byte)((moving ? Protocol.FlagMoving : 0) | ((_facing & 7) << Protocol.BatchFacingShift));
++        var x = (long)(_x * Fixed.One) >> Protocol.BatchShift;
++        var y = (long)(_y * Fixed.One) >> Protocol.BatchShift;
++        var vx = Math.Clamp((long)(_vx * Fixed.One / Fixed.TicksPerSecond) >> Protocol.BatchShift, short.MinValue, short.MaxValue);
++        var vy = Math.Clamp((long)(_vy * Fixed.One / Fixed.TicksPerSecond) >> Protocol.BatchShift, short.MinValue, short.MaxValue);
++        var z = _mobile.Z;
++
++        if (x == _sentX && y == _sentY && vx == _sentVX && vy == _sentVY && z == _sentZ && flags == _sentFlags)
++        {
++            return;
++        }
++
++        _sentX = x;
++        _sentY = y;
++        _sentVX = vx;
++        _sentVY = vy;
++        _sentZ = z;
++        _sentFlags = flags;
++        Version++;
++
++        var e = Entry.AsSpan();
++        BinaryPrimitives.WriteUInt32BigEndian(e, _mobile.Serial.Value);
++        e[4] = flags;
++        BinaryPrimitives.WriteUInt32BigEndian(e[5..], (uint)x);
++        BinaryPrimitives.WriteUInt32BigEndian(e[9..], (uint)y);
++        e[13] = (byte)(sbyte)z;
++        BinaryPrimitives.WriteInt16BigEndian(e[14..], (short)vx);
++        BinaryPrimitives.WriteInt16BigEndian(e[16..], (short)vy);
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/Movement/ObserverSync.cs b/Projects/UOContent/Mordhuo/Movement/ObserverSync.cs
 new file mode 100644
-index 000000000..d36567ffc
+index 000000000..a9fef5b25
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/ObserverSync.cs
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,202 @@
 +using System;
 +using System.Buffers.Binary;
 +using System.Collections.Generic;
@@ -87030,6 +87583,19 @@ index 000000000..d36567ffc
 +using Server.Network;
 +
 +namespace Server.Mordhuo;
++
++/// <summary>What an observer is sent of a MORDHUO body: a player's (MovementController) or an NPC's (NpcGlide).</summary>
++public interface IObserved
++{
++    /// <summary>Raised whenever what observers see changes.</summary>
++    uint Version { get; }
++
++    /// <summary>The tick of the last teleport, so observers drop what they were interpolating.</summary>
++    uint TeleportTick { get; }
++
++    /// <summary>This tick's ObserverBatch entry (Protocol.BatchEntryLength), without the teleport and far flags.</summary>
++    byte[] Entry { get; }
++}
 +
 +/// <summary>
 +///     Other players' movement, protocol 6: once a tick, each MORDHUO client gets one ObserverBatch
@@ -87050,14 +87616,14 @@ index 000000000..d36567ffc
 +    private static readonly List<Mobile> _gone = [];
 +    private static uint _nextPrune;
 +
-+    public static void Tick(uint tick, Dictionary<Mobile, MovementController> controllers)
++    public static void Tick(uint tick, Dictionary<Mobile, MovementController> controllers, Dictionary<Mobile, NpcGlide> glides)
 +    {
 +        var config = MordhuoMovement.Netcode;
 +        var heartbeatTicks = (uint)Math.Max(1, config.HeartbeatMs * Fixed.TicksPerSecond / 1000);
 +        var far = (uint)Math.Max(1, config.FarEveryTicks);
 +        var near = config.NearRangeTiles;
 +
-+        var capacity = Protocol.BatchHeaderLength + Math.Min(controllers.Count, 3600) * Protocol.BatchEntryLength;
++        var capacity = Protocol.BatchHeaderLength + Math.Min(controllers.Count + glides.Count, 3600) * Protocol.BatchEntryLength;
 +        var buffer = STArrayPool<byte>.Shared.Rent(capacity);
 +
 +        try
@@ -87082,13 +87648,24 @@ index 000000000..d36567ffc
 +
 +                foreach (var m in map.GetMobilesInRange(observer.Location, Core.GlobalUpdateRange))
 +                {
-+                    if (m == observer || !controllers.TryGetValue(m, out var subject) || !observer.CanSee(m))
++                    IObserved subject = controllers.TryGetValue(m, out var player) ? player
++                        : glides.TryGetValue(m, out var glide) ? glide : null;
++
++                    if (m == observer || subject == null || !observer.CanSee(m))
 +                    {
 +                        continue;
 +                    }
 +
-+                    var isFar = Math.Max(Math.Abs(m.X - observer.X), Math.Abs(m.Y - observer.Y)) > near;
-+                    var cadence = isFar ? far : 1u;
++                    var range = Math.Max(Math.Abs(m.X - observer.X), Math.Abs(m.Y - observer.Y));
++                    var isFar = range > near;
++
++                    // An NPC fighting is as fast as a player to those it could soon reach (Captain, 2026-10-19:
++                    // "NPCs in combat, however, should update as fast as possible", then "only if within 4 tiles
++                    // of a player ... a few buffer tiles so that we can be sure it's really on before contact");
++                    // the client takes each entry's cadence as it comes.
++                    var slow = config.SlowNpcs && player == null &&
++                               (range > config.NpcCombatFullTiles || !m.Warmode && m.Combatant == null);
++                    var cadence = (isFar ? far : 1u) * (slow ? (uint)Protocol.SlowEveryTicks : 1u);
 +
 +                    ref var last = ref CollectionsMarshal.GetValueRefOrAddDefault(sent, m, out var known);
 +                    var since = tick - last.Tick;
@@ -87126,6 +87703,11 @@ index 000000000..d36567ffc
 +                    if (isFar && far > 1)
 +                    {
 +                        flags |= Protocol.BatchFar;
++                    }
++
++                    if (slow)
++                    {
++                        flags |= Protocol.BatchSlow;
 +                    }
 +
 +                    entry[4] = flags;

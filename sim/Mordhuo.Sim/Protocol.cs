@@ -113,6 +113,26 @@ public static class Protocol
     /// </summary>
     public const byte Effect = 0x85;
 
+    /// <summary>
+    ///     Server → client, to a player who asked for weapon trails ([WeaponTrails on): each tick, the blades
+    ///     of the attacks releasing in range, exactly as the hit check placed them that tick. [u32 server
+    ///     tick][u8 count], then count entries of ZoneEntryLength: [u32 serial][u32 x][u32 y] (1/4096 tile,
+    ///     as ObserverBatch)[i8 z][u16 aim angle, 1/65536 of a turn from east toward south][i16 lo][i16 hi]
+    ///     (the angles the blade covers about the aim, 1/10000 radian, positive to the attacker's right)
+    ///     [u16 blade reach, 1/1000 tile, to its tip][u16 release progress, 1/65535][u8 attack type][u8
+    ///     ZoneLive | ZoneContact]. A strike's entry is the stretch swept since the last tick; a stab's
+    ///     and an overhead's, the whole arc at that tick's reach.
+    /// </summary>
+    public const byte Zones = 0x87;
+
+    public const int ZoneEntryLength = 4 + 4 + 4 + 1 + 2 + 2 + 2 + 2 + 2 + 1 + 1;
+
+    /// <summary>The blade can hit on this tick (an overhead outside its hitting span is drawn but not live).</summary>
+    public const byte ZoneLive = 0x01;
+
+    /// <summary>The blade met a body on this tick.</summary>
+    public const byte ZoneContact = 0x02;
+
     public const byte ActionEnd = 0xFF;
     public const byte ActionSlows = 0x01;
     public const byte ActionEndAligned = 0x02;
@@ -163,7 +183,8 @@ public static class Protocol
     ///     Server → client, at most one a tick: the other MORDHUO-moved mobiles in range that are due an
     ///     update. [u32 server tick][u8 far cadence, ticks][u16 count], then count entries of
     ///     BatchEntryLength: [u32 serial][u8 flags: bits 0-2 the snapshot flags, bits 3-5 facing,
-    ///     bit 6 far (sent every far-cadence ticks, not every tick)][u32 x][u32 y][i8 z][i16 vx][i16 vy],
+    ///     bit 6 far (sent every far-cadence ticks, not every tick), bit 7 slow (an NPC, sent every
+    ///     SlowEveryTicks times that)][u32 x][u32 y][i8 z][i16 vx][i16 vy],
     ///     positions in 1/4096 tile (Fixed ≫ BatchShift), velocities in 1/4096 tile per tick. A mobile
     ///     standing still is not repeated: only on a change, or as a heartbeat (well under a second and
     ///     a half), so a gap is not a loss.
@@ -175,6 +196,11 @@ public static class Protocol
     public const int BatchShift = 8;
     public const byte BatchFacingShift = 3;
     public const byte BatchFar = 0x40;
+
+    /// <summary>An NPC's entry (smooth NPCs): sent a SlowEveryTicks'th as often as a player's at its range.</summary>
+    public const byte BatchSlow = 0x80;
+
+    public const int SlowEveryTicks = 3;
 
     // MoveInput flags.
     public const byte FlagRun = 0x01;
