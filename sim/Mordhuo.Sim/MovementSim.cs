@@ -282,9 +282,20 @@ public static class MovementSim
             return;
         }
 
+        var speed = Fixed.Length(s.VX, s.VY);
         var nx = s.X + s.VX;
         var ny = s.Y + s.VY;
         var moved = false;
+        var startedInside = false;
+
+        foreach (var b in bodies)
+        {
+            if (Fixed.Length(s.X - b.X, s.Y - b.Y) < p.BodyDistance - 2)
+            {
+                startedInside = true;
+                break;
+            }
+        }
 
         // Two passes settle the case of brushing between two bodies at once.
         for (var pass = 0; pass < 2; pass++)
@@ -302,14 +313,16 @@ public static class MovementSim
 
                 if (d == 0)
                 {
-                    // Dead centre: leave the way we came, or due east if standing still.
+                    // Dead centre: leave the way we came, or standing still, east or west by serial
+                    // order. Not one fixed way for everyone: two bodies on the same point would both
+                    // take it, and stay stacked.
                     dx = -s.VX;
                     dy = -s.VY;
                     d = Fixed.Length(dx, dy);
 
                     if (d == 0)
                     {
-                        dx = 1;
+                        dx = b.First ? 1 : -1;
                         d = 1;
                     }
                 }
@@ -325,15 +338,18 @@ public static class MovementSim
             return;
         }
 
-        // Ended up inside a body that moved into us: get out no faster than full run speed a tick.
+        // Already overlapping at the start of the tick (someone got up under another, or a body was
+        // put down on top of one): eased apart, a nudge at up to half a walk, not sprung out at a run;
+        // a mover's own pace still carries it. Otherwise no faster than full run speed a tick.
         var vx = nx - s.X;
         var vy = ny - s.Y;
         var len = Fixed.Length(vx, vy);
+        var cap = startedInside ? Math.Max(p.WalkSpeed / 2, speed) : p.RunSpeed;
 
-        if (len > p.RunSpeed)
+        if (len > cap)
         {
-            vx = vx * p.RunSpeed / len;
-            vy = vy * p.RunSpeed / len;
+            vx = vx * cap / len;
+            vy = vy * cap / len;
         }
 
         s.VX = vx;

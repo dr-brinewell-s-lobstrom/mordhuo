@@ -1,10 +1,10 @@
-From 922cbbceca8b966df6e46977ce799f5fe58e516c Mon Sep 17 00:00:00 2001
+From cb02c0263579582f0cd378d1a5ccec780fe5a681 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 19 Oct 2026 10:36:18 -0700
+Date: Tue, 20 Oct 2026 20:16:21 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 136 commits on the mordhuo branch.
+Squashed from 146 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -54,9 +54,9 @@ Squashed from 136 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    43 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1188 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1200 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4202 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4242 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   550 +
@@ -72,13 +72,13 @@ Squashed from 136 commits on the mordhuo branch.
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   503 +
- .../Mordhuo/Movement/MovementController.cs    |   531 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   535 +
+ .../Mordhuo/Movement/MovementController.cs    |   553 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    71 +
- .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   209 +
+ .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   219 +
  .../Mordhuo/Movement/ObserverSync.cs          |   202 +
  Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
- Projects/UOContent/Mordhuo/TrainingDummy.cs   |   165 +
+ Projects/UOContent/Mordhuo/TrainingDummy.cs   |   212 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
@@ -88,8 +88,8 @@ Squashed from 136 commits on the mordhuo branch.
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
- Projects/UOContent/UOContent.csproj           |     2 +
- 83 files changed, 87227 insertions(+), 47 deletions(-)
+ Projects/UOContent/UOContent.csproj           |     5 +
+ 83 files changed, 87393 insertions(+), 47 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -77259,10 +77259,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..7e198336b
+index 000000000..62b6f6f49
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1188 @@
+@@ -0,0 +1,1200 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77395,8 +77395,10 @@ index 000000000..7e198336b
 +    ///     of the release, so a near target is struck early and a far one late; a strike's blade sweeps
 +    ///     its arc from the attacker's right to left over StrikeSweepFraction of the release, striking
 +    ///     each target as it passes them; an overhead comes down in front between OverheadHitStart and
-+    ///     OverheadHitEnd. Contact in the release is full damage. False goes back to the per-frame
-+    ///     reach shares (ReleaseReach).
++    ///     OverheadHitEnd, falling from OverheadTopDegrees above the horizontal to OverheadBottomDegrees
++    ///     over the release, reaching cos(elevation) of full reach along the ground (nothing while above
++    ///     the head, all of it once level), so a near target is struck before a far one. Contact in the
++    ///     release is full damage. False goes back to the per-frame reach shares (ReleaseReach).
 +    /// </summary>
 +    public bool ReleaseSweep { get; set; } = true;
 +
@@ -77409,6 +77411,16 @@ index 000000000..7e198336b
 +    public double OverheadHitStart { get; set; } = 0.25;
 +
 +    public double OverheadHitEnd { get; set; } = 0.75;
++
++    /// <summary>
++    ///     An overhead's blade over its release, in degrees above the horizontal: from above and behind the
++    ///     head down to below level (ReleaseSweep). Its reach along the ground is cos(elevation) of full
++    ///     reach (Captain, 2026-10-20: the overhead falls, and its trail with it). The client draws the
++    ///     overhead's trail at these angles (ClassicUO MordhuoZones OverheadTop, OverheadBottom): change both.
++    /// </summary>
++    public double OverheadTopDegrees { get; set; } = 110;
++
++    public double OverheadBottomDegrees { get; set; } = -30;
 +
 +    /// <summary>
 +    ///     Per swing animation group, per frame 0-6, the share of full reach the weapon has on that
@@ -78697,10 +78709,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..19215f814
+index 000000000..6b99c2de4
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4202 @@
+@@ -0,0 +1,4242 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -80035,6 +80047,16 @@ index 000000000..19215f814
 +                    input.DirY = 0;
 +                    input.Run = false;
 +                    input.Dodge = false;
++
++                    // Knocked down, no turning either, from the fall until standing: with no aim and no
++                    // steering the sim leaves facing alone. The client holds it through the rise too.
++                    if (s.Downed)
++                    {
++                        input.AimX = 0;
++                        input.AimY = 0;
++                        input.FaceAim = false;
++                    }
++
 +                    break;
 +                }
 +            case Phase.ShieldRaise:
@@ -80756,10 +80778,18 @@ index 000000000..19215f814
 +    // Which way a strike sweeps across the aim, as the art draws it (Captain, 2026-10-14): UO's people
 +    // animations are right-handed, a strike crossing from the attacker's right to his left, but the
 +    // client draws the north, right and east facings (up-right, right, down-right on screen) as mirror
-+    // images of the west, left and south ones, swinging left-handed, left to right. A rider's side
-+    // strike goes by its flank instead (MountSide: the left flank's runs left to right).
++    // images of the west, left and south ones, swinging left-handed, left to right; Up and Down keep the
++    // mirror of the facing before them (Captain, 2026-10-20), so it is the mirror as drawn that decides
++    // (IsDrawnMirrored). A rider's side strike goes by its flank instead (MountSide: the left flank's runs
++    // left to right).
++    /// <summary>
++    ///     In an attack's release: the client holds the hand the release began with however the facing
++    ///     turns (ClassicUO MordhuoDrawnDirection), so the drawn mirror isn't tracked through it.
++    /// </summary>
++    public static bool InRelease(Mobile m) => _states.TryGetValue(m, out var s) && s.Phase == Phase.Release;
++
 +    private static bool SweepsLeftToRight(Mobile m, CombatState s) =>
-+        s.MountSide != 0 ? s.MountSide < 0 : (int)(m.Direction & Direction.Mask) <= (int)Direction.East;
++        s.MountSide != 0 ? s.MountSide < 0 : MordhuoMovement.IsDrawnMirrored(m);
 +
 +    private static void BeginRelease(Mobile m, CombatState s, uint tick)
 +    {
@@ -80986,16 +81016,20 @@ index 000000000..19215f814
 +        var msIntoRelease = ElapsedMs(s, tick);
 +
 +        // Weapon trails (MordhuoZones): this tick's blade as just tested, to its tip (reach less a body's
-+        // radius, as the test measured to body centres). An overhead outside its hitting span is drawn whole
-+        // but not live; a strike past its sweep has nothing to draw.
++        // radius, as the test measured to body centres). An overhead is sent every tick with the blade's
++        // whole length, live only in its hitting span: the client draws it as the arc it falls through, the
++        // elevation from the release's progress (its OverheadTop and OverheadBottom are this config's
++        // OverheadTopDegrees and OverheadBottomDegrees defaults), whose reach along the ground is the hit
++        // test's; a strike past its sweep has nothing to draw.
 +        if (MordhuoZones.Wanted && (blade.Out || s.Type == Protocol.AttackOverhead))
 +        {
 +            var halfArc = Config.ArcDegrees(s.Type) * Math.PI / 360.0;
++            var trailReach = s.Type == Protocol.AttackOverhead ? (full + Config.BodyRadiusCm) / (double)Config.TileCm : reach;
 +            MordhuoZones.Record(
 +                m, ax, ay, ux, uy,
 +                blade.Out ? blade.Lo : -halfArc,
 +                blade.Out ? blade.Hi : halfArc,
-+                Math.Max(0, (blade.Out ? reach : (full + Config.BodyRadiusCm) / (double)Config.TileCm) - bodyRadius),
++                Math.Max(0, trailReach - bodyRadius),
 +                Math.Clamp(msIntoRelease / Math.Max(1.0, s.Timing.ReleaseMs), 0, 1),
 +                s.Type, blade.Out, struck != null
 +            );
@@ -81289,8 +81323,11 @@ index 000000000..19215f814
 +                }
 +            case Protocol.AttackOverhead:
 +                {
-+                    return f >= Config.OverheadHitStart && f <= Config.OverheadHitEnd
-+                        ? new BladeSpan(1, -half, half)
++                    // Falling: within its hitting span it reaches as far along the ground as it has come down.
++                    var share = OverheadReachShare(f);
++
++                    return f >= Config.OverheadHitStart && f <= Config.OverheadHitEnd && share > 0
++                        ? new BladeSpan(share, -half, half)
 +                        : new BladeSpan(0, 0, -1);
 +                }
 +            default:
@@ -81313,6 +81350,15 @@ index 000000000..19215f814
 +                    return s.LeftToRight ? new BladeSpan(1, -before, -now) : new BladeSpan(1, now, before);
 +                }
 +        }
++    }
++
++    // An overhead's reach along the ground at this point of its release (f, 0 to 1), as a share of full
++    // reach: cos of the blade's elevation, nothing while it's above the head, all of it once level.
++    private static double OverheadReachShare(double f)
++    {
++        var elevation = Config.OverheadTopDegrees - (Config.OverheadTopDegrees - Config.OverheadBottomDegrees) * f;
++
++        return Math.Cos(Math.Clamp(elevation, 0, 90) * Math.PI / 180);
 +    }
 +
 +    // How far along the release's arc a body is met: 0 at its start, 1 at its end, -1 where a blow has
@@ -81601,8 +81647,15 @@ index 000000000..19215f814
 +            var dy = ty - c.State.Y;
 +            var distance = Fixed.Length(dx, dy);
 +
-+            // Touching, and the mount moving into them, not away.
-+            if (distance > contact || distance == 0 || vx * dx + vy * dy <= 0 || !rider.CanBeHarmful(victim, false))
++            // Touching, or about to: the nearest the body comes along the mount's intended motion from where it
++            // is. Where it is alone isn't enough at a gallop: a sixth of a tile a tick, the mount stopped one
++            // tick just outside contact, and the next its intended speed was spent on the body, so someone
++            // standing still was never trampled.
++            var along = Math.Clamp(((double)dx * vx + (double)dy * vy) / Math.Max(1.0, (double)vx * vx + (double)vy * vy), 0, 1);
++            var nearest = Math.Sqrt(Math.Pow(dx - vx * along, 2) + Math.Pow(dy - vy * along, 2));
++
++            // And the mount moving into them, not away.
++            if (nearest > contact || distance == 0 || vx * dx + vy * dy <= 0 || !rider.CanBeHarmful(victim, false))
 +            {
 +                continue;
 +            }
@@ -81996,7 +82049,6 @@ index 000000000..19215f814
 +            w.WriteNumber("relms", 0);
 +            w.WriteNumber("dist", 0);
 +            w.WriteNumber("angle", 0);
-+            w.WriteString("thrown", item.GetType().Name);
 +            MordhuoTelemetry.End();
 +        }
 +
@@ -86232,10 +86284,10 @@ index 000000000..60094bd31
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..978f71bc6
+index 000000000..cfc5e7f01
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,503 @@
+@@ -0,0 +1,535 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -86341,6 +86393,38 @@ index 000000000..978f71bc6
 +        controller = null;
 +        return m != null && _controllers.TryGetValue(m, out controller);
 +    }
++
++    /// <summary>
++    ///     Whether clients draw a mobile's sprite mirrored, as ClassicUO decides it: North, Right and East
++    ///     are drawn from the west, left and south art, mirrored; West, Left and South are not; Up and Down
++    ///     have art of their own and keep the mirror of the facing before them (the client leaves its
++    ///     flag as it was). Swings sweep the way the art does (Captain, 2026-10-14 and 2026-10-20), so this
++    ///     is tracked through every facing a MORDHUO body takes: a player's (MovementController) and a
++    ///     gliding NPC's (NpcGlide); any other mobile is judged by its facing alone.
++    /// </summary>
++    public static bool IsDrawnMirrored(Mobile m)
++    {
++        if (m == null)
++        {
++            return false;
++        }
++
++        if (_controllers.TryGetValue(m, out var controller))
++        {
++            return controller.DrawnMirrored;
++        }
++
++        return _glides.TryGetValue(m, out var glide) ? glide.DrawnMirrored : NextMirrored(false, (int)(m.Direction & Direction.Mask));
++    }
++
++    /// <summary>The client's mirror once a mobile faces this way, given its mirror before (IsDrawnMirrored).</summary>
++    public static bool NextMirrored(bool mirrored, int facing) =>
++        (facing & 7) switch
++        {
++            0 or 1 or 2 => true,
++            4 or 5 or 6 => false,
++            _           => mirrored
++        };
 +
 +    /// <summary>Exact position in 1/2^20 tile: the simulation's for MORDHUO-moved mobiles, the tile centre otherwise.</summary>
 +    public static void GetPosition(Mobile m, out long x, out long y)
@@ -86741,10 +86825,10 @@ index 000000000..978f71bc6
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..857a8e179
+index 000000000..953cbef10
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,531 @@
+@@ -0,0 +1,553 @@
 +using System;
 +using System.Buffers;
 +using System.Buffers.Binary;
@@ -87042,6 +87126,7 @@ index 000000000..857a8e179
 +        if (m.Frozen || m.Paralyzed)
 +        {
 +            _state.Facing = (int)(m.Direction & Direction.Mask);
++            TrackMirror();
 +            return;
 +        }
 +
@@ -87050,6 +87135,20 @@ index 000000000..857a8e179
 +        if (m.Direction != facing)
 +        {
 +            m.Direction = facing;
++        }
++
++        TrackMirror();
++    }
++
++    /// <summary>Whether clients draw this player mirrored now (MordhuoMovement.IsDrawnMirrored).</summary>
++    public bool DrawnMirrored { get; private set; }
++
++    // A release holds the mirror it began with, as the client draws it.
++    private void TrackMirror()
++    {
++        if (!Combat.MordhuoCombat.InRelease(_mobile))
++        {
++            DrawnMirrored = MordhuoMovement.NextMirrored(DrawnMirrored, _state.Facing);
 +        }
 +    }
 +
@@ -87066,6 +87165,13 @@ index 000000000..857a8e179
 +            return;
 +        }
 +
++        // Lying, it meets nobody either: someone stepping over it would otherwise push it along ahead
++        // of them, out of their way, and it could never be stepped over.
++        if (Combat.MordhuoCombat.IsLying(m))
++        {
++            return;
++        }
++
 +        foreach (var other in m.Map.GetMobilesInRange(m.Location, BodyRange))
 +        {
 +            if (other == m || !other.Alive || other.Hidden || Combat.MordhuoCombat.IsLying(other))
@@ -87074,7 +87180,7 @@ index 000000000..857a8e179
 +            }
 +
 +            MordhuoMovement.GetPosition(other, out var x, out var y);
-+            _bodies[_bodyCount++] = new BodyCircle { X = x, Y = y };
++            _bodies[_bodyCount++] = new BodyCircle { X = x, Y = y, First = other.Serial < m.Serial };
 +
 +            if (_bodyCount == MaxBodies)
 +            {
@@ -87355,10 +87461,10 @@ index 000000000..2a135c5ee
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/NpcGlide.cs b/Projects/UOContent/Mordhuo/Movement/NpcGlide.cs
 new file mode 100644
-index 000000000..2eb91fdf1
+index 000000000..c2ac89ecc
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/NpcGlide.cs
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,219 @@
 +using System;
 +using System.Buffers.Binary;
 +using Mordhuo.Sim;
@@ -87419,6 +87525,9 @@ index 000000000..2eb91fdf1
 +    }
 +
 +    public uint Version { get; private set; }
++
++    /// <summary>Whether clients draw this NPC mirrored now (MordhuoMovement.IsDrawnMirrored).</summary>
++    public bool DrawnMirrored { get; private set; }
 +
 +    public uint TeleportTick { get; private set; }
 +
@@ -87496,6 +87605,12 @@ index 000000000..2eb91fdf1
 +
 +        var speed = Math.Sqrt(_vx * _vx + _vy * _vy);
 +        _facing = speed > FacingSpeed ? Facing(_vx, _vy, _facing) : (int)(m.Direction & Direction.Mask);
++
++        // A release holds the mirror it began with, as the client draws it.
++        if (!Combat.MordhuoCombat.InRelease(m))
++        {
++            DrawnMirrored = MordhuoMovement.NextMirrored(DrawnMirrored, _facing);
++        }
 +        UpdateEntry(speed > FacingSpeed * 0.5);
 +    }
 +
@@ -87530,6 +87645,7 @@ index 000000000..2eb91fdf1
 +        _vx = _vy = _paceX = _paceY = 0;
 +        _lastStepMs = Core.TickCount;
 +        _facing = (int)(m.Direction & Direction.Mask);
++        DrawnMirrored = MordhuoMovement.NextMirrored(DrawnMirrored, _facing);
 +        TeleportTick = tick;
 +        Version++;
 +        UpdateEntry(false);
@@ -87896,10 +88012,10 @@ index 000000000..01094f9f4
 +}
 diff --git a/Projects/UOContent/Mordhuo/TrainingDummy.cs b/Projects/UOContent/Mordhuo/TrainingDummy.cs
 new file mode 100644
-index 000000000..3c3a3e222
+index 000000000..eddcf4d34
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/TrainingDummy.cs
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,212 @@
 +using System;
 +using System.Collections.Generic;
 +using ModernUO.Serialization;
@@ -87939,12 +88055,7 @@ index 000000000..3c3a3e222
 +        CantWalk = true;
 +        InitStats(100, 100, 25);
 +
-+        AddItem(new CloseHelm { Movable = false });
-+        AddItem(new RingmailChest { Movable = false });
-+        AddItem(new RingmailArms { Movable = false });
-+        AddItem(new RingmailLegs { Movable = false });
-+        AddItem(new RingmailGloves { Movable = false });
-+        AddItem(new Broadsword { Movable = false });
++        BoltGear();
 +
 +        // War stance, so it reads as a fighter.
 +        Warmode = true;
@@ -87965,6 +88076,10 @@ index 000000000..3c3a3e222
 +    // and town guards (the arena is in Britain castle) would come for it.
 +    public override bool IsHarmfulCriminal(Mobile target) => false;
 +
++    // Its blows are for players: a townsperson walking through the arena is never hurt by them.
++    public override bool CanBeHarmful(Mobile target, bool message, bool ignoreOurBlessedness) =>
++        target.Player && base.CanBeHarmful(target, message, ignoreOurBlessedness);
++
 +    public override bool OnBeforeDeath()
 +    {
 +        Hits = HitsMax;
@@ -87974,6 +88089,7 @@ index 000000000..3c3a3e222
 +    public override void OnDamage(int amount, Mobile from, bool willKill)
 +    {
 +        base.OnDamage(amount, from, willKill);
++        BoltGear();
 +        _healTimer.Cancel();
 +        Timer.StartTimer(HealDelay, HealFully, out _healTimer);
 +    }
@@ -87981,6 +88097,46 @@ index 000000000..3c3a3e222
 +    private void HealFully()
 +    {
 +        Hits = HitsMax;
++    }
++
++    // The gear is bolted on (Captain, 2026-10-20: "gear is bolted onto these lil automatons"): it can't be
++    // lifted, and it is kept at full durability on every blow given and taken, so wear never adds up. UO's
++    // wear deletes a piece worn past nothing, which is how the arena's dummies were stripped bare by a day
++    // of practice. A piece that is missing anyway is put back (at startup too, AfterDeserialization).
++    private void BoltGear()
++    {
++        Bolt(Layer.Helm, () => new CloseHelm());
++        Bolt(Layer.InnerTorso, () => new RingmailChest());
++        Bolt(Layer.Arms, () => new RingmailArms());
++        Bolt(Layer.Pants, () => new RingmailLegs());
++        Bolt(Layer.Gloves, () => new RingmailGloves());
++        Bolt(Layer.OneHanded, () => new Broadsword());
++    }
++
++    private void Bolt(Layer layer, Func<Item> make)
++    {
++        var item = FindItemOnLayer(layer);
++
++        if (item == null)
++        {
++            item = make();
++            item.Movable = false;
++            AddItem(item);
++        }
++
++        switch (item)
++        {
++            case BaseArmor { MaxHitPoints: > 0 } armor when armor.HitPoints < armor.MaxHitPoints:
++                {
++                    armor.HitPoints = armor.MaxHitPoints;
++                    break;
++                }
++            case BaseWeapon { MaxHitPoints: > 0 } weapon when weapon.HitPoints < weapon.MaxHitPoints:
++                {
++                    weapon.HitPoints = weapon.MaxHitPoints;
++                    break;
++                }
++        }
 +    }
 +
 +    private void OnSwingsChanged(bool oldValue, bool newValue)
@@ -88010,7 +88166,7 @@ index 000000000..3c3a3e222
 +
 +        foreach (var m in Map.GetMobilesInRange(Location, FaceRange))
 +        {
-+            if (!m.Player || !m.Alive || !CanSee(m))
++            if (!m.Player || m.NetState == null || !m.Alive || !CanSee(m))
 +            {
 +                continue;
 +            }
@@ -88026,19 +88182,26 @@ index 000000000..3c3a3e222
 +            }
 +        }
 +
-+        if (nearest != null)
++        // Practice for players: with nobody here to practise (a player logged out leaves the body a
++        // while), it would swing on at townsfolk waiting in the street and kill them one by one.
++        if (nearest == null)
 +        {
-+            Direction = GetDirectionTo(nearest);
++            return;
 +        }
++
++        Direction = GetDirectionTo(nearest);
 +
 +        // A real attack through realtime combat: parry it, flinch it, or take the hit.
 +        Combat.MordhuoCombat.StartScriptedAttack(this, global::Mordhuo.Sim.Protocol.AttackStrike, nearest);
++        BoltGear();
 +    }
 +
 +    [AfterDeserialization]
 +    private void AfterDeserialization()
 +    {
 +        Instances.Add(this);
++        // Not while the world is still loading: on its first tick.
++        Timer.StartTimer(TimeSpan.Zero, BoltGear);
 +        UpdateSwingTimer();
 +        MordhuoArena.Refresh();
 +    }
@@ -88400,10 +88563,10 @@ index 84d8d5b82..87c9f14f0 100644
                  SpellHelper.Damage(this, m, damage, 0, 100, 0, 0, 0);
              }
 diff --git a/Projects/UOContent/UOContent.csproj b/Projects/UOContent/UOContent.csproj
-index 5789eabc6..6bf7d1c90 100644
+index 5789eabc6..e85ef5829 100644
 --- a/Projects/UOContent/UOContent.csproj
 +++ b/Projects/UOContent/UOContent.csproj
-@@ -37,6 +37,8 @@
+@@ -37,12 +37,17 @@
      </Target>
      <ItemGroup>
          <ProjectReference Include="..\Logger\Logger.csproj" />
@@ -88412,3 +88575,12 @@ index 5789eabc6..6bf7d1c90 100644
          <ProjectReference Include="..\Server\Server.csproj" Private="false" PrivateAssets="All" IncludeAssets="None">
              <IncludeInPackage>false</IncludeInPackage>
          </ProjectReference>
+         <PackageReference Include="LibDeflate.Bindings" Version="1.0.4" />
+         <PackageReference Include="System.IO.Hashing" Version="10.0.12" />
+         <PackageReference Include="MailKit" Version="4.18.0" />
++        <!-- MimeKit's own System.Security.Cryptography.Pkcs (10.0.0) has advisories GHSA-2fmv-rv2c-59x7 and
++             GHSA-846f-f764-76mx, which NuGet's audit turns into build errors; pinned to a patched release. -->
++        <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+         <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.12" />
+         <PackageReference Include="CommunityToolkit.HighPerformance" Version="8.4.2" />
+         <PackageReference Include="Argon2.Bindings" Version="1.20.0" />

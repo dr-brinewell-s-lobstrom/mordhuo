@@ -133,6 +133,13 @@ public struct BodyCircle
 {
     public long X;
     public long Y;
+
+    /// <summary>
+    ///     Its serial is lower than the mover's. Only breaks the tie of two bodies on the very same
+    ///     point, standing still: the mover leaves east of a body with a lower serial and west of one
+    ///     with a higher, so the two go opposite ways.
+    /// </summary>
+    public bool First;
 }
 
 /// <summary>Answers whether a one-tile step is allowed, using the host's own walk rules.</summary>

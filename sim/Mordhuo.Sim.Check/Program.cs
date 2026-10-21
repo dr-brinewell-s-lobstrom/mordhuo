@@ -31,6 +31,8 @@ Check("at rest, facing turns to the aim", FacingAtRest());
 Report("attacking (run asked)", AttackingSpeed());
 Check("a body can't be walked through", BodyBlocks());
 Check("walking into a body glides around it", BodyGlide());
+Check("an overlap is eased apart at a nudge, not sprung", OverlapNudge());
+Check("two bodies standing on one point come apart", SamePointSeparates());
 Check("moving, facing ignores the aim", FacingMovingIgnoresAim());
 Check("face-aim holds facing while backpedalling", FacingAimWhileBackpedal());
 Report("dodge from rest", DodgeReport());
@@ -293,6 +295,46 @@ bool BodyGlide()
     }
 
     return s.X > other[0].X;
+}
+
+bool OverlapNudge()
+{
+    // Someone got up under another: a third of a body apart, standing still.
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    BodyCircle[] other = [new BodyCircle { X = s.X + p.BodyDistance / 3, Y = s.Y }];
+    var idle = MovementInput.FromVector(0, 0, false);
+
+    for (var i = 0; i < T(30); i++)
+    {
+        var x = s.X;
+        var y = s.Y;
+        MovementSim.Step(ref s, idle, p, open, other);
+
+        if (Fixed.Length(s.X - x, s.Y - y) > p.WalkSpeed / 2 + 2)
+        {
+            return false;
+        }
+    }
+
+    return Fixed.Length(s.X - other[0].X, s.Y - other[0].Y) >= p.BodyDistance - 2;
+}
+
+bool SamePointSeparates()
+{
+    // Both sims step with the other as their body, as on the server; same tile, same facing.
+    var a = MovementState.AtTile(100, 100, 0, 2);
+    var b = MovementState.AtTile(100, 100, 0, 2);
+    var idle = MovementInput.FromVector(0, 0, false);
+
+    for (var i = 0; i < T(30); i++)
+    {
+        BodyCircle[] forA = [new BodyCircle { X = b.X, Y = b.Y, First = false }];
+        BodyCircle[] forB = [new BodyCircle { X = a.X, Y = a.Y, First = true }];
+        MovementSim.Step(ref a, idle, p, open, forA);
+        MovementSim.Step(ref b, idle, p, open, forB);
+    }
+
+    return Fixed.Length(a.X - b.X, a.Y - b.Y) >= p.BodyDistance - 2;
 }
 
 bool FacingAtRest()
