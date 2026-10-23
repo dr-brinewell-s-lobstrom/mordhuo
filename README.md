@@ -260,6 +260,11 @@ small model answers every conversation live, in under a second on a mid-range GP
    `127.0.0.1:2597`, and reconnects by itself. It writes what townsfolk heard and said to
    `GTUO/llama/logs/`.
 
+The model server only listens on `127.0.0.1` and asks every request for an API key, which
+`serve.py` makes on its first start and keeps in `voice.local.json` (the broker reads it there): a
+web page open in your browser, or any other program, can't use your model. Start `serve.py` before
+the broker the first time, or restart the broker once the key exists.
+
 The model can't run anything: llama-server's tools and web UI are off, and every answer is checked
 before a townsperson acts on it. Players never see that a model is involved, and with it off,
 nothing tells them so.

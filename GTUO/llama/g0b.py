@@ -17,6 +17,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import statistics
 import subprocess
 import sys
@@ -83,7 +84,11 @@ def start_server(cfg, model, log_path):
         "--port", str(cfg["port"]),
     ] + cfg.get("extra_args", [])
     log = open(log_path, "w", encoding="utf-8", newline="\n")
-    proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
+    # A throwaway API key for this server's life (serve.py's api_key: loopback alone lets any local program
+    # or web page in), in the environment rather than on the command line.
+    cfg["api_key"] = secrets.token_urlsafe(32)
+    proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT,
+                            env={**os.environ, "LLAMA_API_KEY": cfg["api_key"]})
     return proc, log, args
 
 
@@ -159,7 +164,7 @@ def talk(cfg, model, messages, grammar, slot=None):
     try:
         conn = http.client.HTTPConnection("127.0.0.1", cfg["port"], timeout=120)
         conn.request("POST", "/v1/chat/completions", json.dumps(body),
-                     {"Content-Type": "application/json"})
+                     {"Content-Type": "application/json", "Authorization": "Bearer " + cfg["api_key"]})
         resp = conn.getresponse()
         if resp.status != 200:
             result["error"] = "HTTP %d: %s" % (resp.status, resp.read()[:300].decode("utf-8", "replace"))

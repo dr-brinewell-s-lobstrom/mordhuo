@@ -288,7 +288,7 @@ class Broker:
         first_clause = None
         try:
             conn = http.client.HTTPConnection("127.0.0.1", self.cfg["port"], timeout=30)
-            conn.request("POST", "/v1/chat/completions", json.dumps(body), {"Content-Type": "application/json"})
+            conn.request("POST", "/v1/chat/completions", json.dumps(body), model_headers(self.cfg))
             resp = conn.getresponse()
             if resp.status != 200:
                 raise OSError("model server HTTP %d" % resp.status)
@@ -373,7 +373,7 @@ class Broker:
         text = ""
         try:
             conn = http.client.HTTPConnection("127.0.0.1", self.cfg["port"], timeout=30)
-            conn.request("POST", "/v1/chat/completions", json.dumps(body), {"Content-Type": "application/json"})
+            conn.request("POST", "/v1/chat/completions", json.dumps(body), model_headers(self.cfg))
             resp = conn.getresponse()
             if resp.status == 200:
                 text = json.loads(resp.read())["choices"][0]["message"]["content"].strip().strip('"')
@@ -507,6 +507,14 @@ class Logbook:
         self.write("jsonl", json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def model_headers(cfg):
+    """JSON, with the model server's API key (voice.local.json's api_key, made by serve.py) when there is one."""
+    headers = {"Content-Type": "application/json"}
+    if cfg.get("api_key"):
+        headers["Authorization"] = "Bearer " + cfg["api_key"]
+    return headers
+
+
 def settings(name):
     """name.json, with name.local.json's keys over it: this machine's paths, kept out of git."""
     with open(os.path.join(HERE, name + ".json"), encoding="utf-8") as f:
@@ -526,8 +534,9 @@ def main():
     # --label NAME: what its log files are called; by default the shard its port belongs to.
     cfg["label"] = (sys.argv[sys.argv.index("--label") + 1] if "--label" in sys.argv
                     else {2597: "local", 2598: "droplet"}.get(cfg["game_port"], "port%d" % cfg["game_port"]))
-    log("GTUO voice broker: model server 127.0.0.1:%d, game server %s:%d, logs %s"
-        % (cfg["port"], cfg["game_host"], cfg["game_port"], os.path.join(LOGS, cfg["label"] + "-*")))
+    log("GTUO voice broker: model server 127.0.0.1:%d (%s), game server %s:%d, logs %s"
+        % (cfg["port"], "API key" if cfg.get("api_key") else "no API key", cfg["game_host"], cfg["game_port"],
+           os.path.join(LOGS, cfg["label"] + "-*")))
     try:
         Broker(cfg).run()
     except KeyboardInterrupt:

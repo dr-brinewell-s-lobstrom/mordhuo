@@ -228,7 +228,10 @@ def ask(cfg, system, user, schema=None):
         "chat_template_kwargs": {"enable_thinking": False},
     }
     conn = http.client.HTTPConnection("127.0.0.1", cfg["port"], timeout=120)
-    conn.request("POST", "/v1/chat/completions", json.dumps(body), {"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if cfg.get("api_key"):
+        headers["Authorization"] = "Bearer " + cfg["api_key"]
+    conn.request("POST", "/v1/chat/completions", json.dumps(body), headers)
     resp = conn.getresponse()
     data = json.loads(resp.read())
     conn.close()
@@ -247,6 +250,11 @@ def main():
 
     with open(os.path.join(GTUO, "llama", "voice.json"), encoding="utf-8") as f:
         cfg = json.load(f)
+    # This machine's paths and the model server's API key (serve.py), over the shared settings.
+    local = os.path.join(GTUO, "llama", "voice.local.json")
+    if os.path.exists(local):
+        with open(local, encoding="utf-8") as f:
+            cfg.update(json.load(f))
     with open(os.path.join(GTUO, "config", "gtuo.json"), encoding="utf-8") as f:
         g = json.load(f)
     gtuo = {"meta": re.compile(g["MetaPattern"], re.I), "leak": re.compile(g["LeakPattern"])}

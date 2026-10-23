@@ -7,6 +7,7 @@ voice.local.json).
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 
@@ -22,6 +23,29 @@ def settings(name):
         with open(local, encoding="utf-8") as f:
             cfg.update(json.load(f))
     return cfg
+
+
+def api_key(cfg):
+    """The key llama-server asks of every request but /health: voice.local.json's, made there on first use.
+    Loopback alone still lets any program on this machine, and any web page open in its browser (llama-server
+    allows every origin), use the model; without the key they're refused. Passed in the environment, not on
+    the command line, where any local program could read it."""
+    if cfg.get("api_key"):
+        return cfg["api_key"]
+
+    path = os.path.join(HERE, "voice.local.json")
+    local = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            local = json.load(f)
+
+    local["api_key"] = secrets.token_urlsafe(32)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(local, f, indent=2)
+        f.write("\n")
+
+    print("GTUO voice model: a new API key, kept in voice.local.json (restart the brokers to use it)", flush=True)
+    return local["api_key"]
 
 
 def main():
@@ -51,7 +75,7 @@ def main():
     print("GTUO voice model:", " ".join(args), flush=True)
 
     try:
-        sys.exit(subprocess.call(args))
+        sys.exit(subprocess.call(args, env={**os.environ, "LLAMA_API_KEY": api_key(cfg)}))
     except KeyboardInterrupt:
         pass
 

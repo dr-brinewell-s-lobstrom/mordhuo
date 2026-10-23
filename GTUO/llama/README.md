@@ -18,7 +18,7 @@ ones:
 | `g0b.json` | Settings: the llama-server binary and the model folder (from `g0b.local.json`), port 8090, slots, sampling per model family |
 | `g0b.py` | The benchmark. Starts llama-server per model, runs the test conversations and parallel streams, stops it. Options: `--cram`, `--no-kvu`, `--no-grammar`, `--server-arg`, `--tag` |
 | `voice.json` | The live voice tier's settings (paths from `voice.local.json`): model (Qwen3.5-4B), port 8090, slots, sampling, and the game server's voice link (127.0.0.1:2597) |
-| `serve.py` | Runs GTUO's llama-server with `voice.json`, in its own window until Ctrl-C (`python -I GTUO/llama/serve.py`) |
+| `serve.py` | Runs GTUO's llama-server with `voice.json`, behind an API key (made on first start and kept in `voice.local.json`; the brokers and `corpus/pregen.py` send it, `g0b.py` makes its own per run; restart the brokers after a new key), in its own window until Ctrl-C (`python -I GTUO/llama/serve.py`) |
 | `broker.py` | Links the game server's voice link to the model server: builds the prompt, streams clauses back, reconnects by itself (`python -I GTUO/llama/broker.py`; `--game-port N` for a test stand-in, `--label NAME` for its log files' name) |
 | `logs/` | The brokers' logs, a pair a day per shard (`local-`, `droplet-`): `.log`, what townsfolk heard, said and did and why (the server's trace notes, with each model answer); `.jsonl`, every model call whole. Not in git (players' words); kept 30 days |
 | `fake_server.py` | A stand-in game server for testing the broker alone: `python -I fake_server.py 2598 <persona.json>` with `broker.py --game-port 2598` |
