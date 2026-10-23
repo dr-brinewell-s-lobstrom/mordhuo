@@ -441,7 +441,7 @@ public static partial class Walkers
         }
     }
 
-    private static bool Held(Mobile npc) => Server.Mordhuo.Combat.MordhuoCombat.IsDown(npc) || npc.Frozen;
+    private static bool Held(Mobile npc) => Server.Mordhuo.Combat.MordhuoCombat.IsDown(npc) || npc.Frozen || npc.Paralyzed;
 
     // A step away from where the fight is: straight away, else a little to either side.
     private static void StepAway(Mobile npc, Point3D from, bool run)

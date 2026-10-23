@@ -51,6 +51,8 @@ public static class MovementSim
         var intendedX = s.VX;
         var intendedY = s.VY;
         CollideBodies(ref s, bodies, p);
+        var meetX = s.VX;
+        var meetY = s.VY;
         var result = Integrate(ref s, provider);
         result.IntendedVX = intendedX;
         result.IntendedVY = intendedY;
@@ -61,9 +63,12 @@ public static class MovementSim
             {
                 s.CrashTicks--;
             }
-            else if (result.Blocked && p.MountCrashTicks > 0 && speed >= CrashSpeed(steer, p))
+            else if (result.Blocked && p.MountCrashTicks > 0 &&
+                     (p.MountCrashOnImpact ? Fixed.Length(meetX - s.VX, meetY - s.VY) : speed) >= CrashSpeed(steer, p))
             {
-                // Into a wall at a gallop: stopped dead, it rears; it can only turn until it settles.
+                // Into a wall at a gallop: stopped dead, it rears; it can only turn until it settles. The
+                // impact is what the wall took off the velocity (Integrate zeroes the blocked axes); at a
+                // slant the rest carries it along the wall.
                 s.CrashTicks = p.MountCrashTicks;
                 s.VX = 0;
                 s.VY = 0;

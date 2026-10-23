@@ -1270,6 +1270,13 @@ public static partial class Walkers
     private static void Walk(Walker w, long now)
     {
         var npc = w.Npc;
+
+        // Paralyzed (a spell, a field) or frozen: held where they stand, as UO's own AI is.
+        if (npc.Frozen || npc.Paralyzed)
+        {
+            return;
+        }
+
         var fleeing = Talkers.Fleeing(npc);
 
         // The crowd's steps are GTUO's: the AI stays asleep (a player's coming wakes it), except while the

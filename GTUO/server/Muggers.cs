@@ -394,6 +394,11 @@ public static class Muggers
 
     private static bool Step(Mobile npc, Direction d, bool running)
     {
+        if (npc.Frozen || npc.Paralyzed)
+        {
+            return false;
+        }
+
         if ((npc.Direction & Direction.Mask) != d)
         {
             npc.Direction = d;

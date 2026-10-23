@@ -1,10 +1,10 @@
-From bf51f5879102a80e61c36de12cc3e818d55ec45d Mon Sep 17 00:00:00 2001
+From fe31a84e129f313186bf8069b18e3db4700f5505 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Fri, 23 Oct 2026 04:15:37 -0700
+Date: Fri, 23 Oct 2026 12:09:35 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 85 commits on the mordhuo branch.
+Squashed from 86 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -15,36 +15,37 @@ Squashed from 85 commits on the mordhuo branch.
  .../Game/GameObjects/Mobile.cs                | 505 +++++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   8 +
  .../Game/GameObjects/MordhuoCarrot.cs         | 106 +++
- .../Game/GameObjects/MordhuoCarrotHold.cs     | 190 +++++
- .../Game/GameObjects/PlayerMobile.cs          |   6 +
+ .../Game/GameObjects/MordhuoCarrotHold.cs     | 190 ++++
+ .../Game/GameObjects/PlayerMobile.cs          |  32 +-
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
  .../Game/GameObjects/Views/MobileView.cs      |  76 +-
  .../Game/Managers/MordhuoCamera.cs            | 167 ++++
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  65 ++
- .../Game/Managers/MordhuoMovement.cs          | 799 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 813 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 ++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
  .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 397 +++++++++
- .../Game/Managers/MordhuoZones.cs             | 309 +++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 398 +++++++++
+ .../Game/Managers/MordhuoUnseen.cs            | 125 +++
+ .../Game/Managers/MordhuoZones.cs             | 310 +++++++
  .../Game/Managers/UIManager.cs                |   7 +
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 403 ++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 417 ++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  .../Game/UI/Gumps/WorldViewportGump.cs        |   9 +
- src/ClassicUO.Client/Game/World.cs            |   3 +
+ src/ClassicUO.Client/Game/World.cs            |   4 +
  src/ClassicUO.Client/GameController.cs        |  14 +-
  src/ClassicUO.Client/Main.cs                  |  83 +-
  src/ClassicUO.Client/Network/NetClient.cs     |   2 +-
- .../Network/PacketHandlers.cs                 |  48 +-
+ .../Network/PacketHandlers.cs                 |  53 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  .../Network/Socket/TcpSocketWrapper.cs        |   2 +
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 38 files changed, 4217 insertions(+), 40 deletions(-)
+ 39 files changed, 4400 insertions(+), 44 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -55,6 +56,7 @@ Squashed from 85 commits on the mordhuo branch.
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoUnseen.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
 
 diff --git a/src/ClassicUO.Assets/ProfessionLoader.cs b/src/ClassicUO.Assets/ProfessionLoader.cs
@@ -1095,10 +1097,53 @@ index 000000000..95451d180
 +    }
 +}
 diff --git a/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs b/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs
-index ad8a8514d..8fdec4cf4 100644
+index ad8a8514d..342610253 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/PlayerMobile.cs
-@@ -522,6 +522,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -353,20 +353,38 @@ namespace ClassicUO.Game.GameObjects
+             TryOpenDoors();
+         }
+ 
+-        private void TryOpenDoors()
++        // MORDHUO: also called when the steering direction changes (MordhuoMovement), since pressing on
++        // at a door needn't move or turn the player.
++        internal void TryOpenDoors()
+         {
+             if (!World.Player.IsDead && ProfileManager.CurrentProfile.AutoOpenDoors)
+             {
+-                int x = X, y = Y, z = Z;
+-                Pathfinder.GetNewXY((byte) Direction, ref x, ref y);
++                if (DoorToward((int)(Direction & Direction.Mask)))
++                {
++                    GameActions.OpenDoor();
++                    return;
++                }
+ 
+-                if (World.Items.Values.Any(s => s.ItemData.IsDoor && s.X == x && s.Y == y && s.Z - 15 <= z && s.Z + 15 >= z))
++                // As the server's door macro (BaseDoor.OpenDoorMacroUsed): where the player steers too, a
++                // diagonal taking in the two tiles it is made of, since moving into a wall at an angle slides
++                // along it, facing along it (volto, 2026-10-23).
++                int heading = MordhuoMovement.Active ? MordhuoMovement.InputDirection : -1;
++
++                if (heading >= 0 && (DoorToward(heading) || (heading & 1) == 1 && (DoorToward((heading + 7) & 7) || DoorToward((heading + 1) & 7))))
+                 {
+                     GameActions.OpenDoor();
+                 }
+             }
+         }
+ 
++        private bool DoorToward(int direction)
++        {
++            int x = X, y = Y, z = Z;
++            Pathfinder.GetNewXY((byte) direction, ref x, ref y);
++
++            return World.Items.Values.Any(s => s.ItemData.IsDoor && s.X == x && s.Y == y && s.Z - 15 <= z && s.Z + 15 >= z);
++        }
++
+         public override void Destroy()
+         {
+             if (IsDestroyed)
+@@ -522,6 +540,12 @@ namespace ClassicUO.Game.GameObjects
  
          public bool Walk(Direction direction, bool run)
          {
@@ -1663,10 +1708,10 @@ index 000000000..672f32a03
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..2625dd39c
+index 000000000..c39b0c259
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,799 @@
+@@ -0,0 +1,813 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1739,6 +1784,7 @@ index 000000000..2625dd39c
 +        public static void Reset()
 +        {
 +            Active = false;
++            InputDirection = -1;
 +            MordhuoRemoteMovement.Reset();
 +            MordhuoProjectiles.Reset();
 +            MordhuoZones.Reset();
@@ -2086,6 +2132,9 @@ index 000000000..2625dd39c
 +
 +        public static int LastMountTurn => _lastTurn;
 +
++        /// <summary>The direction the player steers, of UO's eight, or -1 with no movement input.</summary>
++        public static int InputDirection { get; private set; } = -1;
++
 +        public static bool TryGetMountHeading(out int heading)
 +        {
 +            heading = _state.Heading;
@@ -2171,6 +2220,16 @@ index 000000000..2625dd39c
 +            _lastTime = now;
 +            _accumulator += elapsed;
 +            _hasInput = input.HasDirection;
++
++            // Where the player steers (UO's eight directions, -1 for none): auto-open doors look there too,
++            // and a new heading pressed against a door may open it without a step or a turn.
++            int heading = input.HasDirection ? Direction8.FromAngle(Fixed.Angle(input.DirX, input.DirY)) : -1;
++
++            if (heading != InputDirection)
++            {
++                InputDirection = heading;
++                world.Player.TryOpenDoors();
++            }
 +
 +            // Mirror the server's ShapeInput: an attack slows and faces the aim; a flinch only slows.
 +            if (world.Player.MordhuoActionSlows)
@@ -3246,10 +3305,10 @@ index 000000000..e38d67e6e
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 new file mode 100644
-index 000000000..b734e0a40
+index 000000000..72222d0c0
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,398 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement for other players (MORDHUO.md Phase 2, 2.5).
@@ -3459,6 +3518,7 @@ index 000000000..b734e0a40
 +
 +                if (mobile == null)
 +                {
++                    MordhuoUnseen.OnArrival(world, serial, "a movement update", x / (double)Fixed.One, y / (double)Fixed.One);
 +                    return;
 +                }
 +
@@ -3647,12 +3707,143 @@ index 000000000..b734e0a40
 +        }
 +    }
 +}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoUnseen.cs b/src/ClassicUO.Client/Game/Managers/MordhuoUnseen.cs
+new file mode 100644
+index 000000000..8ee01ceb2
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoUnseen.cs
+@@ -0,0 +1,125 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO: a log of mobiles the server talks about that this client doesn't have (the Captain, 2026-10-23:
++// NPCs killing him unseen, their weapon trails showing but not them). A weapon trail or a movement batch
++// entry for a serial missing from the world, within UnseenTiles of the player, is a line in
++// Logs/mordhuo-unseen.txt beside the exe: what came, how far, and when and why the client last let that
++// serial go (the server's remove, or the client's own view range), or that it never had it this session.
++// The server sends mobiles within 18 tiles and trails within 24, so only nearer ones are anomalies. Always
++// on; quiet unless something goes missing.
++
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using ClassicUO.Game.GameObjects;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoUnseen
++    {
++        private const int UnseenTiles = 16;
++        private const uint RepeatMs = 10000;
++        private const long MaxFileBytes = 2 * 1024 * 1024;
++        private const int MaxRemembered = 4096;
++
++        private struct Gone
++        {
++            public string Why;
++            public uint At;
++            public int Distance;
++        }
++
++        private static readonly Dictionary<uint, Gone> _gone = new Dictionary<uint, Gone>();
++        private static readonly Dictionary<uint, (uint At, int Suppressed)> _logged = new Dictionary<uint, (uint, int)>();
++        private static string _path;
++        private static bool _full;
++
++        /// <summary>A mobile the client let go: the server removed it, or it passed the client's view range.</summary>
++        public static void NoteRemoved(Mobile mobile, string why)
++        {
++            if (_gone.Count >= MaxRemembered)
++            {
++                _gone.Clear();
++            }
++
++            _gone[mobile.Serial] = new Gone { Why = why, At = Time.Ticks, Distance = mobile.Distance };
++        }
++
++        /// <summary>Something arrived about a serial: logged if the world hasn't got it and it's near.</summary>
++        public static void OnArrival(World world, uint serial, string what, double x, double y)
++        {
++            if (world?.Player == null || world.Mobiles.Contains(serial))
++            {
++                return;
++            }
++
++            int distance = (int)Math.Max(Math.Abs(x - (world.Player.X + 0.5)), Math.Abs(y - (world.Player.Y + 0.5)));
++
++            if (distance > UnseenTiles)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++
++            if (_logged.TryGetValue(serial, out var logged) && now - logged.At < RepeatMs)
++            {
++                _logged[serial] = (logged.At, logged.Suppressed + 1);
++                return;
++            }
++
++            if (_logged.Count >= MaxRemembered)
++            {
++                _logged.Clear();
++            }
++
++            _logged[serial] = (now, 0);
++
++            string history = _gone.TryGetValue(serial, out Gone gone)
++                ? string.Create(CultureInfo.InvariantCulture, $"let go {(now - gone.At) / 1000.0:F1} s ago: {gone.Why}, {gone.Distance} tiles off then")
++                : "never had it this session";
++
++            Write(
++                string.Create(
++                    CultureInfo.InvariantCulture,
++                    $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} unseen 0x{serial:X8}: {what} at ({x:F1}, {y:F1}), {distance} tiles from the player at ({world.Player.X}, {world.Player.Y}); {history}; {world.Mobiles.Count} mobiles known; {logged.Suppressed} more since the last line\n"
++                )
++            );
++        }
++
++        private static void Write(string line)
++        {
++            if (_full)
++            {
++                return;
++            }
++
++            try
++            {
++                if (_path == null)
++                {
++                    string dir = Path.Combine(CUOEnviroment.ExecutablePath, "Logs");
++                    Directory.CreateDirectory(dir);
++                    _path = Path.Combine(dir, "mordhuo-unseen.txt");
++                }
++
++                var info = new FileInfo(_path);
++
++                if (info.Exists && info.Length > MaxFileBytes)
++                {
++                    _full = true;
++                    return;
++                }
++
++                File.AppendAllText(_path, line);
++            }
++            catch (IOException)
++            {
++            }
++            catch (UnauthorizedAccessException)
++            {
++            }
++        }
++    }
++}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs b/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
 new file mode 100644
-index 000000000..cc64a7a07
+index 000000000..e4fe25cf8
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,310 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO weapon trails (TODO 44; [WeaponTrails on). The server sends, each tick, every releasing blade
@@ -3764,6 +3955,7 @@ index 000000000..cc64a7a07
 +                s.PrevReach = going ? last.Reach : 0;
 +                _last[s.Serial] = (s.Progress, s.Reach);
 +                _slices.Add(s);
++                MordhuoUnseen.OnArrival(Client.Game?.UO.World, s.Serial, "a weapon trail", s.X, s.Y);
 +            }
 +        }
 +
@@ -4112,7 +4304,7 @@ index 0f6fe42c7..8efc128a0 100644
              if (!UIManager.IsMouseOverWorld)
              {
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..36fca791d 100644
+index 20953e874..6e9eb09b8 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 @@ -87,6 +87,341 @@ namespace ClassicUO.Game.Scenes
@@ -4581,6 +4773,27 @@ index 20953e874..36fca791d 100644
              if (CanExecuteMacro())
              {
                  Macro macro = _world.Macros.FindMacro(up, Keyboard.Alt, Keyboard.Ctrl, Keyboard.Shift);
+@@ -1064,6 +1465,20 @@ namespace ClassicUO.Game.Scenes
+                         obj = SelectedObject.LastLeftDownObject as Entity;
+                     }
+ 
++                    // MORDHUO: in war mode or with a target cursor up, the left button aims (a swing, a
++                    // shot, a spell's target), and moving the mouse while pressing is part of that: no
++                    // health bar is pulled off whoever is under the cursor (volto, 2026-10-23). Peace mode
++                    // still pulls them.
++                    if (
++                        obj != null
++                        && MordhuoMovement.Active
++                        && (_world.Player.InWarMode || _world.TargetManager.IsTargeting)
++                        && (SerialHelper.IsMobile(obj.Serial) || obj is Item { IsDamageable: true })
++                    )
++                    {
++                        obj = null;
++                    }
++
+                     if (obj != null)
+                     {
+                         if (SerialHelper.IsMobile(obj.Serial) || obj is Item it && it.IsDamageable)
 diff --git a/src/ClassicUO.Client/Game/UI/Gumps/PaperdollGump.cs b/src/ClassicUO.Client/Game/UI/Gumps/PaperdollGump.cs
 index dff3b7402..efd8903a7 100644
 --- a/src/ClassicUO.Client/Game/UI/Gumps/PaperdollGump.cs
@@ -4623,7 +4836,7 @@ index 83db84260..fa64bf888 100644
          }
  
 diff --git a/src/ClassicUO.Client/Game/World.cs b/src/ClassicUO.Client/Game/World.cs
-index 9d78640b2..7fe9cdfc9 100644
+index 9d78640b2..19afa9ab0 100644
 --- a/src/ClassicUO.Client/Game/World.cs
 +++ b/src/ClassicUO.Client/Game/World.cs
 @@ -22,6 +22,9 @@ namespace ClassicUO.Game
@@ -4635,6 +4848,14 @@ index 9d78640b2..7fe9cdfc9 100644
 +        internal EffectManager Effects => _effectManager;
          private readonly List<uint> _toRemove = new List<uint>();
          private uint _timeToDelete;
+ 
+@@ -304,6 +307,7 @@ namespace ClassicUO.Game
+ 
+                     if (do_delete && mob.Distance > ClientViewRange /*CheckToRemove(mob, ClientViewRange)*/)
+                     {
++                        MordhuoUnseen.NoteRemoved(mob, $"past the client's view range ({ClientViewRange})");
+                         RemoveMobile(mob);
+                     }
  
 diff --git a/src/ClassicUO.Client/GameController.cs b/src/ClassicUO.Client/GameController.cs
 index 56ae72457..dca22dfad 100644
@@ -4823,7 +5044,7 @@ index c77cdfb9d..7d4241aab 100644
          private readonly byte[] _sendingBuffer = new byte[4096];
          private readonly Huffman _huffman = new Huffman();
 diff --git a/src/ClassicUO.Client/Network/PacketHandlers.cs b/src/ClassicUO.Client/Network/PacketHandlers.cs
-index aa27630c8..1b7f5edfd 100644
+index aa27630c8..db3c7da32 100644
 --- a/src/ClassicUO.Client/Network/PacketHandlers.cs
 +++ b/src/ClassicUO.Client/Network/PacketHandlers.cs
 @@ -294,6 +294,7 @@ namespace ClassicUO.Network
@@ -4834,7 +5055,19 @@ index aa27630c8..1b7f5edfd 100644
              Handler.Add(0xF3, UpdateItemSA);
              Handler.Add(0xF5, DisplayMap);
              Handler.Add(0xF6, BoatMoving);
-@@ -1177,7 +1178,8 @@ namespace ClassicUO.Network
+@@ -1033,6 +1034,11 @@ namespace ClassicUO.Network
+                 return;
+             }
+ 
++            if (entity is Mobile removed)
++            {
++                MordhuoUnseen.NoteRemoved(removed, "the server removed it");
++            }
++
+             bool updateAbilities = false;
+ 
+             if (entity is Item it)
+@@ -1177,7 +1183,8 @@ namespace ClassicUO.Network
  
          private static void DenyWalk(World world, ref StackDataReader p)
          {
@@ -4844,7 +5077,7 @@ index aa27630c8..1b7f5edfd 100644
              {
                  return;
              }
-@@ -1197,7 +1199,8 @@ namespace ClassicUO.Network
+@@ -1197,7 +1204,8 @@ namespace ClassicUO.Network
  
          private static void ConfirmWalk(World world, ref StackDataReader p)
          {
@@ -4854,7 +5087,7 @@ index aa27630c8..1b7f5edfd 100644
              {
                  return;
              }
-@@ -2239,6 +2242,10 @@ namespace ClassicUO.Network
+@@ -2239,6 +2247,10 @@ namespace ClassicUO.Network
                  var scene = new GameScene(world);
                  Client.Game.SetScene(scene);
  
@@ -4865,7 +5098,7 @@ index aa27630c8..1b7f5edfd 100644
                  //GameActions.OpenPaperdoll(world.Player);
                  GameActions.RequestMobileStatus(world, world.Player);
                  NetClient.Socket.Send_OpenChat("");
-@@ -6324,7 +6331,8 @@ namespace ClassicUO.Network
+@@ -6324,7 +6336,8 @@ namespace ClassicUO.Network
              {
                  graphic += graphic_inc;
  
@@ -4875,7 +5108,7 @@ index aa27630c8..1b7f5edfd 100644
                  {
                      Direction cleaned_dir = direction & Direction.Up;
                      bool isrun = (direction & Direction.Running) != 0;
-@@ -6415,6 +6423,9 @@ namespace ClassicUO.Network
+@@ -6415,6 +6428,9 @@ namespace ClassicUO.Network
              }
          }
  
@@ -4885,7 +5118,7 @@ index aa27630c8..1b7f5edfd 100644
          private static void UpdatePlayer(
              World world,
              uint serial,
-@@ -6431,6 +6442,37 @@ namespace ClassicUO.Network
+@@ -6431,6 +6447,37 @@ namespace ClassicUO.Network
          {
              if (serial == world.Player)
              {

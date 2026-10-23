@@ -1,10 +1,10 @@
-From cb02c0263579582f0cd378d1a5ccec780fe5a681 Mon Sep 17 00:00:00 2001
+From 0e0d65aab3d1ce87ed1ea8de02d895175c0d728b Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 20 Oct 2026 20:16:21 -0700
+Date: Fri, 23 Oct 2026 12:09:26 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 146 commits on the mordhuo branch.
+Squashed from 147 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -35,6 +35,7 @@ Squashed from 146 commits on the mordhuo branch.
  .../Character Creation/CharacterCreation.cs   |    10 +-
  .../FeatureFlags/ContentFeatureFlags.cs       |     9 +-
  .../Engines/Veteran Rewards/RewardSystem.cs   |     3 +-
+ .../Items/Construction/Doors/BaseDoor.cs      |    47 +-
  .../UOContent/Items/Containers/Container.cs   |     5 +-
  .../UOContent/Items/Deeds/NewPlayerTicket.cs  |    10 +
  .../UOContent/Items/Shields/BaseShield.cs     |     6 +
@@ -84,12 +85,13 @@ Squashed from 146 commits on the mordhuo branch.
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
  Projects/UOContent/Spells/Base/MagerySpell.cs |    13 +-
  Projects/UOContent/Spells/Base/Spell.cs       |    22 +-
+ Projects/UOContent/Spells/Base/SpellHelper.cs |     6 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 83 files changed, 87393 insertions(+), 47 deletions(-)
+ 85 files changed, 87435 insertions(+), 58 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76393,6 +76395,68 @@ index 4121a5520..ae5e7a924 100644
              {
                  return;
              }
+diff --git a/Projects/UOContent/Items/Construction/Doors/BaseDoor.cs b/Projects/UOContent/Items/Construction/Doors/BaseDoor.cs
+index e95e87c13..c2d468fbf 100644
+--- a/Projects/UOContent/Items/Construction/Doors/BaseDoor.cs
++++ b/Projects/UOContent/Items/Construction/Doors/BaseDoor.cs
+@@ -219,20 +219,47 @@ public static void OpenDoorMacroUsed(Mobile m)
+             return;
+         }
+ 
+-        var x = m.X;
+-        var y = m.Y;
+-
+-        CalcMoves.Offset(m.Direction, ref x, ref y);
++        // MORDHUO: a door ahead of the facing, or where the player is steering. Moving freely, someone
++        // walking into a wall at an angle slides along it, facing along it, so a door beside them is never
++        // straight ahead: a diagonal heading also takes in the two tiles it is made of. A straight heading
++        // takes only its own tile, so doors aren't opened by walking past them (volto, 2026-10-23).
++        Span<int> dirs = stackalloc int[4];
++        var count = 0;
++        dirs[count++] = (int)(m.Direction & Direction.Mask);
++
++        if (Mordhuo.MordhuoMovement.TryGetController(m, out var controller) && controller.LastInput.HasDirection)
++        {
++            var heading = global::Mordhuo.Sim.Direction8.FromAngle(
++                global::Mordhuo.Sim.Fixed.Angle(controller.LastInput.DirX, controller.LastInput.DirY)
++            );
++            dirs[count++] = heading;
++
++            if ((heading & 1) == 1)
++            {
++                dirs[count++] = (heading + 7) & 7;
++                dirs[count++] = (heading + 1) & 7;
++            }
++        }
+ 
+-        foreach (var item in m.Map.GetItemsAt(x, y))
++        for (var i = 0; i < count; i++)
+         {
+-            if (item.Z + item.ItemData.Height > m.Z &&
+-                m.Z + 16 > item.Z && item is BaseDoor && m.CanSee(item) && m.InLOS(item))
++            var x = m.X;
++            var y = m.Y;
++
++            CalcMoves.Offset((Direction)dirs[i], ref x, ref y);
++
++            foreach (var item in m.Map.GetItemsAt(x, y))
+             {
+-                m.SendLocalizedMessage(500024); // Opening door...
+-                item.OnDoubleClick(m);
++                // Beside the facing, only a shut door: an open one swung there would be shut in their face.
++                if (item.Z + item.ItemData.Height > m.Z &&
++                    m.Z + 16 > item.Z && item is BaseDoor door && (i == 0 || !door.Open) && m.CanSee(item) &&
++                    m.InLOS(item))
++                {
++                    m.SendLocalizedMessage(500024); // Opening door...
++                    item.OnDoubleClick(m);
+ 
+-                break;
++                    return;
++                }
+             }
+         }
+     }
 diff --git a/Projects/UOContent/Items/Containers/Container.cs b/Projects/UOContent/Items/Containers/Container.cs
 index 77620db3c..c2d963dfb 100644
 --- a/Projects/UOContent/Items/Containers/Container.cs
@@ -88409,6 +88473,23 @@ index d3f666530..c4d52d954 100644
              var mana = ScaleMana(GetMana());
  
              if (Caster.Deleted || !Caster.Alive || Caster.Spell != this || State != SpellState.Sequencing)
+diff --git a/Projects/UOContent/Spells/Base/SpellHelper.cs b/Projects/UOContent/Spells/Base/SpellHelper.cs
+index 537c56f1d..2dab541c8 100644
+--- a/Projects/UOContent/Spells/Base/SpellHelper.cs
++++ b/Projects/UOContent/Spells/Base/SpellHelper.cs
+@@ -465,7 +465,11 @@ public static bool ValidIndirectTarget(Mobile from, Mobile to)
+                 }
+             }
+ 
+-            return bcTarg?.Controlled == false && bcTarg.InitialInnocent ||
++            // MORDHUO: area spells and fields reach innocent NPCs too (Captain, 2026-10-23: "NPCs should be
++            // vuln to all spells"); harming one is a crime as any blow is. Innocent players and others' pets
++            // and summons stay out of reach, as in UO.
++            return bcTarg is { Controlled: false, Summoned: false } ||
++                   bcTarg?.Controlled == false && bcTarg.InitialInnocent ||
+                    Notoriety.Compute(from, to) != Notoriety.Innocent || from.Murderer;
+         }
+ 
 diff --git a/Projects/UOContent/Spells/First/MagicArrow.cs b/Projects/UOContent/Spells/First/MagicArrow.cs
 index ad22a5d10..cd7dc8069 100644
 --- a/Projects/UOContent/Spells/First/MagicArrow.cs

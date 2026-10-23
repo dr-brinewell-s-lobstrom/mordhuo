@@ -108,6 +108,14 @@ public sealed class MovementParams
 
     public int MountCrashShare { get; set; } = 900;
 
+    /// <summary>
+    ///     1: a crash is judged on the speed into what was hit, the share of the velocity the wall took
+    ///     away, so a mount meeting a wall at a slant glances off and slides along it; at a full gallop,
+    ///     only within about 18° of head-on is a crash (volto, 2026-10-23). 0: on the whole speed, any
+    ///     contact at a gallop.
+    /// </summary>
+    public int MountCrashOnImpact { get; set; } = 1;
+
     /// <summary>A couched lance makes the mount turn this many times slower, per mille (4000: 8 s a circle standing, 20 s at gallop).</summary>
     public int MountCouchTurnFactor { get; set; } = 4000;
 
@@ -127,7 +135,7 @@ public sealed class MovementParams
         FacingHysteresisDegrees, MinFacingSpeed, BackpedalModifier, SprintConeDegrees, SwingMoveModifier,
         BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost, MountSpeedModifier, MountSprintMs,
         MountTurnStillMs, MountTurnGallopMs, MountCrashMs, MountCrashShare, MountCouchTurnFactor,
-        MountBrakingDecel, MountFriction
+        MountBrakingDecel, MountFriction, MountCrashOnImpact
     ];
 
     public static MovementParams FromArray(int[] v) =>
@@ -166,10 +174,13 @@ public sealed class MovementParams
 
             // A server from before the gallop's skid brakes a mount as on foot.
             MountBrakingDecel = v.Length > 24 ? v[24] : 0,
-            MountFriction = v.Length > 25 ? v[25] : 0
+            MountFriction = v.Length > 25 ? v[25] : 0,
+
+            // A server from before glancing blows off walls crashes on the whole speed.
+            MountCrashOnImpact = v.Length > 26 ? v[26] : 0
         };
 
-    public const int ArrayLength = 26;
+    public const int ArrayLength = 27;
 }
 
 /// <summary>MovementParams converted once to per-tick fixed-point values.</summary>
@@ -204,6 +215,7 @@ public readonly struct TickParams
     public readonly int MountTurnGallopMs;
     public readonly int MountCrashTicks;
     public readonly int MountCrashShare; // per mille of the walk-to-gallop span
+    public readonly bool MountCrashOnImpact; // judged on the speed into the wall, not the whole speed
     public readonly int MountCouchTurnFactor; // per mille
 
     // A ridden mount's braking above its walk with no input (0: on foot's).
@@ -219,6 +231,7 @@ public readonly struct TickParams
         MountTurnGallopMs = Math.Max(MountTurnStillMs, p.MountTurnGallopMs);
         MountCrashTicks = (int)Math.Max(0, ((long)p.MountCrashMs * Fixed.TicksPerSecond + 500) / 1000);
         MountCrashShare = p.MountCrashShare;
+        MountCrashOnImpact = p.MountCrashOnImpact != 0;
         MountCouchTurnFactor = Math.Max(1000, p.MountCouchTurnFactor);
         long t = Fixed.TicksPerSecond;
         WalkSpeed = p.WalkSpeed * Fixed.One / (1000 * t);

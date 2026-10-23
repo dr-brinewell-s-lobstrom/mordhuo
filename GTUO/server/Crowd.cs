@@ -201,6 +201,11 @@ public static class Crowd
     // CantWalk); for the step, it may.
     private static bool Shift(Mobile npc, Direction c)
     {
+        if (npc.Frozen || npc.Paralyzed)
+        {
+            return false;
+        }
+
         var cantWalk = npc.CantWalk;
         npc.CantWalk = false;
 

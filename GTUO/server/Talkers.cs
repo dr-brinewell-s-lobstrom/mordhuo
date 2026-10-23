@@ -682,6 +682,11 @@ public static partial class Talkers
 
     private static bool StepToward(Mobile npc, Point3D goal)
     {
+        if (npc.Frozen || npc.Paralyzed)
+        {
+            return false;
+        }
+
         var cantWalk = npc.CantWalk;
         npc.CantWalk = false;
 
@@ -747,7 +752,7 @@ public static partial class Talkers
             return;
         }
 
-        if (now - t.NextFleeStep < 0 || MordhuoCombat.IsDown(npc) || npc.Frozen)
+        if (now - t.NextFleeStep < 0 || MordhuoCombat.IsDown(npc) || npc.Frozen || npc.Paralyzed)
         {
             return;
         }
