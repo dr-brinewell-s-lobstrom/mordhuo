@@ -1,0 +1,566 @@
+{
+  "Director": {
+    "Enabled": true,
+    "PerPlayer": 100,
+    "MaxWalkers": 1200,
+    "NearTiles": 24,
+    "ViewTiles": 18,
+    "SpawnMinTiles": 19,
+    "SpawnMaxTiles": 30,
+    "SpawnPerSecond": 10,
+    "RageFactor": 0.1,
+    "RetireUnseenSeconds": 45,
+    "IdleMinutes": 5,
+    "StepMinMs": 380,
+    "StepMaxMs": 520,
+    "LingerMinSeconds": 6,
+    "LingerMaxSeconds": 40,
+    "GoHomeChance": 0.35,
+    "ErrandNearTiles": 45,
+    "GoldMin": 2,
+    "GoldMax": 30,
+    "StopForPlayerTiles": 3,
+    "ResumeTiles": 4,
+    "StopMaxSeconds": 12,
+    "StopIgnoreSeconds": 30,
+    "PushMounted": true,
+    "PushOnFoot": true,
+    "PushChainDepth": 4,
+    "PushedPauseMs": 800,
+    "PushGapMs": 250,
+    "BusyTalkingMs": 8000,
+    "ArriveTiles": 2,
+    "ChatEnabled": true,
+    "ChatChance": 0.25,
+    "MaxChats": 3,
+    "ChatRangeTiles": 2,
+    "ChatCooldownSeconds": 90,
+    "ChatMinLines": 3,
+    "ChatMaxLines": 6,
+    "MuggersEnabled": true,
+    "MaxMuggers": 4,
+    "MuggingEveryMinSeconds": 90,
+    "MuggingEveryMaxSeconds": 240,
+    "MuggerGoldPercent": 10,
+    "MuggerItemsMin": 1,
+    "MuggerItemsMax": 2
+  },
+  "Defaults": {
+    "Rules": "You may not choose shove_and_leave.",
+    "Attacked": [
+      "Help! Guards! Help!",
+      "Get away from me!",
+      "Somebody help!",
+      "Leave me be!"
+    ],
+    "Fillers": [
+      "Hm?",
+      "Eh? One moment...",
+      "Let me think..."
+    ],
+    "GiveUp": [
+      "Sorry, my mind's elsewhere.",
+      "Forgive me, I've lost my thread."
+    ],
+    "Busy": [
+      "Just a moment, I'm speaking with someone."
+    ],
+    "Fallback": [
+      "Sorry, I'm on my way to {place}.",
+      "Can't stop long, I'm off to {place}."
+    ],
+    "Router": {
+      "greet": [
+        "Good day.",
+        "Hello there.",
+        "Well met."
+      ],
+      "farewell": [
+        "Good day to you.",
+        "Farewell."
+      ],
+      "name": [
+        "{name}. And you?",
+        "I'm {name}."
+      ],
+      "going": [
+        "To {place}.",
+        "Off to {place}, as it happens."
+      ],
+      "thanks": [
+        "You're welcome.",
+        "Think nothing of it."
+      ]
+    }
+  },
+  "Types": [
+    {
+      "Id": "baker_hand",
+      "Title": "the baker's hand",
+      "Weight": 3,
+      "FemaleChance": 0.6,
+      "Reaction": "meek",
+      "Weapons": ["Cleaver", "ButcherKnife", "Club"],
+      "Places": {
+        "bakery": 4,
+        "provisioner": 3,
+        "inn": 1
+      },
+      "Card": "{name}, who works the ovens at a Britain bakery. Floury, early to rise, cheerful. Speaks simply, no thee or thou. Reaction to trouble: meek.",
+      "Outfit": [
+        "Shirt|FancyShirt@plain",
+        "HalfApron|FullApron@plain",
+        "LongPants|ShortPants@neutral",
+        "Shoes@neutral"
+      ],
+      "OutfitFemale": [
+        "PlainDress@neutral",
+        "HalfApron|FullApron@plain",
+        "Shoes|Sandals@neutral"
+      ]
+    },
+    {
+      "Id": "smith_apprentice",
+      "Title": "the apprentice smith",
+      "Weight": 3,
+      "FemaleChance": 0.2,
+      "Reaction": "hold",
+      "Weapons": ["Mace", "HammerPick", "Club"],
+      "Places": {
+        "smithy": 5,
+        "provisioner": 1,
+        "tavern": 2,
+        "miners_hall": 1
+      },
+      "Card": "{name}, an apprentice at one of Britain's smithies. Sooty, strong, proud of the work, a little blunt. Speaks plainly. Reaction to trouble: stands firm.",
+      "Outfit": [
+        "Shirt@neutral",
+        "FullApron@neutral",
+        "LongPants@neutral",
+        "Boots@neutral"
+      ],
+      "OutfitFemale": [
+        "Shirt@neutral",
+        "FullApron@neutral",
+        "Skirt|LongPants@neutral",
+        "Boots@neutral"
+      ]
+    },
+    {
+      "Id": "tailor_hand",
+      "Title": "the seamstress",
+      "TitleMale": "the tailor's hand",
+      "Weight": 2,
+      "FemaleChance": 0.7,
+      "Reaction": "meek",
+      "Weapons": ["Dagger", "SkinningKnife"],
+      "Places": {
+        "tailor": 5,
+        "tanner": 2,
+        "provisioner": 1,
+        "bank": 1
+      },
+      "Card": "{name}, who sews for a Britain tailor. Neat, observant, notices everyone's clothes. Speaks politely. Reaction to trouble: meek.",
+      "Outfit": [
+        "FancyShirt@dyed",
+        "LongPants@dyed",
+        "Shoes@neutral",
+        "BodySash@dyed?40"
+      ],
+      "OutfitFemale": [
+        "FancyDress|PlainDress@dyed",
+        "Shoes|Sandals@neutral",
+        "BodySash@dyed?40"
+      ]
+    },
+    {
+      "Id": "merchant",
+      "Title": "the merchant",
+      "Weight": 3,
+      "FemaleChance": 0.4,
+      "Reaction": "meek",
+      "Weapons": ["Dagger", "Kryss", "Club"],
+      "Places": {
+        "bank": 5,
+        "merchants_hall": 3,
+        "docks": 2,
+        "jeweler": 1,
+        "inn": 1
+      },
+      "Card": "{name}, a trader in cloth and spice who does business in Britain. Shrewd, talkative, always counting. Speaks well. Reaction to trouble: meek, and worried for the purse.",
+      "Outfit": [
+        "FancyShirt@dyed",
+        "Doublet|Surcoat@dyed",
+        "LongPants@neutral",
+        "Boots|ThighBoots@neutral",
+        "FeatheredHat|WideBrimHat@dyed?50"
+      ],
+      "OutfitFemale": [
+        "FancyDress@dyed",
+        "Cloak@dyed?50",
+        "Boots@neutral",
+        "FeatheredHat@dyed?40"
+      ]
+    },
+    {
+      "Id": "dockhand",
+      "Title": "the dockhand",
+      "Weight": 3,
+      "FemaleChance": 0.15,
+      "Reaction": "hold",
+      "Weapons": ["Club", "Hatchet", "Cutlass"],
+      "Places": {
+        "docks": 6,
+        "tavern": 3,
+        "provisioner": 1
+      },
+      "Card": "{name}, who hauls cargo on Britain's docks. Rough-handed, tired, quick to joke and quick to temper. Speaks roughly but honestly. Reaction to trouble: stands firm.",
+      "Outfit": [
+        "Shirt@neutral",
+        "ShortPants|LongPants@neutral",
+        "Bandana|SkullCap@dyed?50",
+        "Shoes|Boots@neutral?70"
+      ],
+      "OutfitFemale": [
+        "Shirt@neutral",
+        "Skirt|ShortPants@neutral",
+        "Bandana@dyed?60",
+        "Sandals@neutral"
+      ]
+    },
+    {
+      "Id": "sailor",
+      "Title": "the sailor",
+      "Weight": 2,
+      "FemaleChance": 0.2,
+      "Reaction": "hold",
+      "Weapons": ["Cutlass", "Dagger", "Club"],
+      "Places": {
+        "docks": 5,
+        "tavern": 4,
+        "inn": 2,
+        "bank": 1
+      },
+      "Card": "{name}, a sailor ashore in Britain between voyages. Weathered, fond of tall tales about the sea and Buccaneer's Den. Speaks freely. Reaction to trouble: stands firm.",
+      "Outfit": [
+        "FancyShirt|Shirt@dyed",
+        "ShortPants@dyed",
+        "TricorneHat|Bandana@dyed?60",
+        "Boots|ThighBoots@neutral"
+      ],
+      "OutfitFemale": [
+        "FancyShirt@dyed",
+        "Skirt|ShortPants@dyed",
+        "Bandana@dyed?60",
+        "Boots@neutral"
+      ]
+    },
+    {
+      "Id": "fisherman",
+      "Title": "the fisherman",
+      "TitleFemale": "the fisherwoman",
+      "Weight": 2,
+      "FemaleChance": 0.25,
+      "Reaction": "meek",
+      "Weapons": ["SkinningKnife", "Dagger", "ButcherKnife"],
+      "Places": {
+        "docks": 5,
+        "provisioner": 2,
+        "tavern": 2
+      },
+      "Card": "{name}, who fishes the waters off Britain. Patient, quiet, smells of the sea, knows the weather. Speaks slowly. Reaction to trouble: meek.",
+      "Outfit": [
+        "Shirt@neutral",
+        "ShortPants@neutral",
+        "StrawHat|FloppyHat@neutral?70",
+        "Sandals|Shoes@neutral"
+      ],
+      "OutfitFemale": [
+        "PlainDress@neutral",
+        "StrawHat@neutral?60",
+        "Sandals@neutral"
+      ]
+    },
+    {
+      "Id": "noble",
+      "Title": "the noble",
+      "Weight": 1,
+      "FemaleChance": 0.5,
+      "Reaction": "meek",
+      "Weapons": ["Kryss", "Longsword", "Dagger"],
+      "Places": {
+        "bank": 4,
+        "jeweler": 3,
+        "tailor": 2,
+        "bard_hall": 2,
+        "inn": 1
+      },
+      "Card": "{name}, of a minor noble house of Britain, close to Lord British's court. Proud, courteous when it suits, bored by commoners. Speaks formally. Reaction to trouble: meek, and outraged.",
+      "Outfit": [
+        "FancyShirt@dyed",
+        "Surcoat|Doublet@dyed",
+        "LongPants@dyed",
+        "ThighBoots|Boots@neutral",
+        "Cloak@dyed?60"
+      ],
+      "OutfitFemale": [
+        "FancyDress@dyed",
+        "Cloak@dyed?60",
+        "Boots@neutral",
+        "FeatheredHat@dyed?40"
+      ]
+    },
+    {
+      "Id": "servant",
+      "Title": "the servant",
+      "Weight": 2,
+      "FemaleChance": 0.6,
+      "Reaction": "meek",
+      "Weapons": ["Dagger", "ButcherKnife", "Club"],
+      "Places": {
+        "provisioner": 3,
+        "butcher": 3,
+        "bakery": 3,
+        "tailor": 1,
+        "healer": 1
+      },
+      "Card": "{name}, a servant in a noble household of Britain, out on the household's errands. Hurried, careful, knows all the gossip below stairs. Speaks humbly. Reaction to trouble: meek.",
+      "Outfit": [
+        "Shirt@plain",
+        "Tunic@dyed?50",
+        "LongPants@neutral",
+        "Shoes@neutral"
+      ],
+      "OutfitFemale": [
+        "PlainDress@dyed",
+        "HalfApron@plain",
+        "Shoes@neutral",
+        "Bonnet@plain?40"
+      ]
+    },
+    {
+      "Id": "scholar",
+      "Title": "the scholar",
+      "Weight": 1,
+      "FemaleChance": 0.5,
+      "Reaction": "meek",
+      "Weapons": ["QuarterStaff", "GnarledStaff", "Dagger"],
+      "Places": {
+        "mage_shop": 6,
+        "healer": 1,
+        "inn": 1
+      },
+      "Card": "{name}, a student of the arcane, reading at Britain's libraries and mage shops. Curious, absent-minded, eager to explain. Speaks carefully. Reaction to trouble: meek.",
+      "Outfit": [
+        "Robe@dyed",
+        "Sandals|Shoes@neutral",
+        "WizardsHat@dyed?30"
+      ],
+      "OutfitFemale": [
+        "Robe@dyed",
+        "Sandals|Shoes@neutral",
+        "WizardsHat@dyed?30"
+      ]
+    },
+    {
+      "Id": "healer_acolyte",
+      "Title": "the acolyte",
+      "Weight": 1,
+      "FemaleChance": 0.6,
+      "Reaction": "meek",
+      "Weapons": ["QuarterStaff", "GnarledStaff", "Club"],
+      "Places": {
+        "healer": 6,
+        "graveyard": 1,
+        "provisioner": 1
+      },
+      "Card": "{name}, an acolyte serving the healers of Britain. Gentle, earnest, worried about everyone's health. Speaks kindly. Reaction to trouble: meek.",
+      "Outfit": [
+        "Robe@plain",
+        "Sandals@neutral"
+      ],
+      "OutfitFemale": [
+        "Robe@plain",
+        "Sandals@neutral"
+      ]
+    },
+    {
+      "Id": "farmer",
+      "Title": "the farmer",
+      "Weight": 2,
+      "FemaleChance": 0.4,
+      "Reaction": "hold",
+      "Weapons": ["Pitchfork", "ShepherdsCrook", "Hatchet", "Club"],
+      "Places": {
+        "field": 4,
+        "provisioner": 3,
+        "stables": 2,
+        "tavern": 1
+      },
+      "Card": "{name}, who farms the fields west of Britain and comes in to sell and buy. Plain, practical, talks of weather and crops. Speaks plainly. Reaction to trouble: stands firm.",
+      "Outfit": [
+        "Shirt@neutral",
+        "LongPants|ShortPants@neutral",
+        "StrawHat|WideBrimHat@neutral?70",
+        "Boots@neutral"
+      ],
+      "OutfitFemale": [
+        "PlainDress@neutral",
+        "HalfApron@neutral?50",
+        "StrawHat@neutral?60",
+        "Boots|Shoes@neutral"
+      ]
+    },
+    {
+      "Id": "minstrel",
+      "Title": "the minstrel",
+      "Weight": 1,
+      "FemaleChance": 0.5,
+      "Reaction": "meek",
+      "Weapons": ["Dagger", "QuarterStaff"],
+      "Places": {
+        "bard_hall": 4,
+        "tavern": 4,
+        "inn": 2
+      },
+      "Card": "{name}, a wandering minstrel playing Britain's taverns. Charming, vain, loves an audience and a rumour. Speaks with flourish. Reaction to trouble: meek.",
+      "Outfit": [
+        "FancyShirt@dyed",
+        "Doublet@dyed",
+        "LongPants@dyed",
+        "Boots@neutral",
+        "FeatheredHat|JesterHat@dyed?60"
+      ],
+      "OutfitFemale": [
+        "FancyDress@dyed",
+        "Boots@neutral",
+        "FeatheredHat@dyed?60"
+      ]
+    },
+    {
+      "Id": "gossip",
+      "Title": "the townswoman",
+      "TitleMale": "the townsman",
+      "Weight": 3,
+      "FemaleChance": 0.6,
+      "Reaction": "meek",
+      "Weapons": ["Dagger", "ButcherKnife", "Club"],
+      "Places": {
+        "provisioner": 2,
+        "bakery": 2,
+        "butcher": 2,
+        "tailor": 1,
+        "bank": 1,
+        "healer": 1,
+        "inn": 1
+      },
+      "Card": "{name}, who has lived in Britain all their life and knows everyone's business. Nosy, friendly, full of rumour. Speaks freely. Reaction to trouble: meek.",
+      "Outfit": [
+        "Shirt|FancyShirt@dyed",
+        "LongPants@neutral",
+        "Shoes@neutral"
+      ],
+      "OutfitFemale": [
+        "PlainDress|Skirt@dyed",
+        "Shirt@plain?30",
+        "Shoes|Sandals@neutral",
+        "Bonnet@dyed?30"
+      ]
+    },
+    {
+      "Id": "drunk",
+      "Title": "the drunkard",
+      "Weight": 1,
+      "FemaleChance": 0.2,
+      "Reaction": "meek",
+      "Weapons": ["Club", "Dagger"],
+      "Places": {
+        "tavern": 6,
+        "inn": 2
+      },
+      "Card": "{name}, a Britain regular of every tavern, usually a little drunk. Rambling, sentimental, says odd things. Speaks loosely. Reaction to trouble: meek.",
+      "Outfit": [
+        "Shirt@neutral",
+        "LongPants|ShortPants@neutral",
+        "Shoes@neutral?60"
+      ],
+      "OutfitFemale": [
+        "PlainDress@neutral",
+        "Sandals@neutral?60"
+      ]
+    },
+    {
+      "Id": "beggar",
+      "Title": "the beggar",
+      "Weight": 1,
+      "FemaleChance": 0.4,
+      "Reaction": "meek",
+      "Weapons": ["Club", "ShepherdsCrook", "Dagger"],
+      "Places": {
+        "bank": 3,
+        "tavern": 2,
+        "healer": 2,
+        "inn": 1
+      },
+      "Card": "{name}, one of Britain's poor, begging by the bank and the taverns. Ragged, humble, sharp-eyed, sees everything on the street. Speaks humbly. Reaction to trouble: meek.",
+      "Outfit": [
+        "Shirt@neutral",
+        "ShortPants@neutral"
+      ],
+      "OutfitFemale": [
+        "PlainDress@neutral"
+      ]
+    },
+    {
+      "Id": "off_duty_watch",
+      "Title": "the watchman",
+      "Weight": 1,
+      "FemaleChance": 0.2,
+      "Reaction": "hold",
+      "Weapons": ["Broadsword", "Mace", "Longsword", "ShortSpear"],
+      "Places": {
+        "tavern": 4,
+        "inn": 2,
+        "smithy": 1,
+        "bank": 1
+      },
+      "Card": "{name}, one of Britain's town watch, off duty. Gruff, watchful even at ease, dislikes trouble-makers. Speaks curtly. Reaction to trouble: stands firm.",
+      "Outfit": [
+        "Shirt@neutral",
+        "Tunic|Surcoat@dyed",
+        "LongPants@neutral",
+        "Boots@neutral"
+      ],
+      "OutfitFemale": [
+        "Shirt@neutral",
+        "Tunic@dyed",
+        "LongPants@neutral",
+        "Boots@neutral"
+      ]
+    },
+    {
+      "Id": "cutpurse",
+      "Title": "the cutpurse",
+      "Weight": 0,
+      "FemaleChance": 0.25,
+      "Reaction": "meek",
+      "Weapons": ["Dagger", "Kryss"],
+      "Places": {},
+      "Card": "{name}, a cutpurse working the crowds of Britain. Quick, shifty, all smiles until the purse is in hand. Speaks fast and low. Reaction to trouble: meek.",
+      "Outfit": [
+        "Shirt@neutral",
+        "LongPants|ShortPants@neutral",
+        "Cloak@neutral?50",
+        "SkullCap|Bandana@neutral?60",
+        "Shoes|Boots@neutral"
+      ],
+      "OutfitFemale": [
+        "Shirt@neutral",
+        "Skirt|LongPants@neutral",
+        "Cloak@neutral?50",
+        "Bandana@neutral?60",
+        "Shoes@neutral"
+      ]
+    }
+  ]
+}

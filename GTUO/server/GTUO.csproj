@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    GTUO.dll: the living town, as a ModernUO content assembly of its own (GTUO.md 3a). It references the
+    MORDHUO fork's Server and UOContent without being part of them: MORDHUO runs without it, and it is
+    enabled by listing GTUO.dll in Distribution/Data/assemblies.json after UOContent.dll.
+
+    Builds into the fork's Distribution/Assemblies, and installs config/ into
+    Distribution/Configuration/GTUO/ (relative paths, MORDHUO Directive 7).
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <LangVersion>14</LangVersion>
+        <RootNamespace>Server.Gtuo</RootNamespace>
+        <AssemblyName>GTUO</AssemblyName>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <Nullable>disable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <Distribution>$(MSBuildThisFileDirectory)..\..\repos\ModernUO\Distribution</Distribution>
+        <OutDir>$(Distribution)\Assemblies</OutDir>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    </PropertyGroup>
+
+    <!--
+        The fork as built (Distribution/), not its projects: the build's intermediate folders differ by OS
+        (the droplet builds for linux-x64, and its obj/ has no plain ref/ for GTUO to find; 2026-10-17),
+        while Distribution/ holds the same assemblies everywhere. Build the fork first.
+    -->
+    <ItemGroup>
+        <Reference Include="Server" HintPath="$(Distribution)\Server.dll" Private="false" />
+        <Reference Include="Logger" HintPath="$(Distribution)\Logger.dll" Private="false" />
+        <Reference Include="ModernUO.Serialization.Annotations" HintPath="$(Distribution)\ModernUO.Serialization.Annotations.dll" Private="false" />
+        <Reference Include="CommunityToolkit.HighPerformance" HintPath="$(Distribution)\CommunityToolkit.HighPerformance.dll" Private="false" />
+        <Reference Include="Serilog" HintPath="$(Distribution)\Serilog.dll" Private="false" />
+        <Reference Include="UOContent" HintPath="$(Distribution)\Assemblies\UOContent.dll" Private="false" />
+        <Reference Include="Mordhuo.Sim" HintPath="$(Distribution)\Assemblies\Mordhuo.Sim.dll" Private="false" />
+    </ItemGroup>
+
+    <!-- Server-side settings and personas, installed beside the fork's own configuration. -->
+    <Target Name="InstallGtuoConfig" AfterTargets="Build">
+        <ItemGroup>
+            <GtuoConfig Include="..\config\**\*" />
+        </ItemGroup>
+        <Copy SourceFiles="@(GtuoConfig)" DestinationFiles="@(GtuoConfig->'$(Distribution)\Configuration\GTUO\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    </Target>
+</Project>

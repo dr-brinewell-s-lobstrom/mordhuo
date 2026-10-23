@@ -25,6 +25,13 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
 - **Faithful look:** UO's own animations, timed by the server so every client sees the same
   swing.
 
+And **GTUO**, the living town: Britain's streets filled with townsfolk going about their errands,
+who talk back in character (answered live by a small local language model, if you run one), keep
+their own tempers, fight, flee and gossip, and remember you. See *GTUO* below.
+
+MORDHUO is the codename for the combat and movement, GTUO for the town; it's one project. GTUO
+builds on MORDHUO and can be left out (`-NoGtuo`); MORDHUO runs the same without it.
+
 ## Shard rules
 
 What MORDHUO changes from classic UO, beyond the combat above:
@@ -71,8 +78,9 @@ Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGai
 `mordhuo.groundDecayMinutes`), read at startup.
 
 It's a set of patches on top of [ModernUO](https://github.com/modernuo/ModernUO) (server) and
-[ClassicUO](https://github.com/ClassicUO/ClassicUO) (client), plus a small shared movement library.
-This repository holds **only those changes**. The installer fetches both projects at the commits
+[ClassicUO](https://github.com/ClassicUO/ClassicUO) (client), plus a small shared movement library
+and GTUO, a server assembly of its own beside ModernUO's content. This repository holds **only
+those changes**. The installer fetches both projects at the commits
 the patches were made against and applies them. No game data is included: you need your own
 Ultima Online client.
 
@@ -109,9 +117,10 @@ The installer:
 2. clones ModernUO and ClassicUO into `repos\`, each on a `mordhuo` branch at the tested commit
    (`patches\upstream.json`)
 3. applies `patches\modernuo` and `patches\classicuo` with `git am`
-4. builds the server and the client (a few minutes the first time)
+4. builds the server, GTUO and the client (a few minutes the first time)
 5. writes a local configuration from `config\`: server on `127.0.0.1:2593`, Felucca only,
-   pre-T2A rules, the client pointed at your data and at the local server
+   pre-T2A rules, the client pointed at your data and at the local server, and GTUO switched on
+   (listed in `repos\ModernUO\Distribution\Data\assemblies.json`); `-NoGtuo` leaves it off
 
 Your own ModernUO or ClassicUO setups elsewhere are left untouched. To reinstall or update,
 delete `repos\` and run the installer again. Back up `repos\ModernUO\Distribution\Saves` first if
@@ -220,6 +229,47 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
 - **Frontal stops.** A long weapon landing from ahead on a charging horse stops it dead; it rears.
 - **Knockdowns** lie you on the ground for a second before you get up.
 
+## GTUO
+
+GTUO fills Britain with townsfolk, Felucca only for now. Nothing to set up: once the server runs
+with GTUO on, walk into town.
+
+- **The crowd.** The Director makes townsfolk just out of sight of each player, already on their
+  way somewhere, walking baked routes between Britain's shops, banks, inns and gates, and sends
+  them home once nobody has seen them for a while. Nobody watching, nothing runs: ghosts and
+  players who haven't moved in 5 minutes don't count.
+- **Talk to them.** Say something near a townsperson and they stop and answer, in character, from
+  500 of Britain's people with homes, trades, families and gossip; they remember what you told
+  them. Shopkeepers talk too and still trade on `vendor buy`. Ask the way and they walk you there.
+- **Their lives.** Every townsperson has a temper and nerve: insult one and they may swing at you,
+  attack one and they cry for help, the timid run, the bold pile in, and kill one in front of a
+  crowd and you may meet a mob. Muggers knock you down, take gold and an item or two, and run;
+  witnesses chase them. Half carry a weapon of their trade; what they carry is lootable.
+- **Thrones.** Hold Lord British's throne room for a minute and set a tax on all vendor trade, paid
+  to your bank; Lord Blackthorn's takes a cut of every mugging. The town talks of whoever holds them.
+
+**Voices** are optional. Without them, townsfolk answer from their scripted lines. With them, a
+small model answers every conversation live, in under a second on a mid-range GPU:
+
+1. Get [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` and the model
+   `GTUO/llama/voice.json` names (Qwen3.5-4B, Q4_K_M GGUF).
+2. Write `GTUO/llama/voice.local.json` with their paths:
+   `{ "llama_server": "D:/llama.cpp/llama-server.exe", "models_dir": "D:/models" }`.
+3. Run `python -I GTUO/llama/serve.py` (the model) and `python -I GTUO/llama/broker.py` (the link
+   to the server), each in its own window. The broker connects to the server's voice port,
+   `127.0.0.1:2597`, and reconnects by itself. It writes what townsfolk heard and said to
+   `GTUO/llama/logs/`.
+
+The model can't run anything: llama-server's tools and web UI are off, and every answer is checked
+before a townsperson acts on it. Players never see that a model is involved, and with it off,
+nothing tells them so.
+
+**Staff commands** (GameMaster): `[Gtuo` opens a panel of every crowd, fight, temper and talk
+setting with live sliders; `[GtuoDirector` reports on the crowd (`on`, `off`, `clear`);
+`[GtuoTrace` shows what a townsperson did and why; `[GtuoTemper`, `[GtuoThrones`, `[GtuoStatus`,
+`[GtuoTalker <persona>` (place a persona townsperson), `[GtuoReload`. Its settings live in
+`repos\ModernUO\Distribution\Configuration\GTUO\`, installed from `GTUO/config/` by its build.
+
 ## Monitoring panel
 
 ```powershell
@@ -287,6 +337,11 @@ files in `config/` into place, replacing `{{UO_DIR}}` and `{{CLIENT_VERSION}}`:
 - `modernuo.json` and `expansion.json` go to `repos/ModernUO/Distribution/Configuration/`.
 - `settings.json` goes to `repos/ClassicUO/bin/Release/net10.0/`.
 
+For GTUO, after the server: `dotnet build GTUO/server/GTUO.csproj -c Release` (it builds into
+`repos/ModernUO/Distribution/Assemblies/` and copies `GTUO/config/` beside the server's
+configuration), then add `"GTUO.dll"` after `"UOContent.dll"` in
+`repos/ModernUO/Distribution/Data/assemblies.json`.
+
 ## Troubleshooting
 
 - **Movement is refused or rubber-bands near some buildings.** Your UO folder may hold both an old
@@ -303,6 +358,9 @@ files in `config/` into place, replacing `{{UO_DIR}}` and `{{CLIENT_VERSION}}`:
   to
 - **`sim/`**: The shared movement library (`Mordhuo.Sim`) and its checker (`dotnet run --project
   sim/Mordhuo.Sim.Check`)
+- **`GTUO/`**: The living town. `server/` (`GTUO.dll`), `config/` (settings, Britain's places and
+  people, personas, thrones), `llama/` (the voice tier: model server, broker, prompts, the
+  benchmark), `corpus/` (generating Britain's people), `tools/places.py` (Britain's places)
 - **`config/`**: Configuration templates the installer fills in
 - **`tools/`**: `combatpanel.py` (monitoring panel), `weapontable.py`, `mordhauprofiles.py`
   (rebuilds the weapon defaults from Mordhau's community weapon-stats sheet, saved as CSV),
@@ -316,6 +374,7 @@ files in `config/` into place, replacing `{{UO_DIR}}` and `{{CLIENT_VERSION}}`:
 - **ClassicUO patch** (`patches/classicuo`): BSD-2-Clause, as a modification of ClassicUO
   (`patches/classicuo/LICENSE.md`).
 - **`sim/`**: MIT (`sim/LICENSE`), so it can be built into both.
+- **`GTUO/`**: GPL-3.0, as the rest of the repository (it builds on ModernUO's).
 - **Credits.** ModernUO and ClassicUO are the work of their teams. The combat is modelled on
   **Mordhau** by Triternion, with timings and costs taken from Mordhau's weapon values (the
   community weapon-stats sheet and measurements in play). MORDHUO is not affiliated with or

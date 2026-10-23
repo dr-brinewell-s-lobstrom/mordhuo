@@ -1,0 +1,21 @@
+{
+  "_comment": "GTUO's voice tier, on the machine with the GPU (GTUO.md 7.6, 7.9): the model server serve.py starts, and the broker that links it to the game server. Settings as G0b settled them (11a). This machine's paths go in voice.local.json beside it (git-ignored; its keys replace these).",
+  "llama_server": "llama-server",
+  "models_dir": "models",
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "sampling": {
+    "temperature": 0.7,
+    "top_p": 0.8,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 1.5
+  },
+  "qwen_thinking_off": true,
+  "port": 8090,
+  "slots": 8,
+  "ctx_per_slot": 4096,
+  "cache_ram_mib": 0,
+  "max_tokens": 80,
+  "game_host": "127.0.0.1",
+  "game_port": 2597
+}

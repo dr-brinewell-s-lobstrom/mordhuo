@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Installs MORDHUO: clones ModernUO and ClassicUO at the tested commits, applies the MORDHUO
-    patches, builds both and writes a local configuration.
+    patches, builds both and GTUO (the living town) and writes a local configuration.
 
 .PARAMETER UODir
     Your Ultima Online Classic client folder (the one holding the .uop/.mul data files).
@@ -13,13 +13,18 @@
 .PARAMETER NoBuild
     Clone, patch and configure only.
 
+.PARAMETER NoGtuo
+    Leave GTUO out: no townsfolk, MORDHUO's combat and movement only. Running the installer again
+    without it turns GTUO back on.
+
 .EXAMPLE
     .\install.ps1 -UODir "C:\Program Files (x86)\Electronic Arts\Ultima Online Classic"
 #>
 param(
     [Parameter(Mandatory = $true)][string]$UODir,
     [string]$ClientVersion,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [switch]$NoGtuo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,6 +116,12 @@ if (-not $NoBuild) {
     try { Run dotnet @('run', '--project', 'Projects/BuildTool/BuildTool.csproj', '--', 'release', 'win', $arch) }
     finally { Pop-Location }
 
+    if (-not $NoGtuo) {
+        # Builds into the server's Distribution\Assemblies and installs GTUO\config beside its configuration.
+        Step 'Building GTUO'
+        Run dotnet @('build', (Join-Path $Root 'GTUO\server\GTUO.csproj'), '-c', 'Release', '-nologo', '-v', 'quiet')
+    }
+
     Step 'Building the client'
     Run dotnet @('build', (Join-Path $classicuo 'src\ClassicUO.Client\ClassicUO.Client.csproj'), '-c', 'Release', '-nologo', '-v', 'quiet')
 }
@@ -138,11 +149,24 @@ Write-Template 'modernuo.json' (Join-Path $serverConfig 'modernuo.json')
 Write-Template 'expansion.json' (Join-Path $serverConfig 'expansion.json')
 Write-Template 'settings.json' (Join-Path $clientDir 'settings.json')
 
+# GTUO is a content assembly of its own: ModernUO loads it when assemblies.json lists it after UOContent.dll.
+$assemblies = Join-Path $modernuo 'Distribution\Data\assemblies.json'
+$gtuoDll = Join-Path $modernuo 'Distribution\Assemblies\GTUO.dll'
+$listed = @((Get-Content $assemblies -Raw | ConvertFrom-Json) | Where-Object { $_ -ne 'GTUO.dll' })
+$gtuoOn = -not $NoGtuo -and (Test-Path $gtuoDll)
+if ($gtuoOn) {
+    $at = [Array]::IndexOf($listed, 'UOContent.dll') + 1
+    $listed = @($listed[0..($at - 1)]) + 'GTUO.dll' + @(if ($at -lt $listed.Count) { $listed[$at..($listed.Count - 1)] })
+}
+$json = "[`n" + (($listed | ForEach-Object { '  "' + $_ + '"' }) -join ",`n") + "`n]`n"
+[IO.File]::WriteAllText($assemblies, $json)
+Write-Host ("GTUO " + $(if ($gtuoOn) { 'on' } else { 'off' }) + " ($assemblies)")
+
 Step 'Done'
 Write-Host @"
 Server: $modernuo\Distribution\ModernUO.exe
         The first start asks you to create the owner (administrator) account.
 Client: $clientDir\cuo.exe
         Start it from its own folder (double-click it in Explorer); log in with that account.
-Then see README.md: Playing.
+Then see README.md: Playing, and GTUO for the townsfolk and their voices.
 "@

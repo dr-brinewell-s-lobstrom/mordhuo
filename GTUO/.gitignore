@@ -1,0 +1,10 @@
+# Build output
+server/obj/
+server/bin/
+__pycache__/
+# llama-server's own logs from benchmark runs: large and reproducible
+llama/results/*/*-server.log
+# The broker's logs: players' words, kept on the voice host only
+llama/logs/
+# This machine's paths (the llama-server binary, the models): voice.local.json, g0b.local.json
+llama/*.local.json

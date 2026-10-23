@@ -1,0 +1,30 @@
+{
+  "ClaimSeconds": 60,
+  "MaxRatePercent": 90,
+  "AnnounceHue": 1161,
+  "Thrones": [
+    {
+      "Id": "british",
+      "Name": "the throne of Britain",
+      "Effect": "trade",
+      "Map": "Felucca",
+      "Rooms": [ { "X1": 1322, "Y1": 1618, "X2": 1350, "Y2": 1632 } ],
+      "ZMin": 45,
+      "ZMax": 75,
+      "Viceroy": { "Name": "Viceroy Aldous", "X": 1326, "Y": 1622, "Z": 55, "Female": false, "Hue": 1153 }
+    },
+    {
+      "Id": "blackthorn",
+      "Name": "the throne of Lord Blackthorn",
+      "Effect": "muggers",
+      "Map": "Felucca",
+      "Rooms": [
+        { "X1": 1530, "Y1": 1414, "X2": 1538, "Y2": 1420 },
+        { "X1": 1539, "Y1": 1415, "X2": 1542, "Y2": 1418 }
+      ],
+      "ZMin": 45,
+      "ZMax": 75,
+      "Viceroy": { "Name": "Viceroy Morwenna", "X": 1534, "Y": 1416, "Z": 55, "Female": true, "Hue": 1109 }
+    }
+  ]
+}

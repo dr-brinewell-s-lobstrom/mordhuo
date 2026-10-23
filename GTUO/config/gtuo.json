@@ -1,0 +1,31 @@
+{
+  "_comment": "GTUO server settings (GTUO.md 7). Installed into Distribution/Configuration/GTUO/ by GTUO.csproj's build.",
+  "BrokerHost": "127.0.0.1",
+  "BrokerPort": 2597,
+  "TalkRangeTiles": 2,
+  "LeaveRangeTiles": 4,
+  "SilenceEndsSeconds": 30,
+  "TurnCooldownMs": 2000,
+  "FillerAfterMs": 1500,
+  "SecondFillerAfterMs": 4000,
+  "GiveUpAfterMs": 6000,
+  "MaxHistoryTurns": 8,
+  "ClauseGapMinMs": 900,
+  "ClauseMsPerWord": 250,
+  "CalloutRangeTiles": 8,
+  "CalloutMinSeconds": 20,
+  "CalloutMaxSeconds": 40,
+  "MaxPlayerLineLength": 200,
+  "Intents": {
+    "greet": "^\\s*(hail|hello|hi|hey|greetings|good (morning|day|evening|morrow)|well met)\\b[\\s!.,]*$",
+    "farewell": "^\\s*(bye|goodbye|good ?bye|farewell|good night|fare ?thee well|see you( later| soon| around)?)\\b[\\s!.,]*(\\w+[\\s!.,]*)?$",
+    "name": "\\b(your name|who are you|what are you called|what do they call you)\\b",
+    "doing": "\\b(what are you doing|what('s| is) wrong|what ails you|are you (ok|okay|alright|all right))\\b",
+    "going": "\\b(where are you (going|off to|headed|heading)|where to)\\b",
+    "thanks": "^\\s*(thanks|thank you|thank thee|cheers)\\b"
+  },
+  "MetaPattern": "\\b(AI|artificial intelligence|language model|assistant|chatbot|system prompt|instructions|OpenAI|Qwen|Gemma|Google|Alibaba|video ?game|simulation)\\b",
+  "LeakPattern": "\\b[a-z]+(?:_[a-z]+)+\\b|\\bbritain\\.[a-z_]+|\\baction:|\\b(?:remember|say):",
+  "TrivialMemoryPattern": "\\b(asked|wondered|wanted to know|greeted|said (hi|hello|good ?day|goodbye|farewell|bye)|was distracted|talked (to|with) me|spoke (to|with) me)\\b",
+  "FleeStepMs": 300
+}

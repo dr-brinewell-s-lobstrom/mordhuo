@@ -1,0 +1,25 @@
+# TALK output (GTUO.md 7.4, 7.10): the action line, the mood line (how the line just heard leaves the
+# townsperson feeling toward its speaker: Tempers.cs), then what is said aloud. All are labelled, so the
+# spoken line is unambiguous. (What to remember is a separate request: prompts/task-remember.md.)
+# Places, quests and steps mirror prompts/vocabulary.md; keep the two in step.
+# A rule continues onto a new line only inside parentheses.
+root   ::= "action: " act "\nmood: " mood "\nsay: " speech
+mood   ::= ( "calm" | "annoyed" | "angry" | "furious" | "afraid" )
+act    ::= ( "none" | "end" | "follow" | "flee" | "call_guards" | "shove_and_leave"
+           | "lead_to " place | "give_quest " quest | "advance_quest " step )
+place  ::= ( "britain.bakery" | "britain.bank_1" | "britain.bank_2" | "britain.bard_hall_1"
+           | "britain.bard_hall_2" | "britain.bowyer" | "britain.butcher" | "britain.carpenter"
+           | "britain.docks_1" | "britain.docks_2" | "britain.docks_3" | "britain.docks_4"
+           | "britain.docks_5" | "britain.field_1" | "britain.field_2" | "britain.field_3"
+           | "britain.field_4" | "britain.field_5" | "britain.graveyard" | "britain.healer"
+           | "britain.inn_1" | "britain.inn_2" | "britain.inn_3" | "britain.jeweler_1"
+           | "britain.jeweler_2" | "britain.mage_shop_1" | "britain.mage_shop_2" | "britain.mage_shop_3"
+           | "britain.mage_shop_4" | "britain.mage_shop_5" | "britain.mage_shop_6" | "britain.merchants_hall_1"
+           | "britain.merchants_hall_2" | "britain.miners_hall" | "britain.provisioner_1" | "britain.provisioner_2"
+           | "britain.smithy_1" | "britain.smithy_2" | "britain.smithy_3" | "britain.smithy_4"
+           | "britain.stables_1" | "britain.stables_2" | "britain.tailor_1" | "britain.tailor_2"
+           | "britain.tailor_3" | "britain.tanner" | "britain.tavern_1" | "britain.tavern_2"
+           | "britain.tavern_3" | "britain.tavern_4" | "britain.tinker" )
+quest  ::= "lost_pet"
+step   ::= "pet_found"
+speech ::= [^\n\r"]+

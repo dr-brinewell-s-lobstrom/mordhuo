@@ -1,0 +1,473 @@
+using System;
+using System.Collections.Generic;
+using Server.Mobiles;
+
+namespace Server.Gtuo;
+
+/// <summary>
+///     A fight in the street (Captain, 2026-10-18): townsfolk near make room for it, whatever their
+///     reaction to trouble of their own: most run off a way and go on with their day, some stand back at a
+///     safe distance, face it, call out, and talk it over with whoever stands beside them. A fight is any
+///     player trading blows with anyone (another player, a monster, a townsperson), found from ModernUO's
+///     own aggressor lists; a practice dummy is no fight.
+/// </summary>
+public static partial class Walkers
+{
+    private static readonly List<Fight> _fights = [];
+
+    private sealed class Fight
+    {
+        public readonly HashSet<Mobile> Fighters = [];
+        public Point3D Center;
+        public long LastBlow;
+        public long NextShout;
+        public bool Remembered;
+
+        // Townsfolk among the fighters, the player who went for them, and whether one was killed; who struck
+        // first; the walkers near who have chosen what to do (run, watch, pile in).
+        public readonly HashSet<Mobile> Townsfolk = [];
+        public Mobile Assailant;
+        public Mobile Instigator;
+        public bool Murder;
+        public readonly HashSet<Walker> Decided = [];
+
+        // "Tobin and Bot Aaa are fighting in the street.": what the onlookers talk about.
+        public string Scene()
+        {
+            var names = new List<string>();
+
+            foreach (var m in Fighters)
+            {
+                if (names.Count < 3 && !string.IsNullOrEmpty(m.Name))
+                {
+                    names.Add(m.Player || m is BaseVendor || IsWalker(m) ? m.Name : Article(m.Name));
+                }
+            }
+
+            var who = names.Count switch
+            {
+                0 => "Two strangers",
+                1 => names[0] + " and someone",
+                _ => string.Join(", ", names.GetRange(0, names.Count - 1)) + " and " + names[^1]
+            };
+
+            return $"{who} are fighting in the street.";
+        }
+
+        private static string Article(string name) =>
+            name.StartsWith("a ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("an ", StringComparison.OrdinalIgnoreCase)
+                ? name
+                : "a " + name;
+    }
+
+    // Once a second, with the Director: the fights going on, then the townsfolk near each.
+    private static void Fights(long now)
+    {
+        if (!D.FightsEnabled)
+        {
+            _fights.Clear();
+            return;
+        }
+
+        foreach (var p in _players)
+        {
+            foreach (var info in p.Aggressors)
+            {
+                Blow(p, info.Attacker, info, now);
+            }
+
+            foreach (var info in p.Aggressed)
+            {
+                Blow(p, info.Defender, info, now);
+            }
+        }
+
+        for (var i = _fights.Count - 1; i >= 0; i--)
+        {
+            var f = _fights[i];
+
+            // A townsperson killed in it: those near choose again, with the odds for a killing.
+            if (!f.Murder && f.Assailant != null && f.Townsfolk.Count > 0)
+            {
+                foreach (var m in f.Townsfolk)
+                {
+                    if (m.Deleted || !m.Alive)
+                    {
+                        f.Murder = true;
+                        f.LastBlow = now;
+                        Trace.Note(m, f.Assailant, "fight", $"killed by {f.Assailant.Name} in the street: the onlookers choose again");
+                        break;
+                    }
+                }
+
+                if (f.Murder)
+                {
+                    foreach (var w in f.Decided)
+                    {
+                        if (w.Fight == f && w.Watching)
+                        {
+                            w.Fight = null;
+                        }
+                    }
+
+                    f.Decided.Clear();
+                }
+            }
+
+            f.Fighters.RemoveWhere(m => m.Deleted || m.Map != Map.Felucca);
+
+            if (f.Fighters.Count == 0 || now - f.LastBlow > D.FightOverSeconds * 1000L)
+            {
+                _fights.RemoveAt(i);
+                continue;
+            }
+
+            int x = 0, y = 0, z = 0;
+
+            foreach (var m in f.Fighters)
+            {
+                x += m.X;
+                y += m.Y;
+                z += m.Z;
+            }
+
+            f.Center = new Point3D(x / f.Fighters.Count, y / f.Fighters.Count, z / f.Fighters.Count);
+            Onlookers(f, now);
+        }
+    }
+
+    // A blow struck lately between a player and another: a fight, new or going on (one near is the same fight).
+    private static void Blow(Mobile p, Mobile other, AggressorInfo info, long now)
+    {
+        if (other == null || other == p || other.Deleted || !other.Alive || other.Map != p.Map ||
+            other is Server.Mordhuo.TrainingDummy || !other.InRange(p, 14) ||
+            Core.Now - info.LastCombatTime > TimeSpan.FromSeconds(D.FightBlowSeconds))
+        {
+            return;
+        }
+
+        Fight fight = null;
+
+        foreach (var f in _fights)
+        {
+            if (f.Fighters.Contains(p) || f.Fighters.Contains(other) || Utility.InRange(f.Center, p.Location, 6))
+            {
+                fight = f;
+                break;
+            }
+        }
+
+        if (fight == null)
+        {
+            fight = new Fight { Center = p.Location };
+            _fights.Add(fight);
+            logger.Information("GTUO: a fight: {A} and {B} at {At}", p.Name, other.Name, p.Location);
+
+            if (!other.Player)
+            {
+                Trace.Note(other, p, "fight", $"in a fight with {p.Name} at {p.Location}", journal: false);
+            }
+        }
+
+        fight.Fighters.Add(p);
+        fight.Fighters.Add(other);
+        fight.LastBlow = now;
+        fight.Instigator ??= info.Attacker;
+
+        if (Talkers.IsTalker(other) && !other.Player)
+        {
+            fight.Townsfolk.Add(other);
+            fight.Assailant = p;
+        }
+    }
+
+    private static void Onlookers(Fight f, long now)
+    {
+        var watchers = new List<Walker>();
+
+        foreach (var w in _walkers)
+        {
+            var npc = w.Npc;
+
+            if (w.Fight == f)
+            {
+                if (w.Watching)
+                {
+                    watchers.Add(w);
+                }
+
+                continue;
+            }
+
+            // Already making way for another; in a shop (they stay in); fighting themselves (Talkers has them);
+            // leading or following a player.
+            if (w.Fight != null || w.Lingering || w.Escort != null || f.Fighters.Contains(npc) || Talkers.Fleeing(npc) ||
+                !npc.Alive || !Utility.InRange(npc.Location, f.Center, D.FightScatterTiles))
+            {
+                continue;
+            }
+
+            if (!f.Decided.Add(w))
+            {
+                continue;
+            }
+
+            // Run, watch or pile in, by what kind of fight it is (Captain, 2026-10-18), each witness's own
+            // nerve and temper tilting the odds: the bold pile in more, the timid run more.
+            var (join, watch) = f.Murder ? (D.FightMurderJoin, D.FightMurderWatch)
+                : f.Townsfolk.Count > 0 ? (D.FightAssaultJoin, D.FightAssaultWatch)
+                : (D.FightPvpJoin, D.FightPvpWatch);
+            var bold = Tempers.Boldness(npc);
+            var pJoin = Math.Clamp(join * D.RageFactor * bold / D.FightBoldMean, 0, 1);
+            var pRun = Math.Clamp((1 - join - watch) * (1 - bold) / (1 - D.FightBoldMean), 0, 1 - pJoin);
+            var roll = Utility.RandomDouble();
+
+            var odds = $"join {pJoin:0.00}, run {pRun:0.00}, watch {1 - pJoin - pRun:0.00} (bold {bold:0.00}), rolled {roll:0.00}";
+
+            if (roll < pJoin && JoinTarget(f) is { } target && Tempers.Enlist(npc, target))
+            {
+                Trace.Note(npc, target, "fight", $"piles in on {target.Name} ({f.Scene()}; {odds})", journal: false);
+                Talkers.BreakOff(npc, $"piles into a fight on {target.Name}");
+                continue;
+            }
+
+            w.Fight = f;
+            w.Watching = roll >= pJoin + pRun;
+            Trace.Note(npc, f.Assailant ?? f.Instigator, "fight", $"{(w.Watching ? "stands back to watch" : "runs from")} the fight ({f.Scene()}; {odds})", journal: false);
+            w.ReactStarted = now;
+            w.ReactUntil = 0;
+            w.FightTalked = false;
+            w.Watcher = null;
+            w.Corner = null;
+            w.NextStep = now + Utility.Random(300);
+            Talkers.BreakOff(npc, "a fight near");
+
+            if (now - f.NextShout >= 0 && Utility.RandomDouble() < D.FightShoutChance)
+            {
+                f.NextShout = now + D.FightShoutGapMs;
+                Talkers.Shout(npc, Persona.Pick(w.Watching ? Config.Defaults.FightWatch : Config.Defaults.FightRun));
+            }
+        }
+
+        PileOn(f);
+
+        if (!f.Remembered && watchers.Count > 0)
+        {
+            f.Remembered = true;
+
+            foreach (var w in watchers)
+            {
+                Talkers.Witness(w.Npc, $"You saw a fight in the street: {f.Scene()}");
+            }
+        }
+
+        // Onlookers standing side by side talk it over (each line a model request: a few at once at most).
+        for (var i = 0; i < watchers.Count; i++)
+        {
+            var a = watchers[i];
+
+            if (a.FightTalked || !Settled(a, f) || Talkers.Busy(a.Npc))
+            {
+                continue;
+            }
+
+            for (var j = i + 1; j < watchers.Count; j++)
+            {
+                var b = watchers[j];
+
+                if (b.FightTalked || !Settled(b, f) || Talkers.Busy(b.Npc) || !a.Npc.InRange(b.Npc, D.FightTalkTiles))
+                {
+                    continue;
+                }
+
+                if (Talkers.ChatCount >= D.MaxChats + D.FightMaxChats)
+                {
+                    return;
+                }
+
+                a.FightTalked = b.FightTalked = true;
+                Talkers.StartChat(a.Npc, b.Npc, Utility.RandomMinMax(D.ChatMinLines, D.ChatMaxLines), f.Scene());
+                break;
+            }
+
+            // Nobody to talk to: now and then a call to the fighters.
+            if (!a.FightTalked && now - f.NextShout >= 0 && Utility.RandomDouble() < D.FightShoutChance / 4)
+            {
+                f.NextShout = now + D.FightShoutGapMs;
+                Talkers.Shout(a.Npc, Persona.Pick(Config.Defaults.FightWatch));
+            }
+        }
+    }
+
+    // Piling on (Captain, 2026-10-18): each second, every watcher and every walker within view of the fight
+    // may join, the more likely the more townsfolk are already fighting its target: one swinging makes the
+    // next braver, and a crowd can end up all on one player unless they get away.
+    private static void PileOn(Fight f)
+    {
+        if (JoinTarget(f) is not { } target)
+        {
+            return;
+        }
+
+        var already = Tempers.FightingAgainst(target);
+
+        if (already == 0)
+        {
+            return;
+        }
+
+        var p = Math.Min(D.PileOnMax, D.PileOnPerAttacker * D.RageFactor * already);
+
+        foreach (var w in _walkers)
+        {
+            var npc = w.Npc;
+
+            // Watching this fight, or about their day within sight of it; not running from it, not in a shop.
+            var watching = w.Fight == f && w.Watching;
+
+            if (!watching && (w.Fight != null || w.Lingering || w.Escort != null) || f.Fighters.Contains(npc) ||
+                Tempers.Engaged(npc) || !npc.Alive || !Utility.InRange(npc.Location, f.Center, D.ViewTiles) ||
+                !npc.InLOS(target))
+            {
+                continue;
+            }
+
+            if (Utility.RandomDouble() < p * Tempers.Boldness(npc) / D.FightBoldMean && Tempers.Enlist(npc, target))
+            {
+                f.Decided.Add(w);
+                w.Fight = null;
+                w.Watching = false;
+                Trace.Note(npc, target, "fight", $"piles on {target.Name} ({Tempers.FightingAgainst(target)} fighting them now)", journal: false);
+                Talkers.BreakOff(npc, $"piles on {target.Name}");
+            }
+        }
+    }
+
+    // Whom one piling in goes for: whoever went for the townsfolk; in a fight between others, whoever started
+    // it while they're still in it, else whoever's winning (the most health left).
+    private static Mobile JoinTarget(Fight f)
+    {
+        if (f.Assailant is { Deleted: false, Alive: true } a && f.Townsfolk.Count > 0)
+        {
+            return a;
+        }
+
+        if (f.Instigator is { Deleted: false, Alive: true } i && f.Fighters.Contains(i))
+        {
+            return i;
+        }
+
+        Mobile best = null;
+        var bestHealth = -1.0;
+
+        foreach (var m in f.Fighters)
+        {
+            var health = m.HitsMax > 0 ? (double)m.Hits / m.HitsMax : 0;
+
+            if (m.Alive && !m.Deleted && health > bestHealth)
+            {
+                best = m;
+                bestHealth = health;
+            }
+        }
+
+        return best;
+    }
+
+    private static bool Settled(Walker w, Fight f) => !Utility.InRange(w.Npc.Location, f.Center, D.FightWatchMinTiles - 1);
+
+    // Each step of one making way: running off, or backing to a safe distance and watching; once the fight is
+    // over (or they're well clear), on with the errand from where they stand (Paused: Rejoin).
+    private static void React(Walker w, long now)
+    {
+        var npc = w.Npc;
+        var f = w.Fight;
+        var over = !_fights.Contains(f);
+
+        if (over && w.ReactUntil == 0)
+        {
+            w.ReactUntil = now + (w.Watching ? Utility.RandomMinMax(D.FightLingerMinSeconds, D.FightLingerMaxSeconds) * 1000L : 0);
+        }
+
+        if (over && now - w.ReactUntil >= 0 ||
+            !w.Watching && (!Utility.InRange(npc.Location, f.Center, D.FightRunTiles - 1) || now - w.ReactStarted > D.FightRunMaxSeconds * 1000L))
+        {
+            // An onlooker going back to their business says so, now and then: why the ring breaks up.
+            if (w.Watching && over)
+            {
+                Remark(npc, D.FightOverRemarkChance, Config.Defaults.FightOver);
+            }
+
+            w.Fight = null;
+            w.Watching = false;
+            w.Paused = true;
+            w.NextStep = now + w.StepMs;
+            return;
+        }
+
+        if (now - w.NextStep < 0 || Held(npc))
+        {
+            return;
+        }
+
+        if (!w.Watching)
+        {
+            w.NextStep = now + D.FightRunStepMs;
+            StepAway(npc, f.Center, true);
+            return;
+        }
+
+        // Too close (or the fight came to them): back off, at a run if it's on top of them.
+        if (!over && Utility.InRange(npc.Location, f.Center, D.FightWatchMinTiles - 1))
+        {
+            Talkers.BreakOff(npc, "a fight too close");
+            var close = Utility.InRange(npc.Location, f.Center, 2);
+            w.NextStep = now + (close ? D.FightRunStepMs : w.StepMs);
+            StepAway(npc, f.Center, close);
+            return;
+        }
+
+        // Standing back, watching.
+        w.NextStep = now + 500;
+
+        if (!Talkers.Busy(npc))
+        {
+            var face = npc.GetDirectionTo(f.Center);
+
+            if ((npc.Direction & Direction.Mask) != face)
+            {
+                npc.Direction = face;
+            }
+        }
+    }
+
+    private static bool Held(Mobile npc) => Server.Mordhuo.Combat.MordhuoCombat.IsDown(npc) || npc.Frozen;
+
+    // A step away from where the fight is: straight away, else a little to either side.
+    private static void StepAway(Mobile npc, Point3D from, bool run)
+    {
+        var away = npc.X == from.X && npc.Y == from.Y
+            ? Utility.Random(8)
+            : (int)(Utility.GetDirection(from, npc.Location) & Direction.Mask);
+        var first = Utility.RandomBool() ? 1 : -1;
+
+        foreach (var turn in (ReadOnlySpan<int>)[0, first, -first, 2 * first, -2 * first])
+        {
+            var d = (Direction)((away + turn + 8) % 8);
+
+            if ((npc.Direction & Direction.Mask) != d)
+            {
+                npc.Direction = d;
+            }
+
+            Stats.Steps++;
+
+            if (npc.Move(run ? d | Direction.Running : d))
+            {
+                return;
+            }
+
+            Stats.Blocked++;
+        }
+    }
+}

@@ -1,0 +1,617 @@
+[
+  {
+    "tag": "britain.bakery",
+    "kind": "bakery",
+    "spoken": "the bakery",
+    "x": 1450,
+    "y": 1617,
+    "z": 20,
+    "vendors": [
+      "Baker"
+    ]
+  },
+  {
+    "tag": "britain.bank_1",
+    "kind": "bank",
+    "spoken": "the bank",
+    "x": 1650,
+    "y": 1608,
+    "z": 20,
+    "vendors": [
+      "Banker",
+      "Minter"
+    ]
+  },
+  {
+    "tag": "britain.bank_2",
+    "kind": "bank",
+    "spoken": "the bank",
+    "x": 1425,
+    "y": 1690,
+    "z": 0,
+    "vendors": [
+      "Banker",
+      "Minter"
+    ]
+  },
+  {
+    "tag": "britain.bard_hall_1",
+    "kind": "bard_hall",
+    "spoken": "the Lord British's Conservatory of Music",
+    "x": 1455,
+    "y": 1557,
+    "z": 30,
+    "vendors": [
+      "Bard",
+      "BardGuildmaster"
+    ],
+    "sign": "Lord British's Conservatory of Music"
+  },
+  {
+    "tag": "britain.bard_hall_2",
+    "kind": "bard_hall",
+    "spoken": "The Cat's Lair",
+    "x": 1427,
+    "y": 1726,
+    "z": 20,
+    "vendors": [
+      "hirebard"
+    ],
+    "sign": "The Cat's Lair"
+  },
+  {
+    "tag": "britain.bowyer",
+    "kind": "bowyer",
+    "spoken": "the Quality Fletching",
+    "x": 1470,
+    "y": 1578,
+    "z": 20,
+    "vendors": [
+      "Bowyer"
+    ],
+    "sign": "Quality Fletching"
+  },
+  {
+    "tag": "britain.butcher",
+    "kind": "butcher",
+    "spoken": "The Cleaver",
+    "x": 1449,
+    "y": 1723,
+    "z": 6,
+    "vendors": [
+      "Butcher"
+    ],
+    "sign": "The Cleaver"
+  },
+  {
+    "tag": "britain.carpenter",
+    "kind": "carpenter",
+    "spoken": "The Saw Horse",
+    "x": 1430,
+    "y": 1597,
+    "z": 20,
+    "vendors": [
+      "Architect",
+      "Carpenter",
+      "RealEstateBroker"
+    ],
+    "sign": "The Saw Horse"
+  },
+  {
+    "tag": "britain.docks_1",
+    "kind": "docks",
+    "spoken": "the Customs",
+    "x": 1477,
+    "y": 1741,
+    "z": 0,
+    "vendors": [
+      "hiresailor"
+    ],
+    "sign": "Customs"
+  },
+  {
+    "tag": "britain.docks_2",
+    "kind": "docks",
+    "spoken": "the docks",
+    "x": 1436,
+    "y": 1752,
+    "z": 14,
+    "vendors": [
+      "HarborMaster"
+    ]
+  },
+  {
+    "tag": "britain.docks_3",
+    "kind": "docks",
+    "spoken": "the docks",
+    "x": 1416,
+    "y": 1754,
+    "z": 10,
+    "vendors": [
+      "Mapmaker",
+      "Shipwright"
+    ]
+  },
+  {
+    "tag": "britain.docks_4",
+    "kind": "docks",
+    "spoken": "the docks",
+    "x": 1438,
+    "y": 1761,
+    "z": -2,
+    "vendors": [
+      "Fisherman",
+      "Rat",
+      "hiresailor"
+    ]
+  },
+  {
+    "tag": "britain.docks_5",
+    "kind": "docks",
+    "spoken": "the docks",
+    "x": 1470,
+    "y": 1765,
+    "z": -2,
+    "vendors": [
+      "Fisherman"
+    ]
+  },
+  {
+    "tag": "britain.field_1",
+    "kind": "field",
+    "spoken": "the fields",
+    "x": 1216,
+    "y": 1604,
+    "z": 0,
+    "vendors": [],
+    "region": "A Turnip Field in Britain 2"
+  },
+  {
+    "tag": "britain.field_2",
+    "kind": "field",
+    "spoken": "the fields",
+    "x": 1232,
+    "y": 1604,
+    "z": 0,
+    "vendors": [],
+    "region": "A Carrot Field in Britain 2"
+  },
+  {
+    "tag": "britain.field_3",
+    "kind": "field",
+    "spoken": "the fields",
+    "x": 1183,
+    "y": 1683,
+    "z": 0,
+    "vendors": [],
+    "region": "A Cabbage Field in Britain 1"
+  },
+  {
+    "tag": "britain.field_4",
+    "kind": "field",
+    "spoken": "the fields",
+    "x": 1199,
+    "y": 1683,
+    "z": 0,
+    "vendors": [],
+    "region": "A Turnip Field in Britain 1"
+  },
+  {
+    "tag": "britain.field_5",
+    "kind": "field",
+    "spoken": "the fields",
+    "x": 1215,
+    "y": 1723,
+    "z": 0,
+    "vendors": [],
+    "region": "A Carrot Field in Britain 1"
+  },
+  {
+    "tag": "britain.graveyard",
+    "kind": "graveyard",
+    "spoken": "the graveyard",
+    "x": 1384,
+    "y": 1492,
+    "z": 10,
+    "vendors": [],
+    "region": "Britain Graveyard"
+  },
+  {
+    "tag": "britain.healer",
+    "kind": "healer",
+    "spoken": "the Healer of Britain",
+    "x": 1471,
+    "y": 1611,
+    "z": 20,
+    "vendors": [
+      "Healer",
+      "HealerGuildmaster"
+    ],
+    "sign": "Healer of Britain"
+  },
+  {
+    "tag": "britain.inn_1",
+    "kind": "inn",
+    "spoken": "the inn",
+    "x": 1458,
+    "y": 1525,
+    "z": 20,
+    "vendors": [
+      "InnKeeper"
+    ]
+  },
+  {
+    "tag": "britain.inn_2",
+    "kind": "inn",
+    "spoken": "the inn",
+    "x": 1585,
+    "y": 1591,
+    "z": 20,
+    "vendors": [
+      "InnKeeper"
+    ]
+  },
+  {
+    "tag": "britain.inn_3",
+    "kind": "inn",
+    "spoken": "the inn",
+    "x": 1493,
+    "y": 1616,
+    "z": 20,
+    "vendors": [
+      "InnKeeper"
+    ]
+  },
+  {
+    "tag": "britain.jeweler_1",
+    "kind": "jeweler",
+    "spoken": "the jeweler's",
+    "x": 1650,
+    "y": 1642,
+    "z": 0,
+    "vendors": [
+      "Jeweler"
+    ]
+  },
+  {
+    "tag": "britain.jeweler_2",
+    "kind": "jeweler",
+    "spoken": "the Premier Gems",
+    "x": 1451,
+    "y": 1679,
+    "z": 0,
+    "vendors": [
+      "Jeweler"
+    ],
+    "sign": "Premier Gems"
+  },
+  {
+    "tag": "britain.mage_shop_1",
+    "kind": "mage_shop",
+    "spoken": "the mage's shop",
+    "x": 1485,
+    "y": 1550,
+    "z": 30,
+    "vendors": [
+      "Alchemist",
+      "Mage",
+      "MageGuildmaster"
+    ]
+  },
+  {
+    "tag": "britain.mage_shop_2",
+    "kind": "mage_shop",
+    "spoken": "the mage's shop",
+    "x": 1409,
+    "y": 1590,
+    "z": 42,
+    "vendors": [
+      "Scribe"
+    ]
+  },
+  {
+    "tag": "britain.mage_shop_3",
+    "kind": "mage_shop",
+    "spoken": "the mage's shop",
+    "x": 1590,
+    "y": 1654,
+    "z": 10,
+    "vendors": [
+      "Alchemist",
+      "Mage",
+      "MageGuildmaster"
+    ]
+  },
+  {
+    "tag": "britain.mage_shop_4",
+    "kind": "mage_shop",
+    "spoken": "the mage's shop",
+    "x": 1498,
+    "y": 1659,
+    "z": 27,
+    "vendors": [
+      "Alchemist",
+      "Herbalist"
+    ]
+  },
+  {
+    "tag": "britain.mage_shop_5",
+    "kind": "mage_shop",
+    "spoken": "The First Library of Britain",
+    "x": 1494,
+    "y": 1715,
+    "z": 6,
+    "vendors": [
+      "Scribe"
+    ],
+    "sign": "The First Library of Britain"
+  },
+  {
+    "tag": "britain.mage_shop_6",
+    "kind": "mage_shop",
+    "spoken": "the mage's shop",
+    "x": 1405,
+    "y": 1810,
+    "z": 0,
+    "vendors": [
+      "Mage"
+    ]
+  },
+  {
+    "tag": "britain.merchants_hall_1",
+    "kind": "merchants_hall",
+    "spoken": "the Merchants' Guild",
+    "x": 1474,
+    "y": 1597,
+    "z": 20,
+    "vendors": [
+      "MerchantGuildmaster"
+    ],
+    "sign": "Merchants' Guild"
+  },
+  {
+    "tag": "britain.merchants_hall_2",
+    "kind": "merchants_hall",
+    "spoken": "the merchants' hall",
+    "x": 1434,
+    "y": 1717,
+    "z": 20,
+    "vendors": [
+      "Merchant"
+    ]
+  },
+  {
+    "tag": "britain.miners_hall",
+    "kind": "miners_hall",
+    "spoken": "The Miners' Guild",
+    "x": 1417,
+    "y": 1578,
+    "z": 30,
+    "vendors": [
+      "MinerGuildmaster"
+    ],
+    "sign": "The Miners' Guild"
+  },
+  {
+    "tag": "britain.provisioner_1",
+    "kind": "provisioner",
+    "spoken": "the Britain's Premier Provisioners and Fish Shoppe",
+    "x": 1469,
+    "y": 1668,
+    "z": 0,
+    "vendors": [
+      "Cobbler",
+      "Provisioner"
+    ],
+    "sign": "Britain's Premier Provisioners and Fish Shoppe"
+  },
+  {
+    "tag": "britain.provisioner_2",
+    "kind": "provisioner",
+    "spoken": "the Profuse Provisions",
+    "x": 1602,
+    "y": 1712,
+    "z": 20,
+    "vendors": [
+      "Cobbler",
+      "Provisioner"
+    ],
+    "sign": "Profuse Provisions"
+  },
+  {
+    "tag": "britain.smithy_1",
+    "kind": "smithy",
+    "spoken": "the smithy",
+    "x": 1418,
+    "y": 1547,
+    "z": 30,
+    "vendors": [
+      "Blacksmith",
+      "BlacksmithGuildmaster"
+    ]
+  },
+  {
+    "tag": "britain.smithy_2",
+    "kind": "smithy",
+    "spoken": "the Strength and Steel",
+    "x": 1481,
+    "y": 1584,
+    "z": 20,
+    "vendors": [
+      "Armorer",
+      "Weaponsmith"
+    ],
+    "sign": "Strength and Steel"
+  },
+  {
+    "tag": "britain.smithy_3",
+    "kind": "smithy",
+    "spoken": "the Heavy Metal Armorer",
+    "x": 1447,
+    "y": 1647,
+    "z": 10,
+    "vendors": [
+      "Armorer",
+      "Weaponsmith"
+    ],
+    "sign": "Heavy Metal Armorer"
+  },
+  {
+    "tag": "britain.smithy_4",
+    "kind": "smithy",
+    "spoken": "the Artistic Armor",
+    "x": 1637,
+    "y": 1693,
+    "z": 37,
+    "vendors": [
+      "Armorer",
+      "Weaponsmith"
+    ],
+    "sign": "Artistic Armor"
+  },
+  {
+    "tag": "britain.stables_1",
+    "kind": "stables",
+    "spoken": "the stables",
+    "x": 1510,
+    "y": 1543,
+    "z": 25,
+    "vendors": [
+      "AnimalTrainer"
+    ]
+  },
+  {
+    "tag": "britain.stables_2",
+    "kind": "stables",
+    "spoken": "the Stables",
+    "x": 1388,
+    "y": 1655,
+    "z": 30,
+    "vendors": [
+      "AnimalTrainer"
+    ],
+    "sign": "Stables"
+  },
+  {
+    "tag": "britain.tailor_1",
+    "kind": "tailor",
+    "spoken": "the tailor's",
+    "x": 1388,
+    "y": 1588,
+    "z": 30,
+    "vendors": [
+      "Tailor",
+      "TailorGuildmaster",
+      "Weaver"
+    ]
+  },
+  {
+    "tag": "britain.tailor_2",
+    "kind": "tailor",
+    "spoken": "The Right Fit",
+    "x": 1547,
+    "y": 1659,
+    "z": 26,
+    "vendors": [
+      "Tailor",
+      "TailorGuildmaster",
+      "Weaver"
+    ],
+    "sign": "The Right Fit"
+  },
+  {
+    "tag": "britain.tailor_3",
+    "kind": "tailor",
+    "spoken": "the tailor's",
+    "x": 1467,
+    "y": 1686,
+    "z": 0,
+    "vendors": [
+      "Tailor",
+      "TailorGuildmaster",
+      "Weaver"
+    ]
+  },
+  {
+    "tag": "britain.tanner",
+    "kind": "tanner",
+    "spoken": "The Best Hides of Britain",
+    "x": 1431,
+    "y": 1612,
+    "z": 20,
+    "vendors": [
+      "Furtrader",
+      "Tanner"
+    ],
+    "sign": "The Best Hides of Britain"
+  },
+  {
+    "tag": "britain.tavern_1",
+    "kind": "tavern",
+    "spoken": "the tavern",
+    "x": 1620,
+    "y": 1586,
+    "z": 0,
+    "vendors": [
+      "Barkeeper",
+      "Cook",
+      "TavernKeeper",
+      "Waiter"
+    ]
+  },
+  {
+    "tag": "britain.tavern_2",
+    "kind": "tavern",
+    "spoken": "The Blue Boar",
+    "x": 1498,
+    "y": 1691,
+    "z": 20,
+    "vendors": [
+      "Barkeeper",
+      "Cook",
+      "TavernKeeper",
+      "Waiter"
+    ],
+    "sign": "The Blue Boar"
+  },
+  {
+    "tag": "britain.tavern_3",
+    "kind": "tavern",
+    "spoken": "the tavern",
+    "x": 1427,
+    "y": 1716,
+    "z": 20,
+    "vendors": [
+      "Barkeeper",
+      "Cook",
+      "TavernKeeper",
+      "Waiter"
+    ]
+  },
+  {
+    "tag": "britain.tavern_4",
+    "kind": "tavern",
+    "spoken": "The Unicorn's Horn",
+    "x": 1547,
+    "y": 1768,
+    "z": 10,
+    "vendors": [
+      "Barkeeper",
+      "Cook",
+      "TavernKeeper",
+      "Waiter"
+    ],
+    "sign": "The Unicorn's Horn"
+  },
+  {
+    "tag": "britain.tinker",
+    "kind": "tinker",
+    "spoken": "the tinker's",
+    "x": 1422,
+    "y": 1654,
+    "z": 10,
+    "vendors": [
+      "TinkerGuildmaster"
+    ]
+  }
+]
