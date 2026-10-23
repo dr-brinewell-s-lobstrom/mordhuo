@@ -61,8 +61,9 @@ What MORDHUO changes from classic UO, beyond the combat above:
 - **Mana**: Players regenerate mana **3x faster** than UO's rate; Meditation, Intelligence and armor
   scale it as usual
 - **Mounts**: Twice foot speed, as in UO, easing into a gallop and turning slowly at speed (a full
-  circle in 2 s standing, 5 s at a gallop). A gallop straight into a wall stops the horse dead and
-  it rears, rider and all; meet a wall at a slant and the horse glances off and runs on along it.
+  circle in 2 s standing, 5 s at a gallop). A full gallop straight into a wall (less than 10° off
+  perpendicular) stops the horse dead and it rears, rider and all; at more of a slant, or any slower,
+  the horse glances off and runs on along it.
   Fight from the saddle with UO's mounted animations: strikes only (a stab or overhead becomes a
   strike), parries included; no dodging while mounted
 - **Lance**: The one weapon from after T2A (Age of Shadows), allowed for jousting: it only couches,

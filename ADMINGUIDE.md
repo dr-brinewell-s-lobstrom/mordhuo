@@ -364,10 +364,11 @@ damage, parries, glances...) without a restart.
 ### `[MovementReload`
 
 **Administrator.** Reloads `Configuration/Mordhuo/movement.json` (speeds, acceleration, the gallop's skid...)
-and sends the new values to every client using the movement model. `MountCrashOnImpact` (1) judges a
-mount's crash on its speed into the wall, so a gallop meeting a wall at a slant glances off and slides
-along it (at full gallop, only within about 18° of head-on is a crash); 0 crashes on any contact at a
-gallop. `MountCrashShare` (900 ‰ of the walk-to-gallop span) is the speed a crash takes either way.
+and sends the new values to every client using the movement model. A mount crashes and rears only at
+`MountCrashShare` (980 ‰ of the walk-to-gallop span: 9.9 of 10 tiles/s, all but full gallop) and, with
+`MountCrashOnImpact` 1, only into a wall met less than `MountCrashAngleDegrees` (10) off perpendicular; at
+more of a slant it glances and slides on along the wall. `MountCrashOnImpact` 0 crashes on any contact at
+that speed.
 
 ### `[NetcodeReload`
 

@@ -51,8 +51,10 @@ Check("mounted: a full turn takes 2 s standing and 5 s at full gallop",
     Math.Abs(MountedCircleSeconds(false) - 2.0) < 0.1 && Math.Abs(MountedCircleSeconds(true) - 5.0) < 0.15);
 Check("mounted: a wall at a gallop stops it dead for MountCrashMs; it still turns", MountedCrash());
 Check("mounted: a wall at a walk is no crash", !MountedWalkCrash());
-Check("mounted: a wall met at 60° at a gallop glances: no crash, it slides on along the wall", MountedGlance(60));
-Check("mounted: a wall met 10° off head-on at a gallop is still a crash", !MountedGlance(10));
+Check("mounted: a wall met at 60° at a gallop glances: no crash, it slides on along the wall", MountedGlance(60, true));
+Check("mounted: a wall met at 15° glances too, scraping along (MountCrashAngleDegrees 10)", MountedGlance(15, false));
+Check("mounted: a wall met 5° off head-on at full gallop is a crash", !MountedGlance(5, false));
+Check("mounted: a wall head-on short of full gallop is no crash", !MountedShortCrash());
 Check("mounted: standing, the horse turns to the cursor through a rider's attack", MountedStandingSwing());
 Check("mounted: a couched lance turns the horse 4x slower", Math.Abs(MountedCouchedCircleSeconds() - 8.0) < 0.2);
 
@@ -651,9 +653,9 @@ bool MountedWalkCrash()
     return false;
 }
 
-// Galloping at a wall the given degrees off head-on: true if it reached the wall, never crashed, and is
-// still going faster than a mounted walk along it.
-bool MountedGlance(double degrees)
+// Galloping at a wall the given degrees off head-on: true if it reached the wall and never crashed, and
+// (keepsPace) is still going faster than a mounted walk along it.
+bool MountedGlance(double degrees, bool keepsPace)
 {
     var s = MovementState.AtTile(100, 100, 0, 2);
     var r = degrees * Math.PI / 180;
@@ -674,7 +676,26 @@ bool MountedGlance(double degrees)
         touched |= result.Blocked;
     }
 
-    return touched && Fixed.Length(s.VX, s.VY) > p.WalkSpeed * p.MountModifier / 1000;
+    return touched && (!keepsPace || Fixed.Length(s.VX, s.VY) > p.WalkSpeed * p.MountModifier / 1000);
+}
+
+// Head-on into a wall 8 tiles off, from a standstill: still short of full gallop when it gets there.
+bool MountedShortCrash()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var input = MovementInput.FromVector(1, 0, true);
+    input.Mounted = true;
+    var wall = new WallAtX(108);
+
+    for (var i = 0; i < T(300); i++)
+    {
+        if (MovementSim.Step(ref s, input, p, wall).MountCrashStarted)
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool MountedNoDodge()

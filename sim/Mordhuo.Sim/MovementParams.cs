@@ -106,15 +106,22 @@ public sealed class MovementParams
     /// </summary>
     public int MountCrashMs { get; set; } = 1500;
 
-    public int MountCrashShare { get; set; } = 900;
+    /// <summary>
+    ///     How fast a mount must be going for a crash, per mille of the walk-to-gallop span: 980 is all
+    ///     but full gallop (9.9 of 10 tiles/s; Captain, 2026-10-23: no rear "unless the horse is at
+    ///     absolute max gallop speed").
+    /// </summary>
+    public int MountCrashShare { get; set; } = 980;
 
     /// <summary>
-    ///     1: a crash is judged on the speed into what was hit, the share of the velocity the wall took
-    ///     away, so a mount meeting a wall at a slant glances off and slides along it; at a full gallop,
-    ///     only within about 18° of head-on is a crash (volto, 2026-10-23). 0: on the whole speed, any
-    ///     contact at a gallop.
+    ///     1: only a wall met less than MountCrashAngleDegrees off perpendicular is a crash; at more the
+    ///     mount glances off and slides along it (volto, 2026-10-23). The angle is the velocity's to the
+    ///     wall's normal, from what the wall took off the velocity. 0: any contact at speed.
     /// </summary>
     public int MountCrashOnImpact { get; set; } = 1;
+
+    /// <summary>How far off head-on a wall may be met and still be a crash, in degrees (Captain: "10 or so").</summary>
+    public int MountCrashAngleDegrees { get; set; } = 10;
 
     /// <summary>A couched lance makes the mount turn this many times slower, per mille (4000: 8 s a circle standing, 20 s at gallop).</summary>
     public int MountCouchTurnFactor { get; set; } = 4000;
@@ -135,7 +142,7 @@ public sealed class MovementParams
         FacingHysteresisDegrees, MinFacingSpeed, BackpedalModifier, SprintConeDegrees, SwingMoveModifier,
         BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost, MountSpeedModifier, MountSprintMs,
         MountTurnStillMs, MountTurnGallopMs, MountCrashMs, MountCrashShare, MountCouchTurnFactor,
-        MountBrakingDecel, MountFriction, MountCrashOnImpact
+        MountBrakingDecel, MountFriction, MountCrashOnImpact, MountCrashAngleDegrees
     ];
 
     public static MovementParams FromArray(int[] v) =>
@@ -177,10 +184,14 @@ public sealed class MovementParams
             MountFriction = v.Length > 25 ? v[25] : 0,
 
             // A server from before glancing blows off walls crashes on the whole speed.
-            MountCrashOnImpact = v.Length > 26 ? v[26] : 0
+            MountCrashOnImpact = v.Length > 26 ? v[26] : 0,
+
+            // A server from before the angle judged the speed into the wall against MountCrashShare,
+            // which at 900 and a full gallop is about 18 degrees.
+            MountCrashAngleDegrees = v.Length > 27 ? v[27] : 18
         };
 
-    public const int ArrayLength = 27;
+    public const int ArrayLength = 28;
 }
 
 /// <summary>MovementParams converted once to per-tick fixed-point values.</summary>
@@ -215,7 +226,8 @@ public readonly struct TickParams
     public readonly int MountTurnGallopMs;
     public readonly int MountCrashTicks;
     public readonly int MountCrashShare; // per mille of the walk-to-gallop span
-    public readonly bool MountCrashOnImpact; // judged on the speed into the wall, not the whole speed
+    public readonly bool MountCrashOnImpact; // only near head-on (MountCrashCos) is a crash
+    public readonly long MountCrashCos;      // cosine of MountCrashAngleDegrees, Q16
     public readonly int MountCouchTurnFactor; // per mille
 
     // A ridden mount's braking above its walk with no input (0: on foot's).
@@ -232,6 +244,7 @@ public readonly struct TickParams
         MountCrashTicks = (int)Math.Max(0, ((long)p.MountCrashMs * Fixed.TicksPerSecond + 500) / 1000);
         MountCrashShare = p.MountCrashShare;
         MountCrashOnImpact = p.MountCrashOnImpact != 0;
+        MountCrashCos = (long)Math.Round(Math.Cos(Math.Clamp(p.MountCrashAngleDegrees, 0, 90) * Math.PI / 180) * 65536);
         MountCouchTurnFactor = Math.Max(1000, p.MountCouchTurnFactor);
         long t = Fixed.TicksPerSecond;
         WalkSpeed = p.WalkSpeed * Fixed.One / (1000 * t);

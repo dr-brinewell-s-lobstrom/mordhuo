@@ -63,12 +63,10 @@ public static class MovementSim
             {
                 s.CrashTicks--;
             }
-            else if (result.Blocked && p.MountCrashTicks > 0 &&
-                     (p.MountCrashOnImpact ? Fixed.Length(meetX - s.VX, meetY - s.VY) : speed) >= CrashSpeed(steer, p))
+            else if (result.Blocked && p.MountCrashTicks > 0 && speed >= CrashSpeed(steer, p) &&
+                     (!p.MountCrashOnImpact || HeadOn(meetX, meetY, s.VX, s.VY, p)))
             {
-                // Into a wall at a gallop: stopped dead, it rears; it can only turn until it settles. The
-                // impact is what the wall took off the velocity (Integrate zeroes the blocked axes); at a
-                // slant the rest carries it along the wall.
+                // Into a wall at a gallop: stopped dead, it rears; it can only turn until it settles.
                 s.CrashTicks = p.MountCrashTicks;
                 s.VX = 0;
                 s.VY = 0;
@@ -153,6 +151,17 @@ public static class MovementSim
             circleMs = circleMs * p.MountCouchTurnFactor / 1000;
         }
         return Math.Max(1, (long)Fixed.FullTurn * 1000 / (circleMs * Fixed.TicksPerSecond));
+    }
+
+    // Whether a wall was met near enough head-on for a crash, less than MountCrashAngleDegrees off
+    // perpendicular: what it took off the velocity (Integrate zeroes the blocked axes) against the
+    // velocity it met, the cosine of the angle to the wall's normal.
+    // At a slant the rest carries the mount on along the wall.
+    private static bool HeadOn(long meetX, long meetY, long leftX, long leftY, in TickParams p)
+    {
+        var met = Fixed.Length(meetX, meetY);
+        var taken = Fixed.Length(meetX - leftX, meetY - leftY);
+        return met > 0 && taken * 65536 > met * p.MountCrashCos;
     }
 
     private static long CrashSpeed(in MovementInput input, in TickParams p)
