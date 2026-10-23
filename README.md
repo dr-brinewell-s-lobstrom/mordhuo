@@ -22,6 +22,12 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
   were far into it. Spells land where you click: on the character, on whoever stood on that tile at
   that moment, or on nobody (the effect still plays and the spell is spent). Magic Arrow, Fireball
   and Energy Bolt fly level from your hands and hit only whoever they reach.
+- **Knockdowns:** F shoves the person in front of you to the ground (no damage, no crime); a
+  punch can floor them, likelier with Wrestling; a couched point or a trampling horse floors
+  anyone. Animals and monsters go down too, the likelier the more worn down they are (a dragon once
+  below 100 hit points). Down for 3 s: nothing can hurt you, others step over you.
+- **Weapon trails:** `[WeaponTrails on` draws every swing's real blade as a filled arc over the
+  world, exactly where it can hit.
 - **Faithful look:** UO's own animations, timed by the server so every client sees the same
   swing.
 
@@ -55,7 +61,8 @@ What MORDHUO changes from classic UO, beyond the combat above:
 - **Mana**: Players regenerate mana **3x faster** than UO's rate; Meditation, Intelligence and armor
   scale it as usual
 - **Mounts**: Twice foot speed, as in UO, easing into a gallop and turning slowly at speed (a full
-  circle in 2 s standing, 5 s at a gallop). A gallop into a wall stops the horse dead and it rears.
+  circle in 2 s standing, 5 s at a gallop). A gallop straight into a wall stops the horse dead and
+  it rears, rider and all; meet a wall at a slant and the horse glances off and runs on along it.
   Fight from the saddle with UO's mounted animations: strikes only (a stab or overhead becomes a
   strike), parries included; no dodging while mounted
 - **Lance**: The one weapon from after T2A (Age of Shadows), allowed for jousting: it only couches,
@@ -63,6 +70,11 @@ What MORDHUO changes from classic UO, beyond the combat above:
 - **Carrots**: Every vendor sells a carrot to fight with (Mordhau's): a skinning knife's damage, a
   dagger's speed, and it couches. Double-click it to take it in hand
 - **Ground items**: Anything left on the ground decays after **20 minutes** (UO: an hour)
+- **Spells on NPCs**: Area spells and fields reach every NPC, townsfolk included, innocent or not
+  (harming one is a crime, as a blow is); UO kept them off innocents unless the caster was a
+  murderer. Innocent players, and other people's pets and summons, are still spared. Paralysis holds
+  townsfolk as it does monsters
+- **Ghosts** pass through everyone
 - **Aiming**: Arrows and bolts fly along the cursor at the moment they leave the bow. Instant spells
   (Lightning, Harm, Explosion...) clicked on a character always land; Magic Arrow, Fireball and
   Energy Bolt fly and can be dodged. Targeting yourself always hits yourself
@@ -153,6 +165,8 @@ to town.
 ## Playing
 
 The combat keys work in **war mode** (Tab). In peace mode, clicks do what they always did in UO.
+In war mode, and whenever a target cursor is up, dragging across a character never pulls off its
+health bar, so a click on the move still aims; pull health bars in peace mode.
 
 - **Right mouse, hold**: Move toward the cursor. Far from the character you run, close to it you
   walk
@@ -173,7 +187,8 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   R throws the weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for
   heavy ones)
 - **Space + W/A/S/D**: Dodge: a quick 1-tile slide in that direction, for stamina
-- **F**: Mounted, at a gallop, with a spear, halberd, lance or other couching weapon: couch it (F
+- **F**: On foot, war or peace mode: shove the person in front of you toward the cursor; they go
+  down. Mounted, at a gallop, with a spear, halberd, lance or other couching weapon: couch it (F
   again lifts it)
 - **E**: Pick up the item under the cursor: on the ground (within 2 tiles) or in an open bag,
   chest or corpse
@@ -192,6 +207,8 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   (a **riposte**) winds up much faster.
 - **Turning.** While you attack, each weapon turns only so fast (Mordhau's turn caps): a halberd
   can't be spun round mid-swing like a dagger.
+- **Overheads** come down in an arc: a near target is hit before a far one, and stepping in or
+  out changes when it lands.
 - **Morphs and combos.** Another attack input during a windup **morphs** it into that attack. One
   pressed during a release queues a **combo**.
 - **Chambers and clashes.** Answering a blow with the same attack at the very start of your own
@@ -227,7 +244,8 @@ The combat keys work in **war mode** (Tab). In peace mode, clicks do what they a
   checks to a walk and knocks them down and away.
 - **Billhooks.** A landed stab with a war fork or shepherd's crook pulls a rider down.
 - **Frontal stops.** A long weapon landing from ahead on a charging horse stops it dead; it rears.
-- **Knockdowns** lie you on the ground for a second before you get up.
+- **Knockdowns** put you down for 3 s: nothing can hurt you while you're down, others step over you,
+  and a parry pressed while down goes up the moment you stand.
 
 ## GTUO
 
@@ -244,7 +262,8 @@ with GTUO on, walk into town.
 - **Their lives.** Every townsperson has a temper and nerve: insult one and they may swing at you,
   attack one and they cry for help, the timid run, the bold pile in, and kill one in front of a
   crowd and you may meet a mob. Muggers knock you down, take gold and an item or two, and run;
-  witnesses chase them. Half carry a weapon of their trade; what they carry is lootable.
+  witnesses chase them. Half carry a weapon of their trade; what they carry is lootable. Every spell
+  works on them, fields and paralysis included.
 - **Thrones.** Hold Lord British's throne room for a minute and set a tax on all vendor trade, paid
   to your bank; Lord Blackthorn's takes a cut of every mugging. The town talks of whoever holds them.
 
