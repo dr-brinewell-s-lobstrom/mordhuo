@@ -272,7 +272,9 @@ nothing tells them so.
 **Staff commands** (GameMaster): `[Gtuo` opens a panel of every crowd, fight, temper and talk
 setting with live sliders; `[GtuoDirector` reports on the crowd (`on`, `off`, `clear`);
 `[GtuoTrace` shows what a townsperson did and why; `[GtuoTemper`, `[GtuoThrones`, `[GtuoStatus`,
-`[GtuoTalker <persona>` (place a persona townsperson), `[GtuoReload`. Its settings live in
+`[GtuoTalker <persona>` (place a persona townsperson), `[GtuoReload`. Every MORDHUO and GTUO
+command, and every setting in the `[Gtuo` panel, is in **[ADMINGUIDE.md](ADMINGUIDE.md)**, which
+also lists the steps to set a shard up like ours. Its settings live in
 `repos\ModernUO\Distribution\Configuration\GTUO\`, installed from `GTUO/config/` by its build.
 
 ## Monitoring panel
@@ -370,6 +372,7 @@ configuration), then add `"GTUO.dll"` after `"UOContent.dll"` in
 - **`tools/`**: `combatpanel.py` (monitoring panel), `weapontable.py`, `mordhauprofiles.py`
   (rebuilds the weapon defaults from Mordhau's community weapon-stats sheet, saved as CSV),
   `animsheet.py` (sprite sheets of every pose and swing, from your own UO data)
+- **`ADMINGUIDE.md`**: Every staff command and GTUO setting, and how to set a shard up like ours
 - **`install.ps1`**: The installer
 
 ## Licences and credits
