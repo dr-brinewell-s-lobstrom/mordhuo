@@ -1,10 +1,10 @@
-From 9ba07b566c24aa592426909eaf7821ed25191bab Mon Sep 17 00:00:00 2001
+From bf51f5879102a80e61c36de12cc3e818d55ec45d Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 20 Oct 2026 21:39:51 -0700
+Date: Fri, 23 Oct 2026 04:15:37 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 84 commits on the mordhuo branch.
+Squashed from 85 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -21,7 +21,7 @@ Squashed from 84 commits on the mordhuo branch.
  .../Game/GameObjects/Views/MobileView.cs      |  76 +-
  .../Game/Managers/MordhuoCamera.cs            | 167 ++++
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
- .../Game/Managers/MordhuoMountRear.cs         |  53 ++
+ .../Game/Managers/MordhuoMountRear.cs         |  65 ++
  .../Game/Managers/MordhuoMovement.cs          | 799 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 ++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
@@ -44,7 +44,7 @@ Squashed from 84 commits on the mordhuo branch.
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 38 files changed, 4205 insertions(+), 40 deletions(-)
+ 38 files changed, 4217 insertions(+), 40 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -1592,10 +1592,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
 new file mode 100644
-index 000000000..890948fdf
+index 000000000..672f32a03
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,65 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO: where the saddle goes while a horse rears (its group 5, the crash at a gallop). The rear is
@@ -1632,9 +1632,21 @@ index 000000000..890948fdf
 +            dx = 0;
 +            dy = 0;
 +
-+            if (dir >= 5 || !_offsets.TryGetValue(body, out short[] table))
++            if (dir >= 5)
 +            {
 +                return false;
++            }
++
++            // A body.def alias rears with the frames of the body it's drawn as (the war horses, 0x76-0x79,
++            // are 0xC8 and 0xCC rehued).
++            if (!_offsets.TryGetValue(body, out short[] table))
++            {
++                ushort hue = 0;
++
++                if (!Client.Game.UO.FileManager.Animations.ReplaceBody(ref body, ref hue) || !_offsets.TryGetValue(body, out table))
++                {
++                    return false;
++                }
 +            }
 +
 +            position = Math.Clamp(position, 0f, Frames - 1);

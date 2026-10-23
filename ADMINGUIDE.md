@@ -221,7 +221,10 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `MaxMemories` | 8 | Things a townsperson remembers about people, newest kept |
 | `MaxMemoryLength` | 240 | Characters a memory may hold |
 | `DangerSeconds` | 60 | After an attack, this long on edge: no callouts or canned replies, and the model is told |
-| `AttackedCryGapMs` | 8000 | Least gap between cries for help |
+| `AttackedCryGapMs` | 8000 | Least gap between one townsperson's cries for help, whoever the attacker |
+| `CryCrowdMax` | 3 | Cries and shouts (attacked, fights, tempers, remarks) heard near each other at most, per `CryCrowdMs`; more are dropped, so a riot doesn't flood the screen. 0: no limit |
+| `CryCrowdTiles` | 10 | How near counts for `CryCrowdMax` |
+| `CryCrowdMs` | 4000 | The window for `CryCrowdMax` |
 | `FleeSeconds` | 20 | A meek townsperson attacked runs this long |
 | `FleeStepMs` | 300 | Running-away pace, ms a step |
 | `ChatLingerMinSeconds`, `ChatLingerMaxSeconds` | 5, 20 | You cut into a chat: the other one hangs about this long |

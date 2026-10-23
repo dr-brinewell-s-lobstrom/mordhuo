@@ -556,10 +556,12 @@ public static partial class Talkers
 
         var now = Core.TickCount;
 
-        if (first || now - t.LastCry >= S.AttackedCryGapMs)
+        // The gap holds across attackers too: in a riot they change with every blow.
+        if (!t.Cried || now - t.LastCry >= S.AttackedCryGapMs)
         {
+            t.Cried = true;
             t.LastCry = now;
-            Say(t, Persona.Pick(t.Persona.Attacked));
+            Cry(t, Persona.Pick(t.Persona.Attacked));
         }
 
         if (first)
@@ -1592,8 +1594,47 @@ public static partial class Talkers
     {
         if (_talkers.TryGetValue(npc, out var t))
         {
-            Say(t, line);
+            Cry(t, line);
         }
+    }
+
+    // Cries and shouts lately heard (CryCrowd*), oldest first.
+    private static readonly List<(Map Map, Point3D At, long Tick)> _cries = [];
+
+    /// <summary>A line called out, unless CryCrowdMax were already heard near it within CryCrowdMs.</summary>
+    private static void Cry(Talker t, string text)
+    {
+        if (string.IsNullOrEmpty(text) || Hush.Silenced(t.Npc))
+        {
+            return;
+        }
+
+        if (S.CryCrowdMax > 0)
+        {
+            var now = Core.TickCount;
+            var old = 0;
+
+            while (old < _cries.Count && now - _cries[old].Tick >= S.CryCrowdMs)
+            {
+                old++;
+            }
+
+            _cries.RemoveRange(0, old);
+
+            var near = 0;
+
+            foreach (var (map, at, _) in _cries)
+            {
+                if (map == t.Npc.Map && t.Npc.InRange(at, S.CryCrowdTiles) && ++near >= S.CryCrowdMax)
+                {
+                    return;
+                }
+            }
+
+            _cries.Add((t.Npc.Map, t.Npc.Location, now));
+        }
+
+        Say(t, text);
     }
 
     /// <summary>Something they saw, kept as a memory they may bring up later.</summary>
@@ -1860,6 +1901,7 @@ public static partial class Talkers
         public DateTime LastAggression;
         public Mobile LastAttacker;
         public long LastCry;
+        public bool Cried;
 
         // Attacked and meek: to start running next tick (OnAggression), never inside the attack event.
         public Mobile FleeAsked;

@@ -45,6 +45,14 @@ public sealed class GtuoSettings
 
     /// <summary>The shortest gap between two cries for help.</summary>
     public int AttackedCryGapMs { get; set; } = 8000;
+
+    /// <summary>
+    ///     Cries and shouts in a crowd (attacked, fights, tempers): at most CryCrowdMax within CryCrowdTiles of
+    ///     each other in any CryCrowdMs, so a riot is heard without flooding the screen. 0: no limit.
+    /// </summary>
+    public int CryCrowdMax { get; set; } = 3;
+    public int CryCrowdTiles { get; set; } = 10;
+    public int CryCrowdMs { get; set; } = 4000;
     public Dictionary<string, string> Intents { get; set; } = [];
     public string MetaPattern { get; set; } = "";
 

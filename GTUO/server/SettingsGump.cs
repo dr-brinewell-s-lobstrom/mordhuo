@@ -135,7 +135,7 @@ public sealed class SettingsGump : DynamicGump
         }
         else
         {
-            builder.AddLabel(400, 16, Grey, "click the bar, or - and + for a fine step");
+            builder.AddLabel(400, 16, Grey, "click the bar or -/+: applies at once");
             builder.AddLabel(705, 16, Grey, "default");
         }
 
