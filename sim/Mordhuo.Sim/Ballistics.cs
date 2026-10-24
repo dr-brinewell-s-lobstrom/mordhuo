@@ -258,23 +258,97 @@ public static class Ballistics
         atZero + (atGm - atZero) * Math.Clamp(skill / 100, 0, 1);
 
     /// <summary>
+    ///     The arc of a shot leaving at height h0 at `speed` tiles a second that passes height `at` at distance
+    ///     xh and comes down to height `ground` at distance l (tiles from where it starts, heights in tiles above
+    ///     its launch ground): its slope (tan of the elevation) and the gravity, tiles a second squared, that
+    ///     bends it so. Where that would take a curve upward (close in), gravity is 0: a straight line through
+    ///     the first point.
+    /// </summary>
+    public static void ArcThrough(double h0, double xh, double at, double l, double ground, double speed, out double slope, out double gravity)
+    {
+        xh = Math.Max(0.3, xh);
+        gravity = 0;
+
+        // h(x) = h0 + slope x - c x^2 through (xh, at) and (l, ground).
+        var c = l > xh ? ((at - h0) * l / xh - (ground - h0)) / (l * (l - xh)) : 0;
+
+        if (c <= 0)
+        {
+            slope = (at - h0) / xh;
+            return;
+        }
+
+        slope = (at - h0) / xh + c * xh;
+        var vx = speed / Math.Sqrt(1 + slope * slope);
+        gravity = 2 * c * vx * vx;
+    }
+
+    /// <summary>
     ///     A move from (ox, oy) by (sx, sy), its height going from oz by dz (world Z), against a body standing
-    ///     at (cx, cy) from feet to head (world Z): where along the move it passes closest (t), and whether
-    ///     it is within reach there at a height the body fills.
+    ///     at (cx, cy) from feet to head (world Z): the earliest point of the move (t, 0 to 1) at which it is
+    ///     within reach of the body at a height the body fills, if any.
     /// </summary>
     public static bool MeetsBody(
         double ox, double oy, double sx, double sy, double oz, double dz, double cx, double cy, double reach, double feet,
         double head, out double t
     )
     {
-        var rx = cx - ox;
-        var ry = cy - oy;
-        var len2 = sx * sx + sy * sy;
-        t = len2 > 0 ? Math.Clamp((rx * sx + ry * sy) / len2, 0, 1) : 1;
-        var dx = rx - sx * t;
-        var dy = ry - sy * t;
-        var z = oz + dz * t;
-        return dx * dx + dy * dy <= reach * reach && z >= feet && z <= head;
+        t = 1;
+        var rx = ox - cx;
+        var ry = oy - cy;
+        var a = sx * sx + sy * sy;
+        var c = rx * rx + ry * ry - reach * reach;
+        double inFrom = 0, inTo = 1;
+
+        if (a < 1e-12)
+        {
+            if (c > 0)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            // Within reach while |r + s t| <= reach: between the roots of a t^2 + b t + c = 0.
+            var b = 2 * (rx * sx + ry * sy);
+            var disc = b * b - 4 * a * c;
+
+            if (disc < 0)
+            {
+                return false;
+            }
+
+            var root = Math.Sqrt(disc);
+            inFrom = Math.Max(0, (-b - root) / (2 * a));
+            inTo = Math.Min(1, (-b + root) / (2 * a));
+        }
+
+        double zFrom = 0, zTo = 1;
+
+        if (Math.Abs(dz) < 1e-12)
+        {
+            if (oz < feet || oz > head)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            var ta = (feet - oz) / dz;
+            var tb = (head - oz) / dz;
+            zFrom = Math.Min(ta, tb);
+            zTo = Math.Max(ta, tb);
+        }
+
+        var from = Math.Max(inFrom, zFrom);
+
+        if (from > Math.Min(inTo, zTo))
+        {
+            return false;
+        }
+
+        t = from;
+        return true;
     }
 
     // How far along a move from o to n (one axis) it crosses out of tile `from` into its neighbour `to`.

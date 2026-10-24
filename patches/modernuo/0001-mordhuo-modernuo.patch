@@ -1,10 +1,10 @@
-From 0dd057e82c90cad150ac3c7f9308bd56c8062518 Mon Sep 17 00:00:00 2001
+From 9a12dbab962f1cd98a52a0841f42481bf3234db5 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 24 Oct 2026 06:42:22 -0700
+Date: Sat, 24 Oct 2026 07:37:09 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 150 commits on the mordhuo branch.
+Squashed from 151 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -51,17 +51,17 @@ Squashed from 150 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |     6 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
- Projects/UOContent/Mobiles/AI/ArcherAI.cs     |    16 +
+ Projects/UOContent/Mobiles/AI/ArcherAI.cs     |    39 +-
  Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    43 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1239 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1236 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4460 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   354 +
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   872 +
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   813 +
  .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   182 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   179 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
@@ -92,7 +92,7 @@ Squashed from 150 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 86 files changed, 88043 insertions(+), 58 deletions(-)
+ 86 files changed, 88003 insertions(+), 59 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76784,7 +76784,7 @@ index fcd5d46b0..6a7357bc4 100644
              return;
          }
 diff --git a/Projects/UOContent/Mobiles/AI/ArcherAI.cs b/Projects/UOContent/Mobiles/AI/ArcherAI.cs
-index 803587ceb..1dddbf334 100644
+index 803587ceb..7ee1dd3c9 100644
 --- a/Projects/UOContent/Mobiles/AI/ArcherAI.cs
 +++ b/Projects/UOContent/Mobiles/AI/ArcherAI.cs
 @@ -1,3 +1,4 @@
@@ -76792,28 +76792,58 @@ index 803587ceb..1dddbf334 100644
  using Server.Items;
  
  namespace Server.Mobiles;
-@@ -56,6 +57,21 @@ public override bool DoActionCombat()
+@@ -56,7 +57,7 @@ public override bool DoActionCombat()
                  return true;
              }
          }
-+        else if (Mordhuo.Combat.MordhuoCombat.ArcBlocked(Mobile, combatant, out var above))
-+        {
-+            // MORDHUO: no clear arc to a realtime target from here (MORDHUO.md 4.30): from below a roof
-+            // edge, a step back flattens the angle over it; on a roof, a step toward the edge looks down.
-+            var distance = (int)Mobile.GetDistanceToSqrt(combatant);
-+
-+            if (!above)
-+            {
-+                WalkMobileRange(combatant, 1, 0, Math.Max(1, distance - 1));
-+            }
-+            else if (distance < Mobile.Weapon.MaxRange)
-+            {
-+                WalkMobileRange(combatant, 1, distance + 1, Mobile.Weapon.MaxRange);
-+            }
-+        }
-         else if (Core.TickCount - Mobile.LastMoveTime > 400)
+-        else if (Core.TickCount - Mobile.LastMoveTime > 400)
++        else if (!StepForArc(combatant) && Core.TickCount - Mobile.LastMoveTime > 400)
          {
              Mobile.Direction = Mobile.GetDirectionTo(combatant);
+         }
+@@ -80,6 +81,42 @@ public override bool DoActionCombat()
+         return true;
+     }
+ 
++    // MORDHUO: no clear arc to a realtime target from here (MORDHUO.md 4.30), or no sight at all of one above it
++    // (behind a parapet, where UO never lets it shoot): from below a roof edge, a step back flattens the angle
++    // over it; on a roof, a straight step toward the target (to the edge, if not at it: a path down would lead
++    // away from it) looks down. True when the arc is the trouble.
++    private bool StepForArc(Mobile combatant)
++    {
++        if (!Mordhuo.Combat.MordhuoCombat.ArcBlocked(Mobile, combatant, out var above))
++        {
++            if (!Mordhuo.Combat.MordhuoCombat.IsRealtime(combatant) || combatant.Z <= Mobile.Z || Mobile.InLOS(combatant))
++            {
++                return false;
++            }
++
++            above = true;
++        }
++
++        var distance = (int)Mobile.GetDistanceToSqrt(combatant);
++
++        if (!above)
++        {
++            if (Core.TickCount - Mobile.LastMoveTime > 400)
++            {
++                Mobile.Move(Mobile.GetDirectionTo(combatant));
++            }
++
++            return true;
++        }
++
++        if (distance < Mobile.Weapon.MaxRange)
++        {
++            WalkMobileRange(combatant, 1, distance + 1, Mobile.Weapon.MaxRange);
++        }
++
++        return true;
++    }
++
+     public override bool DoActionGuard()
+     {
+         if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
 diff --git a/Projects/UOContent/Mobiles/BaseCreature.cs b/Projects/UOContent/Mobiles/BaseCreature.cs
 index f0210d4f6..41b1a4303 100644
 --- a/Projects/UOContent/Mobiles/BaseCreature.cs
@@ -77370,10 +77400,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..10e88b959
+index 000000000..169345550
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1239 @@
+@@ -0,0 +1,1236 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77831,7 +77861,7 @@ index 000000000..10e88b959
 +
 +    /// <summary>
 +    ///     A shot leaves at head height and is aimed to cross this height (chest: centre mass) above the
-+    ///     feet of the body under the cursor, at whatever height they stand, no further than
++    ///     tile aimed at, or the feet of the body under the cursor, at whatever height, no further than
 +    ///     ShotMaxRangeTiles (18: UO's view range, 12 until 2026-10-23, which fell short of what a player
 +    ///     sees); it flies on past and falls if it meets nothing.
 +    /// </summary>
@@ -77841,21 +77871,18 @@ index 000000000..10e88b959
 +
 +    public double ShotMaxRangeTiles { get; set; } = 18;
 +
-+    /// <summary>
-+    ///     A shot at the ground lands on the point, unless that ground is at least this far above the
-+    ///     shooter's feet (a roof, not a step or a slope): then it goes for the centre mass of whoever
-+    ///     would stand there.
-+    /// </summary>
-+    public int ShotRaisedAimCm { get; set; } = 100;
-+
 +    /// <summary>An arrow, bolt or thrown item striking a wall falls from it, knocked back at this share of its speed.</summary>
 +    public double ShotReboundShare { get; set; } = 0.05;
 +
 +    /// <summary>
-+    ///     A shot at the ground up to this far short of or past someone on its line of fire goes for their
-+    ///     centre mass (4.32); further short it lands short, further past it flies over them. 0: off.
++    ///     A player's shot (4.32, the Captain: "when I click a tile the arrow should pass through at chest height
++    ///     of anything standing in that tile ... if the tile is empty, the arrow falls ~4 tiles past"): it passes
++    ///     ShotAimHeightCm over the tile aimed at and comes down this far beyond it.
 +    /// </summary>
-+    public double ShotRangeToleranceTiles { get; set; } = 1.0;
++    public double ShotLandPastTiles { get; set; } = 4.0;
++
++    /// <summary>An arrow or bolt meets every body from its feet to this height, whatever the creature (a cat too).</summary>
++    public int ShotBodyHeightCm { get; set; } = 180;
 +
 +    /// <summary>
 +    ///     NPC archers shooting at realtime players (4.30): the spread of their aim, one standard deviation in
@@ -78859,7 +78886,7 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..4bccda0f3
+index 000000000..05c6b6742
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 @@ -0,0 +1,4460 @@
@@ -81693,7 +81720,7 @@ index 000000000..4bccda0f3
 +
 +        m.DisruptiveAction();
 +        m.PlaySound(bow.MissSound);
-+        MordhuoThrow.Shoot(m, bow, s.AimX, s.AimY, s.AimDistance, s.AimBody, s.HasAimZ ? s.AimZ : m.Z, p.SpeedTilesPerSecond, tick);
++        MordhuoThrow.Shoot(m, bow, s.AimX, s.AimY, s.AimDistance, s.AimBody, s.HasAimZ ? s.AimZ : m.Z, p.SpeedTilesPerSecond, tick, !npc);
 +
 +        var ms = p.ReleaseMs + p.RecoveryMs;
 +        s.Phase = Phase.Recovery;
@@ -84059,10 +84086,10 @@ index 000000000..cafcc2928
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..2c5685e3d
+index 000000000..398565e9f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,872 @@
+@@ -0,0 +1,813 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -84152,101 +84179,26 @@ index 000000000..2c5685e3d
 +
 +    /// <summary>
 +    ///     An arrow or bolt (aimed archery, MORDHUO.md 4.7): from head height toward the aim at the bow's
-+    ///     speed. Aimed at a body (the mobile under the cursor), its angle is solved to cross chest height
-+    ///     there (centre mass) above the body's feet, at whatever height they stand (4.29); aimed at the
-+    ///     ground, to land on that point, unless that ground lies ShotRaisedAimCm or more above the
-+    ///     shooter's feet (a roof), when it goes for the centre mass of whoever would stand there. Capped
-+    ///     at the longest range in that direction; it flies on until it meets something or falls, and hits
-+    ///     whoever it reaches first.
++    ///     speed. A player's shot (4.32) passes chest height (ShotAimHeightCm) over the tile aimed at, at that
++    ///     tile's height (a body clicked: over its feet), and comes down ShotLandPastTiles beyond it, so it
++    ///     strikes whoever stands there, anyone a little short of it, and anyone up to that far past; aimed
++    ///     further past someone, the arc is higher where they stand, until it clears them. An NPC's shot
++    ///     (playerArc false) is solved under true gravity to cross chest height at the body it aims at (4.30).
++    ///     Capped at the longest range in that direction; it flies on until it meets something or falls, and
++    ///     hits whoever it reaches first.
 +    /// </summary>
 +    public static void Shoot(
 +        Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, bool aimBody, int aimZ, double speed,
-+        uint tick
++        uint tick, bool playerArc = true
 +    )
 +    {
-+        if (!aimBody && BodyNearAim(shooter, aimX, aimY, aimDistance, speed, out var along, out var bodyZ))
-+        {
-+            aimBody = true;
-+            aimDistance = (ushort)Math.Min(ushort.MaxValue, along * 256);
-+            aimZ = bodyZ;
-+        }
-+
-+        var flight = PlanShot(shooter, bow, aimX, aimY, aimDistance, aimBody, aimZ, speed);
++        var flight = PlanShot(shooter, bow, aimX, aimY, aimDistance, aimBody, aimZ, speed, playerArc);
 +
 +        if (flight != null)
 +        {
 +            flight.Id = ++_nextId;
 +            Start(flight);
 +        }
-+    }
-+
-+    // A shot at the ground within ShotRangeToleranceTiles short of or past someone standing on its line of
-+    // fire (no further to the side than the collision reaches) is solved to their centre mass at their
-+    // height, as a shot at them would be (the Captain, 2026-10-24: "if i aim 1 tile before or past a target,
-+    // it should hit that target at any range within the max range"). The direction stays the aim's, so the
-+    // sideways aim is as exact as ever; the one nearest the aimed point, and only if the arc to them is
-+    // clear (not someone behind a wall). Whether it hits is still the flight's doing: they can step aside.
-+    private static bool BodyNearAim(
-+        Mobile shooter, short aimX, short aimY, ushort aimDistance, double speed, out double along, out int bodyZ
-+    )
-+    {
-+        along = 0;
-+        bodyZ = 0;
-+        var tolerance = Config.ShotRangeToleranceTiles;
-+        var map = shooter.Map;
-+
-+        if (tolerance <= 0 || aimDistance == 0 || map == null || map == Map.Internal || !Unit(aimX, aimY, out var ux, out var uy))
-+        {
-+            return false;
-+        }
-+
-+        MordhuoMovement.GetPosition(shooter, out var px0, out var py0);
-+        var px = px0 / (double)Fixed.One;
-+        var py = py0 / (double)Fixed.One;
-+        var distance = Math.Min(aimDistance / 256.0, Config.ShotMaxRangeTiles);
-+        var reach = Config.BodyRadiusCm / (double)Config.TileCm + ItemRadiusTiles;
-+        var at = new Point3D((int)Math.Floor(px + ux * distance), (int)Math.Floor(py + uy * distance), shooter.Z);
-+        Mobile best = null;
-+        var bestGap = double.MaxValue;
-+
-+        foreach (var m in map.GetMobilesInRange(at, (int)Math.Ceiling(tolerance + reach) + 1))
-+        {
-+            if (m == shooter || !m.Alive || m.Hidden || MordhuoCombat.IsDown(m) || !shooter.CanSee(m))
-+            {
-+                continue;
-+            }
-+
-+            MordhuoMovement.GetPosition(m, out var mx0, out var my0);
-+            var rx = mx0 / (double)Fixed.One - px;
-+            var ry = my0 / (double)Fixed.One - py;
-+            var a = rx * ux + ry * uy;
-+            var gap = Math.Abs(a - distance);
-+
-+            if (a <= 0.5 || Math.Abs(rx * uy - ry * ux) > reach || gap > tolerance || gap >= bestGap)
-+            {
-+                continue;
-+            }
-+
-+            var probe = PlanShot(shooter, null, aimX, aimY, (ushort)Math.Min(ushort.MaxValue, a * 256), true, m.Z, speed);
-+
-+            if (probe == null ||
-+                !Ballistics.Reaches(probe.P, probe.World, px, py, a - Config.BodyRadiusCm / (double)Config.TileCm, probe.MaxTicks))
-+            {
-+                continue;
-+            }
-+
-+            best = m;
-+            bestGap = gap;
-+            along = a;
-+        }
-+
-+        if (best == null)
-+        {
-+            return false;
-+        }
-+
-+        bodyZ = best.Z;
-+        return true;
 +    }
 +
 +    /// <summary>
@@ -84257,7 +84209,7 @@ index 000000000..2c5685e3d
 +        Mobile shooter, short aimX, short aimY, ushort aimDistance, int aimZ, double speed, double distance
 +    )
 +    {
-+        var flight = PlanShot(shooter, null, aimX, aimY, aimDistance, true, aimZ, speed);
++        var flight = PlanShot(shooter, null, aimX, aimY, aimDistance, true, aimZ, speed, false);
 +
 +        if (flight == null)
 +        {
@@ -84269,7 +84221,8 @@ index 000000000..2c5685e3d
 +    }
 +
 +    private static Flight PlanShot(
-+        Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, bool aimBody, int aimZ, double speed
++        Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, bool aimBody, int aimZ, double speed,
++        bool playerArc
 +    )
 +    {
 +        var map = shooter.Map;
@@ -84284,10 +84237,24 @@ index 000000000..2c5685e3d
 +        var g = 981.0 / tileCm;
 +        var h0 = Config.ShotLaunchHeightCm / tileCm;
 +        var rise = (aimZ - shooter.Z) / ZPerTile;
-+        var centreMass = aimBody || rise * tileCm >= Config.ShotRaisedAimCm;
-+        var ha = rise + (centreMass ? Config.ShotAimHeightCm / tileCm : 0);
++        var ha = rise + (aimBody || playerArc ? Config.ShotAimHeightCm / tileCm : 0);
 +        var range = aimDistance == 0 ? Config.ShotMaxRangeTiles : Math.Clamp(aimDistance / 256.0, 0.5, Config.ShotMaxRangeTiles);
-+        var u = Ballistics.Slope(Math.Max(0.3, range - start), h0, ha, speed, g);
++        var gravity = g;
++        double u;
++
++        // A player's shot: its own gravity per shot bends it through chest height over the tile aimed at and
++        // down to that tile's height ShotLandPastTiles beyond (none close in, where that would curve it up).
++        // The bow's speed is kept: a lifted arc at long range, a straight line close in.
++        if (playerArc)
++        {
++            var at = Math.Max(0.3, range - start);
++            Ballistics.ArcThrough(h0, at, ha, at + Config.ShotLandPastTiles, rise, speed, out u, out gravity);
++        }
++        else
++        {
++            u = Ballistics.Slope(Math.Max(0.3, range - start), h0, ha, speed, g);
++        }
++
 +        var cos = 1 / Math.Sqrt(1 + u * u);
 +        var sin = u * cos;
 +
@@ -84310,7 +84277,7 @@ index 000000000..2c5685e3d
 +                VX = speed * cos * ux * perTick,
 +                VY = speed * cos * uy * perTick,
 +                VZ = speed * sin * perTick,
-+                G = g * perTick * perTick
++                G = gravity * perTick * perTick
 +            }
 +        };
 +
@@ -84642,8 +84609,9 @@ index 000000000..2c5685e3d
 +    // The first body this tick's move from (ox, oy, oz) reaches before `until` (0 to 1 along it).
 +    private static bool FirstBody(Flight f, double ox, double oy, double oz, double until, out Mobile first, out double firstT)
 +    {
++        // Every body counts as a person's for an arrow (a cat is struck at chest height too).
 +        var reach = Config.BodyRadiusCm / (double)Config.TileCm + ItemRadiusTiles;
-+        var height = Config.BodyHeightCm / (double)Config.TileCm * ZPerTile;
++        var height = (f.Bow != null ? Config.ShotBodyHeightCm : Config.BodyHeightCm) / (double)Config.TileCm * ZPerTile;
 +        var sx = f.P.X - ox;
 +        var sy = f.P.Y - oy;
 +        var dz = f.P.Z - oz;

@@ -66,6 +66,8 @@ Check("shot: a body on the ground under an arrow passing at roof height isn't st
 Check("missile: a straight missile from too close dissipates on the wall", MissileMeetsWall());
 Check("NPC archer: no clear arc to the roof edge from 2.5 tiles out, a clear one from 3.5", ArcClearFromBack());
 Check("NPC archer: a lead of 0.8 aims 80% of the way to where a walking target will be", LeadShare());
+Check("player shot: chest height over the tile aimed at, down 4 tiles beyond it (10 tiles)", PlayerArc(10, out _));
+Check("player shot: close in (2 tiles) a straight line, no gravity", PlayerArc(2, out var g2) && g2 == 0);
 
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 1;
@@ -876,6 +878,18 @@ static bool LeadShare()
     Ballistics.Lead(0, 0, 10, 0, 0, 2.5, 15, 0.8, out var ax, out var ay);
     var t = Math.Sqrt(ax * ax + ay * ay) / 15;
     return ax == 10 && Math.Abs(ay - 2.5 * t * 0.8) < 1e-3 && ay > 1.3 && ay < 1.4;
+}
+
+// Ballistics.ArcThrough as MordhuoThrow.PlanShot uses it for a player's shot at a tile d tiles out: through 110 cm
+// over it, down to its surface 4 tiles further; checked on the continuous arc, from the 0.4-tile start.
+static bool PlayerArc(double d, out double gravity)
+{
+    double h0 = 165 / 123.0, chest = 110 / 123.0, at = d - 0.4;
+    Ballistics.ArcThrough(h0, at, chest, at + 4, 0, 15, out var slope, out var g);
+    gravity = g;
+    var c = g / (2 * Math.Pow(15 / Math.Sqrt(1 + slope * slope), 2));
+    double Height(double x) => h0 + slope * x - c * x * x;
+    return Math.Abs(Height(at) - chest) < 1e-6 && (g == 0 || Math.Abs(Height(at + 4)) < 1e-6);
 }
 
 internal sealed class BankFace : IFlightWorld
