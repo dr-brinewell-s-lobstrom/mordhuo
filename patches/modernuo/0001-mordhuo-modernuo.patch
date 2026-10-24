@@ -1,10 +1,10 @@
-From 46e9ce604ad0c3a41259c85e53e608002225a772 Mon Sep 17 00:00:00 2001
+From 0dd057e82c90cad150ac3c7f9308bd56c8062518 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Fri, 23 Oct 2026 23:26:54 -0700
+Date: Sat, 24 Oct 2026 06:42:22 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 149 commits on the mordhuo branch.
+Squashed from 150 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -56,12 +56,12 @@ Squashed from 149 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    43 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1233 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1239 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4460 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   354 +
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   796 +
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   872 +
  .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   182 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   179 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
@@ -92,7 +92,7 @@ Squashed from 149 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 86 files changed, 87961 insertions(+), 58 deletions(-)
+ 86 files changed, 88043 insertions(+), 58 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -77370,10 +77370,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..b6504e614
+index 000000000..10e88b959
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1233 @@
+@@ -0,0 +1,1239 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77850,6 +77850,12 @@ index 000000000..b6504e614
 +
 +    /// <summary>An arrow, bolt or thrown item striking a wall falls from it, knocked back at this share of its speed.</summary>
 +    public double ShotReboundShare { get; set; } = 0.05;
++
++    /// <summary>
++    ///     A shot at the ground up to this far short of or past someone on its line of fire goes for their
++    ///     centre mass (4.32); further short it lands short, further past it flies over them. 0: off.
++    /// </summary>
++    public double ShotRangeToleranceTiles { get; set; } = 1.0;
 +
 +    /// <summary>
 +    ///     NPC archers shooting at realtime players (4.30): the spread of their aim, one standard deviation in
@@ -84053,10 +84059,10 @@ index 000000000..cafcc2928
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..3a3a3649b
+index 000000000..2c5685e3d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,796 @@
+@@ -0,0 +1,872 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -84158,6 +84164,13 @@ index 000000000..3a3a3649b
 +        uint tick
 +    )
 +    {
++        if (!aimBody && BodyNearAim(shooter, aimX, aimY, aimDistance, speed, out var along, out var bodyZ))
++        {
++            aimBody = true;
++            aimDistance = (ushort)Math.Min(ushort.MaxValue, along * 256);
++            aimZ = bodyZ;
++        }
++
 +        var flight = PlanShot(shooter, bow, aimX, aimY, aimDistance, aimBody, aimZ, speed);
 +
 +        if (flight != null)
@@ -84165,6 +84178,75 @@ index 000000000..3a3a3649b
 +            flight.Id = ++_nextId;
 +            Start(flight);
 +        }
++    }
++
++    // A shot at the ground within ShotRangeToleranceTiles short of or past someone standing on its line of
++    // fire (no further to the side than the collision reaches) is solved to their centre mass at their
++    // height, as a shot at them would be (the Captain, 2026-10-24: "if i aim 1 tile before or past a target,
++    // it should hit that target at any range within the max range"). The direction stays the aim's, so the
++    // sideways aim is as exact as ever; the one nearest the aimed point, and only if the arc to them is
++    // clear (not someone behind a wall). Whether it hits is still the flight's doing: they can step aside.
++    private static bool BodyNearAim(
++        Mobile shooter, short aimX, short aimY, ushort aimDistance, double speed, out double along, out int bodyZ
++    )
++    {
++        along = 0;
++        bodyZ = 0;
++        var tolerance = Config.ShotRangeToleranceTiles;
++        var map = shooter.Map;
++
++        if (tolerance <= 0 || aimDistance == 0 || map == null || map == Map.Internal || !Unit(aimX, aimY, out var ux, out var uy))
++        {
++            return false;
++        }
++
++        MordhuoMovement.GetPosition(shooter, out var px0, out var py0);
++        var px = px0 / (double)Fixed.One;
++        var py = py0 / (double)Fixed.One;
++        var distance = Math.Min(aimDistance / 256.0, Config.ShotMaxRangeTiles);
++        var reach = Config.BodyRadiusCm / (double)Config.TileCm + ItemRadiusTiles;
++        var at = new Point3D((int)Math.Floor(px + ux * distance), (int)Math.Floor(py + uy * distance), shooter.Z);
++        Mobile best = null;
++        var bestGap = double.MaxValue;
++
++        foreach (var m in map.GetMobilesInRange(at, (int)Math.Ceiling(tolerance + reach) + 1))
++        {
++            if (m == shooter || !m.Alive || m.Hidden || MordhuoCombat.IsDown(m) || !shooter.CanSee(m))
++            {
++                continue;
++            }
++
++            MordhuoMovement.GetPosition(m, out var mx0, out var my0);
++            var rx = mx0 / (double)Fixed.One - px;
++            var ry = my0 / (double)Fixed.One - py;
++            var a = rx * ux + ry * uy;
++            var gap = Math.Abs(a - distance);
++
++            if (a <= 0.5 || Math.Abs(rx * uy - ry * ux) > reach || gap > tolerance || gap >= bestGap)
++            {
++                continue;
++            }
++
++            var probe = PlanShot(shooter, null, aimX, aimY, (ushort)Math.Min(ushort.MaxValue, a * 256), true, m.Z, speed);
++
++            if (probe == null ||
++                !Ballistics.Reaches(probe.P, probe.World, px, py, a - Config.BodyRadiusCm / (double)Config.TileCm, probe.MaxTicks))
++            {
++                continue;
++            }
++
++            best = m;
++            bestGap = gap;
++            along = a;
++        }
++
++        if (best == null)
++        {
++            return false;
++        }
++
++        bodyZ = best.Z;
++        return true;
 +    }
 +
 +    /// <summary>
