@@ -12,7 +12,7 @@ namespace Server.Gtuo;
 ///     The mugger (GTUO.md 8.7; Rulings 14, 24, 29). Every so often a cutpurse comes out of the crowd for a
 ///     player in Britain: made just out of view, he walks up to them like anyone else, knocks them down
 ///     (MORDHUO's knockdown), takes about a tenth of the gold they carry and an item or two at random,
-///     anything they have on them but a spellbook (wearables included), and runs for the far side of
+///     anything loose in their pack but a spellbook (never what they wear or hold, nor a bag or what's in one), and runs for the far side of
 ///     town. The deed makes him a criminal (gray). Kill him and what he took is in his pack; lose him and,
 ///     once nobody sees him, it's gone with him. Mondain's throne takes its cut of the gold (Thrones).
 ///     Never lethal. A stock Actor, never saved by GTUO (Walkers' leftover sweep knows his title).
@@ -231,10 +231,27 @@ public static class Muggers
 
         if (mark.Backpack is { } theirs)
         {
-            var carried = theirs.GetAmount(typeof(Gold));
+            // Only the gold lying loose in the pack: a purse put away in a bag is safe (Stealable).
+            var loose = new List<Gold>();
+
+            foreach (var item in theirs.Items)
+            {
+                if (item is Gold g && !g.Deleted)
+                {
+                    loose.Add(g);
+                }
+            }
+
+            var carried = 0;
+
+            foreach (var g in loose)
+            {
+                carried += g.Amount;
+            }
+
             gold = carried > 0 ? Math.Max(1, carried * D.MuggerGoldPercent / 100) : 0;
 
-            if (gold > 0 && theirs.ConsumeTotal(typeof(Gold), gold))
+            if (gold > 0 && TakeGold(loose, gold))
             {
                 var cut = Thrones.TakeMuggerCut(gold);
 
@@ -297,15 +314,18 @@ public static class Muggers
         m.NextStep = now + 600;
     }
 
-    // Anything on them but a spellbook (Ruling 24), wearables included (Ruling 29): the pack's contents at
-    // any depth, and what they wear or hold. Never what can't be moved, blessed, or a container itself.
+    // What lies loose in their pack, but a spellbook (Ruling 24). Never what they wear or hold, and never a bag or
+    // what's in one (Captain, 2026-10-24: "adjust muggers to be unable to steal things that are equipped, that's
+    // getting really annoying"; "never steal bags/containers, only individual items, so that if a player goes to
+    // the trouble of bagging up the stuff not actively being worn, they're mugger immune"; it reverses Ruling 29).
+    // Never what can't be moved or is blessed.
     private static List<Item> Stealable(Mobile mark)
     {
         var list = new List<Item>();
 
         if (mark.Backpack is { } pack)
         {
-            foreach (var item in pack.FindItemsByType<Item>())
+            foreach (var item in pack.Items)
             {
                 if (CanTake(item))
                 {
@@ -314,16 +334,27 @@ public static class Muggers
             }
         }
 
-        foreach (var item in mark.Items)
+        return list;
+    }
+
+    // The gold lifted from the loose piles, as much as is wanted.
+    private static bool TakeGold(List<Gold> piles, int amount)
+    {
+        var left = amount;
+
+        foreach (var g in piles)
         {
-            if (item.Layer is not (Layer.Backpack or Layer.Bank or Layer.Hair or Layer.FacialHair or Layer.Mount or
-                Layer.ShopBuy or Layer.ShopResale or Layer.ShopSell) && CanTake(item))
+            if (left <= 0)
             {
-                list.Add(item);
+                break;
             }
+
+            var take = Math.Min(left, g.Amount);
+            g.Consume(take);
+            left -= take;
         }
 
-        return list;
+        return left < amount;
     }
 
     private static bool CanTake(Item item) =>

@@ -222,7 +222,7 @@ public static partial class Walkers
     public static void Grudge(Mobile npc, Mobile culprit, string deed)
     {
         if (!D.GrudgesLast || culprit is not PlayerMobile { Deleted: false, Alive: true } pm || npc == null ||
-            !_byNpc.TryGetValue(npc, out var w) || w.Person == null)
+            !_byNpc.TryGetValue(npc, out var w) || w.Person == null || Disguised(pm))
         {
             return;
         }
@@ -266,7 +266,7 @@ public static partial class Walkers
     /// <summary>For the prompt: the grudge this townsperson holds against <paramref name="pm" />, as a sentence.</summary>
     public static string GrudgeLine(Mobile npc, Mobile pm, Func<DateTime, string> ago)
     {
-        if (pm == null || !_byNpc.TryGetValue(npc, out var w) || w.Person == null ||
+        if (pm == null || Disguised(pm) || !_byNpc.TryGetValue(npc, out var w) || w.Person == null ||
             !_personStates.TryGetValue(w.Person.Id, out var s) || s.Grudges == null)
         {
             return null;
@@ -357,7 +357,7 @@ public static partial class Walkers
 
         foreach (var pm in _players)
         {
-            if (!pm.Alive || pm.Hidden || !_grudgeHolders.TryGetValue(pm.Serial.Value, out var holders))
+            if (!pm.Alive || pm.Hidden || Disguised(pm) || !_grudgeHolders.TryGetValue(pm.Serial.Value, out var holders))
             {
                 continue;
             }

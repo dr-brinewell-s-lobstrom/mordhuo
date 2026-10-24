@@ -242,6 +242,7 @@ public static partial class Walkers
 
                 CrowdEvent("dead", w.Npc, w.Npc.LastKiller);
                 KilledOutright(w.Npc, w.Npc.LastKiller, now);
+                HeatMurder(w.Npc, w.Npc.LastKiller);
 
                 if (w.Person != null)
                 {
@@ -352,6 +353,7 @@ public static partial class Walkers
         StartChats(now);
         Fights(now);
         Grudges(now);
+        HeatTick(now);
         CrowdSnapshot();
 
         // Each player in town gets a street around them: up to PerPlayer walkers near, a few at a time.
@@ -2859,6 +2861,35 @@ public sealed class DirectorSettings
     ///     riled at once, not again for GrudgeRecognizeSeconds.
     /// </summary>
     public bool GrudgesLast { get; set; } = true;
+
+    /// <summary>
+    ///     The wanted level (Heat.cs): a blow on a townsperson HeatPunch (a weapon or a flurry HeatAssault), a murder
+    ///     HeatMurder and each further one HeatMurderMore; it falls a step each HeatFallSeconds out of every
+    ///     townsperson's sight. HeatCap1..5: how many may fight a player at each level (0: no cap).
+    /// </summary>
+    public bool HeatEnabled { get; set; } = true;
+    public double HeatPunch { get; set; } = 1;
+    public double HeatAssault { get; set; } = 2;
+    public double HeatMurder { get; set; } = 3;
+    public double HeatMurderMore { get; set; } = 1;
+    public int HeatFallSeconds { get; set; } = 60;
+    public int HeatCap1 { get; set; } = 2;
+    public int HeatCap2 { get; set; } = 4;
+    public int HeatCap3 { get; set; } = 8;
+    public int HeatCap4 { get; set; } = 15;
+    public int HeatCap5 { get; set; }
+
+    /// <summary>At level 0 (nothing the town saw), how many besides those with their own reason may join against them.</summary>
+    public int HeatCap0 { get; set; }
+
+    /// <summary>Death clears gray and red; a townsperson murdered makes the murderer red (at least HeatRedKills kills).</summary>
+    public bool HeatDeathClears { get; set; } = true;
+    public bool HeatMurderRed { get; set; } = true;
+    public int HeatRedKills { get; set; } = 5;
+
+    /// <summary>A player polymorphed into one of these bodies is a monster in the street: wanted level HeatMonsterLevel.</summary>
+    public string HeatMonsterBodies { get; set; } = "0x33,0x11,0x21,0x04,0x01,0x36,0x02,0x09";
+    public int HeatMonsterLevel { get; set; } = 3;
 
     /// <summary>The crowd's record for the tuning (CrowdLog.cs, tuning/PLAN.md 3): off as shipped.</summary>
     public bool CrowdLog { get; set; }

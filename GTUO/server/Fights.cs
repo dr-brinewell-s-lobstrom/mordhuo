@@ -119,7 +119,20 @@ public static partial class Walkers
                 }
             }
 
-            f.Fighters.RemoveWhere(m => m.Deleted || m.Map != Map.Felucca);
+            // The dead leave the fight (death cleanses, as with grudges): a fight kept open its 8 s after the last
+            // blow was decided afresh by its onlookers once its player stood up again, and they went for him
+            // (the crowd tuning's wanted-level runs, 2026-10-24: two on Bruno before he had done anything).
+            f.Fighters.RemoveWhere(m => m.Deleted || m.Map != Map.Felucca || !m.Alive);
+
+            if (f.Assailant is { Alive: false })
+            {
+                f.Assailant = null;
+            }
+
+            if (f.Instigator is { Alive: false })
+            {
+                f.Instigator = null;
+            }
 
             if (f.Fighters.Count == 0 || now - f.LastBlow > D.FightOverSeconds * 1000L)
             {
@@ -271,7 +284,7 @@ public static partial class Walkers
 
             var odds = $"join {pJoin:0.00}, run {pRun:0.00}, watch {1 - pJoin - pRun:0.00} (bold {bold:0.00}), rolled {roll:0.00}";
 
-            var joined = roll < pJoin && JoinTarget(f) is { } aim ? aim : null;
+            var joined = roll < pJoin && JoinTarget(f) is { } aim && !HeatCapReached(aim) ? aim : null;
             CrowdEvent("decide", npc, f.Assailant ?? f.Instigator, joined != null ? "join" : roll >= pJoin + pRun ? "watch" : "run", pJoin, roll);
 
             if (joined is { } target && Tempers.Enlist(npc, target, "roll"))
@@ -361,7 +374,8 @@ public static partial class Walkers
 
         var already = Tempers.FightingAgainst(target);
 
-        if (already == 0)
+        // As many on them as their wanted level allows (Heat.cs): nobody more piles on.
+        if (already == 0 || HeatCapReached(target))
         {
             return;
         }

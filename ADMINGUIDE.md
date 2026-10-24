@@ -204,6 +204,14 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `YieldSeconds` | 30 | …and sits out this long |
 | `GrudgesLast` | on | One of Britain's people struck by a player, fighting one, or seeing one kill someone holds it **for life** (apart from their 16 memories), until the player dies; seeing them again, riled at once: the bold fight, the meek run |
 | `GrudgeRecognizeSeconds` | 30 | …not again sooner than this, once they've known someone |
+| `HeatEnabled` | on | The wanted level: a number per player (in memory) that caps how many townsfolk may fight them |
+| `HeatPunch`, `HeatAssault` | 1, 2 | A blow on a townsperson raises it to this; with a weapon, or a third blow in 10 s, the second |
+| `HeatMurder`, `HeatMurderMore` | 3, 1 | A murder raises it to the first; each further murder adds the second (to 5). A gray name is at least 1, a red 3 |
+| `HeatFallSeconds` | 60 | Out of every townsperson's sight this long, it falls a step; death sets it to 0 |
+| `HeatCap0` | 0 | At level 0 (blue, nothing the town saw), how many may join against a player besides those with their own reason (a grudge-holder, someone they angered) |
+| `HeatDeathClears`, `HeatMurderRed`, `HeatRedKills` | on, on, 5 | Death clears gray and red; a townsperson murdered makes the murderer red (at least this many kills) |
+| `HeatMonsterBodies`, `HeatMonsterLevel` | slime, orc, lizardman, gargoyle, ogre, troll, ettin, daemon; 3 | Polymorphed into one of these bodies, a player is a monster in the street at this level: townsfolk who see them fight or flee by nerve. Other forms change nothing |
+| `HeatCap1`…`HeatCap5` | 2, 4, 8, 15, 0 | How many may fight a player at each level (0: no cap): nobody more piles on, joins or is recruited by a stray blow. Lasting grudges aren't capped |
 
 **Talk**
 

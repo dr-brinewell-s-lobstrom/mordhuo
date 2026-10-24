@@ -152,7 +152,8 @@ public static partial class Walkers
                         ["stamMax"] = pm.StamMax, ["mounted"] = pm.Mount != null, ["crim"] = pm.Criminal, ["kills"] = pm.Kills,
                         ["view"] = view, ["holders"] = viewPeople, ["onP"] = onP, ["fightNear"] = near, ["fightOther"] = other,
                         ["flee"] = flee, ["riled"] = ril,
-                        ["held"] = _grudgeHolders.TryGetValue(pm.Serial.Value, out var h) ? h.Count : 0
+                        ["held"] = _grudgeHolders.TryGetValue(pm.Serial.Value, out var h) ? h.Count : 0,
+                        ["heat"] = HeatLevel(pm)
                     }
                 )
             ).Append('\n');

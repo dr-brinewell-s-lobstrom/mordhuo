@@ -181,7 +181,13 @@ public static class Tempers
             brawler.Target is { Deleted: false } aim && aim != npc)
         {
             Rile(s, D.HitRage * 0.5);
-            Add(s, aim, D.HitThreat * 0.5);
+
+            // Recruited against the target only while their wanted level has room (Heat.cs).
+            if (!Walkers.HeatCapReached(aim))
+            {
+                Add(s, aim, D.HitThreat * 0.5);
+            }
+
             Walkers.CrowdEvent("stray", npc, aim);
             return;
         }
@@ -200,6 +206,7 @@ public static class Tempers
         // Struck by a player: held for life (People.cs).
         if (attacker.Player)
         {
+            Walkers.HeatBlow(attacker, npc);
             Walkers.CrowdEvent("hit", npc, attacker);
             Walkers.Grudge(npc, attacker, Walkers.DeedStruck);
         }
