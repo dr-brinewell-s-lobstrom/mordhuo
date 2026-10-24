@@ -1,10 +1,10 @@
-From c2ad513e1ac19cad219f49d91bf62c348d2eb633 Mon Sep 17 00:00:00 2001
+From d87d2bf170252b6899de0bfa76906ab90944500d Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Fri, 23 Oct 2026 23:12:09 -0700
+Date: Sat, 24 Oct 2026 06:36:10 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 87 commits on the mordhuo branch.
+Squashed from 88 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -25,7 +25,7 @@ Squashed from 87 commits on the mordhuo branch.
  .../Game/Managers/MordhuoMovement.cs          | 814 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 ++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
- .../Game/Managers/MordhuoProjectiles.cs       | 472 ++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 557 ++++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 398 +++++++++
  .../Game/Managers/MordhuoUnseen.cs            | 125 +++
  .../Game/Managers/MordhuoZones.cs             | 310 +++++++
@@ -45,7 +45,7 @@ Squashed from 87 commits on the mordhuo branch.
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 39 files changed, 4475 insertions(+), 44 deletions(-)
+ 39 files changed, 4560 insertions(+), 44 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -2868,10 +2868,10 @@ index 000000000..0f10430b6
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..e6649e6fb
+index 000000000..dcf1d0ca7
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,472 @@
+@@ -0,0 +1,557 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
@@ -2880,10 +2880,12 @@ index 000000000..e6649e6fb
 +// ground beneath so the altitude reads (no tumbling, a plain falling arc). The
 +// server's ProjectileEnd says where it stopped (a wall, a body, the ground). Shots, throws and
 +// missiles come with where the world will stop them (4.29: a roof, a wall, a hillside), and are
-+// held there; an arrow that strikes a wall is sent again from there, falling.
++// held there; an arrow that strikes a wall is sent again from there, falling. The shadow lies straight
++// below, on the highest surface under the projectile (a sun overhead), so its height reads over roofs too.
 +
 +using System;
 +using System.Collections.Generic;
++using System.Runtime.CompilerServices;
 +using ClassicUO.Assets;
 +using ClassicUO.Game.Data;
 +using ClassicUO.Game.GameObjects;
@@ -3152,13 +3154,96 @@ index 000000000..e6649e6fb
 +                }
 +            }
 +
-+            sbyte z = f.GroundZ ?? world.Player?.Z ?? 0;
++            sbyte groundZ = f.GroundZ ?? world.Player?.Z ?? 0;
 +            float alpha = f.Fading || f.Dissipating ? Math.Clamp(1f - (Time.Ticks - f.EndedAt) / (float)FadeMs, 0f, 1f) : 1f;
 +
 +            f.Item.Alpha = alpha;
 +            f.Shadow.Alpha = alpha;
-+            f.Item.Place(x, y, z, h, f.Angle);
-+            f.Shadow.Place(x, y, z, 0, f.ShadowAngle);
++
++            // Each is placed at its own world height, so it sorts with what it is over: placed at the
++            // shooter's level, a roof drew over the arrow and its shadow alike.
++            double height = groundZ + h * ZPerTile;
++            PlaceAt(f.Item, x, y, height, f.Angle);
++
++            // The sun straight overhead: the shadow lies right below, on whatever is highest there under the
++            // projectile (the street, a roof, a wall's top), dropping to the street as it passes a roof's edge.
++            PlaceAt(f.Shadow, x, y, SurfaceBelow(world, x, y, height) ?? groundZ, f.ShadowAngle);
++        }
++
++        // UO Z per tile of height (Mordhuo.Sim.Ballistics): a projectile's height is in tiles above its ground Z.
++        private const double ZPerTile = Ballistics.ZPerTile;
++
++        private static void PlaceAt(MordhuoProjectileEffect effect, double x, double y, double z, float angle)
++        {
++            double tileZ = Math.Clamp(Math.Floor(z), sbyte.MinValue, sbyte.MaxValue);
++            effect.Place(x, y, (sbyte)tileZ, (z - tileZ) / ZPerTile, angle);
++        }
++
++        // The top of the highest surface at a point at or just under a height: the land (its slope taken from
++        // the tile's four corners), and any static, multi part or item that is a surface, a roof or impassable.
++        // Null where the client has nothing there.
++        private static double? SurfaceBelow(World world, double x, double y, double height)
++        {
++            int tileX = (int)Math.Floor(x);
++            int tileY = (int)Math.Floor(y);
++
++            if (tileX < 0 || tileY < 0 || world.Map == null)
++            {
++                return null;
++            }
++
++            double limit = height + 1;
++            double? best = null;
++            double fx = x - tileX;
++            double fy = y - tileY;
++            int z00 = world.Map.GetTileZ(tileX, tileY);
++            int z10 = world.Map.GetTileZ(tileX + 1, tileY);
++            int z01 = world.Map.GetTileZ(tileX, tileY + 1);
++            int z11 = world.Map.GetTileZ(tileX + 1, tileY + 1);
++
++            if (z00 > -125)
++            {
++                double land = z00 * (1 - fx) * (1 - fy) + z10 * fx * (1 - fy) + z01 * (1 - fx) * fy + z11 * fx * fy;
++
++                if (land <= limit)
++                {
++                    best = land;
++                }
++            }
++
++            for (GameObject o = world.Map.GetTile(tileX, tileY, false); o != null; o = o.TNext)
++            {
++                ref StaticTiles data = ref Unsafe.NullRef<StaticTiles>();
++
++                switch (o)
++                {
++                    case Static st:
++                        data = ref st.ItemData;
++                        break;
++                    case Multi multi:
++                        data = ref multi.ItemData;
++                        break;
++                    case Item item when item.OnGround && !item.IsMulti && !item.IsDestroyed:
++                        data = ref item.ItemData;
++                        break;
++                    default:
++                        continue;
++                }
++
++                if (!data.IsSurface && !data.IsRoof && !data.IsImpassable)
++                {
++                    continue;
++                }
++
++                double top = o.Z + (data.IsBridge ? data.Height / 2 : data.Height);
++
++                if (top <= limit && (best == null || top > best))
++                {
++                    best = top;
++                }
++            }
++
++            return best;
 +        }
 +    }
 +
