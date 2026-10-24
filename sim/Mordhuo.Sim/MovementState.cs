@@ -70,6 +70,14 @@ public struct MovementInput
     /// <summary>The aim is a body under the cursor (shots go for centre mass), not a ground point (shots land there).</summary>
     public bool AimBody;
 
+    /// <summary>
+    ///     The world Z of the aim point (a body's feet, or the surface under the cursor), when the client
+    ///     sent one (HasAimZ); shots and throws are solved toward that height.
+    /// </summary>
+    public sbyte AimZ;
+
+    public bool HasAimZ;
+
     /// <summary>Crouch key held. Movement ignores it; it travels with the input so observers see it.</summary>
     public bool Crouch;
 

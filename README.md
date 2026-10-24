@@ -17,7 +17,9 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
 - **Archery:** no target to click and no hit roll. You draw, hold at full draw while you aim and
   loose at the cursor; the arrow or bolt really flies, on an arc that drops with distance, and
   hits only whoever it actually reaches. Lead your moving targets, use cover, and raise a shield
-  or parry when you see one coming.
+  or parry when you see one coming. Aim at someone on a roof and the arrow goes for them at their
+  height; stand too close under the roof's edge and it strikes the wall and falls. Monsters with
+  bows shoot the same arrows at you, and step back to clear an edge you're hiding behind.
 - **Magery:** cast on the move (slowed), and break a cast off with Q, losing some reagents if you
   were far into it. Spells land where you click: on the character, on whoever stood on that tile at
   that moment, or on nobody (the effect still plays and the spell is spent). Magic Arrow, Fireball
@@ -262,7 +264,9 @@ with GTUO on, walk into town.
   them. Shopkeepers talk too and still trade on `vendor buy`. Ask the way and they walk you there.
 - **Their lives.** Every townsperson has a temper and nerve: insult one and they may swing at you,
   attack one and they cry for help, the timid run, the bold pile in, and kill one in front of a
-  crowd and you may meet a mob. Muggers knock you down, take gold and an item or two, and run;
+  crowd and you may meet a mob. **They hold grudges:** strike one, fight one, or kill before their
+  eyes, and they know you on any later walk until you die; the bold come for you, the meek run.
+  The dead stay dead, and newcomers take their places. Muggers knock you down, take gold and an item or two, and run;
   witnesses chase them. Half carry a weapon of their trade; what they carry is lootable. Every spell
   works on them, fields and paralysis included.
 - **Thrones.** Hold Lord British's throne room for a minute and set a tax on all vendor trade, paid

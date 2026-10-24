@@ -17,8 +17,9 @@ public static class Protocol
     /// <summary>
     ///     Client → server: [u16 seq][i16 dirX][i16 dirY][u8 flags: bit0 run, bit1 face aim, bit2 crouch,
     ///     bit3 attacking]
-    ///     [i16 aimX][i16 aimY][u16 aim distance, 1/256 tile]. One per client tick. The distance is
-    ///     a later addition: a server reads it only when present.
+    ///     [i16 aimX][i16 aimY][u16 aim distance, 1/256 tile][i8 aim z: the world Z of the aim point, a
+    ///     body's feet or the surface under the cursor]. One per client tick. The distance and the aim z
+    ///     are later additions: a server reads each only when present.
     /// </summary>
     public const byte MoveInput = 0x01;
 
@@ -84,18 +85,35 @@ public static class Protocol
 
     /// <summary>
     ///     Server → client: [u32 id][u16 item graphic][u16 hue][i64 x][i64 y][i32 height][i32 vx]
-    ///     [i32 vy][i32 vz][i32 gravity][u8 bounces][u16 restitution ‰][u16 friction ‰]. A thrown
+    ///     [i32 vy][i32 vz][i32 gravity][u8 bounces][u16 restitution ‰][u16 friction ‰], then appended
+    ///     [u8 flags: ProjectileOriented, ProjectileStops][i8 ground z: the world Z its height counts from]
+    ///     [u32 stop, 1/256 tick][i64 x][i64 y][i32 height]. A thrown
     ///     or dropped item: all in 1/2^20 tile, velocities per tick, gravity per tick². Each tick
     ///     the server moves it by its velocity, then takes gravity off vz; reaching the ground with
     ///     bounces left and enough speed, vz flips to -vz × restitution and the horizontal velocity
-    ///     keeps friction of itself. The client draws the same path until ProjectileEnd.
+    ///     keeps friction of itself. The client draws the same path until ProjectileEnd. With
+    ///     ProjectileStops, there is no ground plane: the server has followed the path through the world
+    ///     (Ballistics) and it stops at that time and point unless a body or block ends it first. The
+    ///     same id sent again restarts the flight from the new numbers (an arrow falling off a wall).
     /// </summary>
     public const byte Projectile = 0x83;
 
-    /// <summary>Server → client: [u32 id][i64 x][i64 y][u8 reason: 0 ground, 1 wall, 2 body, 3 blocked].</summary>
+    /// <summary>Drawn turned along its flight (an arrow), not upright.</summary>
+    public const byte ProjectileOriented = 0x01;
+
+    /// <summary>The stop is set: no ground plane, the server's world decides where it stops.</summary>
+    public const byte ProjectileStops = 0x02;
+
+    /// <summary>
+    ///     Server → client: [u32 id][i64 x][i64 y][u8 reason: 0 ground, 1 wall, 2 body, 3 blocked], then
+    ///     appended [i32 height, 1/2^20 tile above its ground z].
+    /// </summary>
     public const byte ProjectileEnd = 0x84;
 
-    /// <summary>ProjectileEnd reasons: it reached the ground, a wall, a body, a block, or ran out of reach (fades out).</summary>
+    /// <summary>
+    ///     ProjectileEnd reasons: it reached the ground, a wall, a body, a block, ran out of reach (fades
+    ///     out along its path), or dissipated where it stopped (a spell against a wall: fades out there).
+    /// </summary>
     public const byte EndGround = 0;
 
     public const byte EndWall = 1;
@@ -105,6 +123,8 @@ public static class Protocol
     public const byte EndBlocked = 3;
 
     public const byte EndExpired = 4;
+
+    public const byte EndDissipated = 5;
 
     /// <summary>
     ///     An animated effect at an exact point (S→C): u16 graphic, u16 hue, i64 x, i64 y (1/2^20 tile),

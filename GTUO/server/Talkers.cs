@@ -448,6 +448,11 @@ public static partial class Talkers
     {
         var npc = t.Npc;
         var lines = new List<string> { $"You are speaking with {pm.Name}." };
+
+        if (Walkers.GrudgeLine(npc, pm, Ago) is { } grudge)
+        {
+            lines.Add(grudge);
+        }
         var attackedRecently = t.LastAttacker != null && Core.Now - t.LastAggression < TimeSpan.FromSeconds(S.DangerSeconds);
 
         if (attackedRecently)

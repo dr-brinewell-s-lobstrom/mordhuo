@@ -299,6 +299,14 @@ public static class Diagnostics
             }
         }
 
+        var grudge = System.IO.Path.Combine(Core.BaseDirectory, "GTUO", "selftest-grudge.txt");
+
+        if (System.IO.File.Exists(grudge))
+        {
+            System.IO.File.Delete(grudge);
+            Walkers.SelfTestGrudge();
+        }
+
         var mob = System.IO.Path.Combine(Core.BaseDirectory, "GTUO", "selftest-mob.txt");
 
         if (System.IO.File.Exists(mob))

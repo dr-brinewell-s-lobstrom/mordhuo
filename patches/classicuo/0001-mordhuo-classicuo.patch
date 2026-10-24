@@ -1,10 +1,10 @@
-From fe31a84e129f313186bf8069b18e3db4700f5505 Mon Sep 17 00:00:00 2001
+From c2ad513e1ac19cad219f49d91bf62c348d2eb633 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Fri, 23 Oct 2026 12:09:35 -0700
+Date: Fri, 23 Oct 2026 23:12:09 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 86 commits on the mordhuo branch.
+Squashed from 87 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -22,17 +22,17 @@ Squashed from 86 commits on the mordhuo branch.
  .../Game/Managers/MordhuoCamera.cs            | 167 ++++
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  65 ++
- .../Game/Managers/MordhuoMovement.cs          | 813 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 814 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 ++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
- .../Game/Managers/MordhuoProjectiles.cs       | 432 ++++++++++
+ .../Game/Managers/MordhuoProjectiles.cs       | 472 ++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 398 +++++++++
  .../Game/Managers/MordhuoUnseen.cs            | 125 +++
  .../Game/Managers/MordhuoZones.cs             | 310 +++++++
  .../Game/Managers/UIManager.cs                |   7 +
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 417 ++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 451 +++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  .../Game/UI/Gumps/WorldViewportGump.cs        |   9 +
  src/ClassicUO.Client/Game/World.cs            |   4 +
@@ -45,7 +45,7 @@ Squashed from 86 commits on the mordhuo branch.
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 39 files changed, 4400 insertions(+), 44 deletions(-)
+ 39 files changed, 4475 insertions(+), 44 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -1708,10 +1708,10 @@ index 000000000..672f32a03
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..c39b0c259
+index 000000000..4b54c948a
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,813 @@
+@@ -0,0 +1,814 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -2394,9 +2394,9 @@ index 000000000..c39b0c259
 +                flags |= Protocol.FlagAimBody;
 +            }
 +
-+            var writer = new StackDataWriter(18);
++            var writer = new StackDataWriter(19);
 +            writer.WriteUInt8(Protocol.PacketId);
-+            writer.WriteUInt16BE(17);
++            writer.WriteUInt16BE(18);
 +            writer.WriteUInt8(Protocol.MoveInput);
 +            writer.WriteUInt16BE(seq);
 +            writer.WriteInt16BE(input.DirX);
@@ -2405,6 +2405,7 @@ index 000000000..c39b0c259
 +            writer.WriteInt16BE(input.AimX);
 +            writer.WriteInt16BE(input.AimY);
 +            writer.WriteUInt16BE(input.AimDistance);
++            writer.WriteInt8(input.AimZ);
 +            NetClient.Socket.Send(writer.BufferWritten);
 +            writer.Dispose();
 +        }
@@ -2867,17 +2868,19 @@ index 000000000..0f10430b6
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..e38d67e6e
+index 000000000..e6649e6fb
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,432 @@
+@@ -0,0 +1,472 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
 +// once; the client draws the same ballistic arc each frame: the item's own art, upright, flying
 +// straight toward where it was aimed at its height above the ground, with a dark shadow on the
 +// ground beneath so the altitude reads (no tumbling, a plain falling arc). The
-+// server's ProjectileEnd says where it stopped (a wall, a body, the ground).
++// server's ProjectileEnd says where it stopped (a wall, a body, the ground). Shots, throws and
++// missiles come with where the world will stop them (4.29: a roof, a wall, a hillside), and are
++// held there; an arrow that strikes a wall is sent again from there, falling.
 +
 +using System;
 +using System.Collections.Generic;
@@ -2915,10 +2918,18 @@ index 000000000..e38d67e6e
 +            public double Restitution, Friction;
 +            public bool Ended;
 +            public bool Fading;
++            public bool Dissipating;
 +            public bool Oriented;
 +            public float Angle, ShadowAngle;
-+            public double EndX, EndY;
++            public double EndX, EndY, EndH;
 +            public uint EndedAt;
++
++            // The world Z its height counts from (the viewer's own, from a server that doesn't say).
++            public sbyte? GroundZ;
++
++            // Where the world stops it, in ticks from the start; no ground plane when set.
++            public bool Stops;
++            public double StopTicks, StopX, StopY, StopH;
 +        }
 +
 +        private static readonly Dictionary<uint, Flight> _flights = new Dictionary<uint, Flight>();
@@ -2955,10 +2966,26 @@ index 000000000..e38d67e6e
 +                Bounces = p.Remaining >= 5 ? p.ReadUInt8() : 0,
 +                Restitution = p.Remaining >= 4 ? p.ReadUInt16BE() / 1000.0 : 0,
 +                Friction = p.Remaining >= 2 ? p.ReadUInt16BE() / 1000.0 : 0,
-+                Oriented = p.Remaining >= 1 && (p.ReadUInt8() & 1) != 0,
 +                Item = new MordhuoProjectileEffect(world, graphic, hue),
 +                Shadow = new MordhuoProjectileEffect(world, graphic, ShadowHue) { Blend = GraphicEffectBlendMode.Multiply }
 +            };
++
++            byte flags = p.Remaining >= 1 ? p.ReadUInt8() : (byte)0;
++            f.Oriented = (flags & Protocol.ProjectileOriented) != 0;
++
++            if (p.Remaining >= 1)
++            {
++                f.GroundZ = p.ReadInt8();
++            }
++
++            if (p.Remaining >= 24)
++            {
++                f.StopTicks = p.ReadUInt32BE() / 256.0;
++                f.StopX = p.ReadInt64BE() / one;
++                f.StopY = p.ReadInt64BE() / one;
++                f.StopH = p.ReadInt32BE() / one;
++                f.Stops = (flags & Protocol.ProjectileStops) != 0;
++            }
 +
 +            if (_flights.TryGetValue(id, out Flight old))
 +            {
@@ -2999,15 +3026,27 @@ index 000000000..e38d67e6e
 +                f.EndedAt = Time.Ticks;
 +                f.EndX = p.ReadInt64BE() / (double)Fixed.One;
 +                f.EndY = p.ReadInt64BE() / (double)Fixed.One;
-+                f.Fading = p.Remaining >= 1 && p.ReadUInt8() == Protocol.EndExpired;
++                byte reason = p.Remaining >= 1 ? p.ReadUInt8() : Protocol.EndGround;
++                f.EndH = p.Remaining >= 4 ? p.ReadInt32BE() / (double)Fixed.One : 0;
++                f.Fading = reason == Protocol.EndExpired;
++                f.Dissipating = reason == Protocol.EndDissipated;
 +            }
 +        }
 +
 +        // As the server integrates: each tick it moves by its velocity, then takes gravity off vz;
 +        // reaching the ground with bounces left and speed to rise again, vz flips and shrinks and the
-+        // horizontal speed loses friction; otherwise it rests until the server says it stopped.
++        // horizontal speed loses friction; otherwise it rests until the server says it stopped. With a
++        // stop from the server there is no ground plane: it goes on to the stop and is held there.
 +        private static void Simulate(Flight f, double t, out double x, out double y, out double h)
 +        {
++            if (f.Stops && t >= f.StopTicks)
++            {
++                x = f.StopX;
++                y = f.StopY;
++                h = f.StopH;
++                return;
++            }
++
 +            int n = Math.Max(0, (int)Math.Floor(t));
 +            double frac = t - n;
 +            double sx = f.X, sy = f.Y, sh = f.H, vx = f.VX, vy = f.VY, vz = f.VZ;
@@ -3020,7 +3059,7 @@ index 000000000..e38d67e6e
 +                sh += vz;
 +                vz -= f.G;
 +
-+                if (sh > 0)
++                if (sh > 0 || f.Stops)
 +                {
 +                    return;
 +                }
@@ -3050,7 +3089,8 @@ index 000000000..e38d67e6e
 +
 +            x = px + (sx - px) * frac;
 +            y = py + (sy - py) * frac;
-+            h = Math.Max(0, ph + (sh - ph) * frac);
++            h = ph + (sh - ph) * frac;
++            h = f.Stops ? h : Math.Max(0, h);
 +        }
 +
 +        public static void Update(World world)
@@ -3065,7 +3105,7 @@ index 000000000..e38d67e6e
 +            foreach (var (id, f) in _flights)
 +            {
 +                // The server's item takes over where it lands; remove a moment after the end, or once faded.
-+                if (f.Ended && now - f.EndedAt > (f.Fading ? FadeMs : 50) || now - f.Started > MaxFlightMs || f.Item.IsDestroyed)
++                if (f.Ended && now - f.EndedAt > (f.Fading || f.Dissipating ? FadeMs : 50) || now - f.Started > MaxFlightMs || f.Item.IsDestroyed)
 +                {
 +                    f.Item.Destroy();
 +                    f.Shadow.Destroy();
@@ -3092,7 +3132,7 @@ index 000000000..e38d67e6e
 +            {
 +                x = f.EndX;
 +                y = f.EndY;
-+                h = 0;
++                h = f.EndH;
 +            }
 +            else
 +            {
@@ -3101,7 +3141,8 @@ index 000000000..e38d67e6e
 +                // An arrow points along its flight on screen: across and down by the ground motion,
 +                // lifted by the climb (falling as gravity takes over). As ClassicUO's moving effects
 +                // do, the angle is that of the reversed motion. The shadow follows the ground motion.
-+                if (f.Oriented)
++                // Held at its stop, it keeps the angle it arrived at.
++                if (f.Oriented && !(f.Stops && t >= f.StopTicks))
 +                {
 +                    double vz = f.VZ - f.G * t;
 +                    double sx = (f.VX - f.VY) * 22;
@@ -3111,8 +3152,8 @@ index 000000000..e38d67e6e
 +                }
 +            }
 +
-+            sbyte z = world.Player?.Z ?? 0;
-+            float alpha = f.Fading ? Math.Clamp(1f - (Time.Ticks - f.EndedAt) / (float)FadeMs, 0f, 1f) : 1f;
++            sbyte z = f.GroundZ ?? world.Player?.Z ?? 0;
++            float alpha = f.Fading || f.Dissipating ? Math.Clamp(1f - (Time.Ticks - f.EndedAt) / (float)FadeMs, 0f, 1f) : 1f;
 +
 +            f.Item.Alpha = alpha;
 +            f.Shadow.Alpha = alpha;
@@ -4304,20 +4345,22 @@ index 0f6fe42c7..8efc128a0 100644
              if (!UIManager.IsMouseOverWorld)
              {
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..6e9eb09b8 100644
+index 20953e874..a7aa35a29 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,341 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,375 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
 +        // MORDHUO: below this many pixels from the player, a held right mouse gives no direction.
 +        private const int MORDHUO_MOUSE_DEADZONE = 8;
 +
-+        // MORDHUO: last cursor offset from the player, in screen pixels. The aim (facing at rest,
-+        // and "forward" for WASD) holds it while the cursor is over a gump or on the player.
++        // MORDHUO: last cursor offset from the player, in screen pixels, and the height of what it was
++        // over, in Z above the player. The aim (facing at rest, and "forward" for WASD) holds it while
++        // the cursor is over a gump or on the player.
 +        private int _mordhuoAimX,
-+            _mordhuoAimY;
++            _mordhuoAimY,
++            _mordhuoAimDz;
 +
 +        // MORDHUO combat input state: the strike button is down; Q was down last frame; when the
 +        // right button went down (a quick release parries).
@@ -4413,6 +4456,30 @@ index 20953e874..6e9eb09b8 100644
 +            y = m.Y + 0.5 + (sy - sx) / 2;
 +        }
 +
++        // The height of the surface the cursor is over, where something would stand: land (a slope at its
++        // average), or the top of a floor, roof or other surface; a wall or tree, its foot.
++        private static bool MordhuoSurfaceZ(BaseGameObject o, out sbyte z)
++        {
++            switch (o)
++            {
++                case Land land:
++                    z = land.IsStretched ? land.AverageZ : land.Z;
++                    return true;
++                case Static st:
++                    z = (sbyte)Math.Clamp(st.Z + (st.ItemData.IsSurface ? st.ItemData.Height : 0), sbyte.MinValue, sbyte.MaxValue);
++                    return true;
++                case Multi multi:
++                    z = (sbyte)Math.Clamp(multi.Z + (multi.ItemData.IsSurface ? multi.ItemData.Height : 0), sbyte.MinValue, sbyte.MaxValue);
++                    return true;
++                case Item item when item.OnGround && !item.IsDestroyed:
++                    z = (sbyte)Math.Clamp(item.Z + (item.ItemData.IsSurface ? item.ItemData.Height : 0), sbyte.MinValue, sbyte.MaxValue);
++                    return true;
++                default:
++                    z = 0;
++                    return false;
++            }
++        }
++
 +        // War mode turns left click and the wheel into attacks, except while a target cursor is up
 +        // or an item is being dragged (MORDHUO.md §8.2).
 +        private bool MordhuoCombatInput()
@@ -4445,6 +4512,7 @@ index 20953e874..6e9eb09b8 100644
 +            {
 +                _mordhuoAimX = sx;
 +                _mordhuoAimY = sy;
++                _mordhuoAimDz = overWorld && MordhuoSurfaceZ(SelectedObject.Object, out sbyte surfaceZ) ? surfaceZ - _world.Player.Z : 0;
 +            }
 +
 +            bool keys = MordhuoMovementKeysEnabled();
@@ -4594,11 +4662,15 @@ index 20953e874..6e9eb09b8 100644
 +                || (mouseMove || keyMove) && Keyboard.Shift;
 +
 +            // The aim, in tiles from the player. The cursor on someone aims at where they stand (shots go
-+            // for centre mass); otherwise at the ground point under it, a tile step being 22 px across and
-+            // 22 px down (shots land there). UO's grid is screen space turned 45°: screen right is tile
-+            // (1, -1), screen down is tile (1, 1).
-+            double aimTilesX = (_mordhuoAimX + _mordhuoAimY) / 44.0;
-+            double aimTilesY = (_mordhuoAimY - _mordhuoAimX) / 44.0;
++            // for centre mass, at the height they stand); otherwise at the point under it on the surface
++            // it is over, the ground or a roof, at that surface's height (shots land there, or go for centre
++            // mass above a roof): a tile step is 22 px across and 22 px down, and each Z above the player
++            // lifts a point 4 px. UO's grid is screen space turned 45°: screen right is tile (1, -1),
++            // screen down is tile (1, 1).
++            sbyte aimZ = (sbyte)Math.Clamp(_world.Player.Z + _mordhuoAimDz, sbyte.MinValue, sbyte.MaxValue);
++            int lift = (aimZ - _world.Player.Z) * 4;
++            double aimTilesX = (_mordhuoAimX + _mordhuoAimY + lift) / 44.0;
++            double aimTilesY = (_mordhuoAimY + lift - _mordhuoAimX) / 44.0;
 +            bool aimBody = false;
 +
 +            if (overWorld && SelectedObject.Object is Mobile target && target != _world.Player && !target.IsDestroyed)
@@ -4607,6 +4679,7 @@ index 20953e874..6e9eb09b8 100644
 +                MordhuoDrawnTile(_world.Player, out double px, out double py);
 +                aimTilesX = tx - px;
 +                aimTilesY = ty - py;
++                aimZ = target.Z;
 +                aimBody = aimTilesX * aimTilesX + aimTilesY * aimTilesY > 0.01;
 +            }
 +
@@ -4614,6 +4687,8 @@ index 20953e874..6e9eb09b8 100644
 +                .FromVector((long)((mx + my) * 4096), (long)((my - mx) * 4096), run)
 +                .WithAim((long)(aimTilesX * 4096), (long)(aimTilesY * 4096), keyMove);
 +            input.AimBody = aimBody;
++            input.AimZ = aimZ;
++            input.HasAimZ = true;
 +            input.Crouch = MordhuoMovement.CrouchHeld;
 +
 +            // A dodge goes where the keys point, whatever the mouse adds.
@@ -4649,7 +4724,7 @@ index 20953e874..6e9eb09b8 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +672,22 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +706,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -4672,7 +4747,7 @@ index 20953e874..6e9eb09b8 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +740,25 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +774,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4698,7 +4773,7 @@ index 20953e874..6e9eb09b8 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +789,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +823,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -4708,7 +4783,7 @@ index 20953e874..6e9eb09b8 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1116,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1150,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -4723,7 +4798,7 @@ index 20953e874..6e9eb09b8 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1205,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1239,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -4731,7 +4806,7 @@ index 20953e874..6e9eb09b8 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1221,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1255,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4744,7 +4819,7 @@ index 20953e874..6e9eb09b8 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1358,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1392,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -4760,7 +4835,7 @@ index 20953e874..6e9eb09b8 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1383,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1417,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
@@ -4773,7 +4848,7 @@ index 20953e874..6e9eb09b8 100644
              if (CanExecuteMacro())
              {
                  Macro macro = _world.Macros.FindMacro(up, Keyboard.Alt, Keyboard.Ctrl, Keyboard.Shift);
-@@ -1064,6 +1465,20 @@ namespace ClassicUO.Game.Scenes
+@@ -1064,6 +1499,20 @@ namespace ClassicUO.Game.Scenes
                          obj = SelectedObject.LastLeftDownObject as Entity;
                      }
  

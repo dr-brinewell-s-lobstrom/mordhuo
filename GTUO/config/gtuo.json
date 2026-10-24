@@ -10,6 +10,7 @@
   "SecondFillerAfterMs": 4000,
   "GiveUpAfterMs": 6000,
   "MaxHistoryTurns": 8,
+  "MaxMemories": 16,
   "ClauseGapMinMs": 900,
   "ClauseMsPerWord": 250,
   "CalloutRangeTiles": 8,

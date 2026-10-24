@@ -58,6 +58,15 @@ Check("mounted: a wall head-on short of full gallop is no crash", !MountedShortC
 Check("mounted: standing, the horse turns to the cursor through a rider's attack", MountedStandingSwing());
 Check("mounted: a couched lance turns the horse 4x slower", Math.Abs(MountedCouchedCircleSeconds() - 8.0) < 0.2);
 
+Check("shot: the solved arc passes through the aim point (12 tiles, 2 tiles up)", ShotThroughAim());
+Check("shot: flush against a roofed wall it strikes the wall and falls at its foot", ShotFlushFalls());
+Check("shot: a body on a roof edge behind a parapet is hit from 3.5 tiles out, not 2.5", ShotRoofEdge());
+Check("shot: an arrow coming down on a roof lies on the roof", ShotLandsOnRoof());
+Check("shot: a body on the ground under an arrow passing at roof height isn't struck", ShotOverHead());
+Check("missile: a straight missile from too close dissipates on the wall", MissileMeetsWall());
+Check("NPC archer: no clear arc to the roof edge from 2.5 tiles out, a clear one from 3.5", ArcClearFromBack());
+Check("NPC archer: a lead of 0.8 aims 80% of the way to where a walking target will be", LeadShare());
+
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 1;
 
@@ -737,6 +746,163 @@ bool DodgeWall()
 {
     DodgeEast(new WallAtX(101), out var end, out _, p.DodgeTicks + 10);
     return end.TileX == 100 && end.X == ((long)101 << Fixed.Shift) - 1 && end.VX == 0;
+}
+
+// Aimed shots (Ballistics, MORDHUO.md 4.29) against Britain's west bank's south face as the map has it:
+// street z0 for y >= 10, the wall z0-20 with a parapet z20-25 on row y = 9, the roof z20 behind
+// (y <= 8). Bow values from combat.json: 15 tiles/s from 165 cm, centre mass 110 cm, 60 Hz.
+static double ShotG() => 981.0 / 123 / 3600;
+
+static Projectile Shot(double y, double targetY, double rise, double speed = 15)
+{
+    var g = 981.0 / 123;
+    var u = Ballistics.Slope(Math.Max(0.3, y - targetY - 0.4), 165 / 123.0, rise + 110 / 123.0, speed, g);
+    var cos = 1 / Math.Sqrt(1 + u * u);
+    return new Projectile { X = 5.5, Y = y - 0.4, H = 165 / 123.0, VY = -speed * cos / 60, VZ = speed * u * cos / 60, G = ShotG() };
+}
+
+// Flies a shot until the world stops it or it passes a body at (5.5, by) standing on bz; true if it hits.
+static bool Fly(ref Projectile p, IFlightWorld world, double by, int bz, out Meeting end)
+{
+    for (var i = 0; i < 150; i++)
+    {
+        var ox = p.X;
+        var oy = p.Y;
+        var oz = p.Z;
+        end = Ballistics.Step(ref p, world);
+        var until = end.Contact == Contact.None ? 1 : end.T;
+
+        if (Ballistics.MeetsBody(ox, oy, p.X - ox, p.Y - oy, oz, p.Z - oz, 5.5, by, 40 / 123.0 + 0.15, bz, bz + 16.1, out var t) &&
+            t <= until)
+        {
+            return true;
+        }
+
+        if (end.Contact != Contact.None)
+        {
+            return false;
+        }
+    }
+
+    end = default;
+    return false;
+}
+
+static bool ShotThroughAim()
+{
+    var p = Shot(20.5, 8.5, 2);
+    var open = new BankFace { Open = true };
+
+    for (var i = 0; i < 150 && p.Y > 8.5; i++)
+    {
+        Ballistics.Step(ref p, open);
+    }
+
+    return Math.Abs(p.H - (2 + 110 / 123.0)) < 0.05;
+}
+
+static bool ShotFlushFalls()
+{
+    var bank = new BankFace();
+
+    // Flush (40 cm body radius): it leaves from the body's centre, the wall being within its 0.4 tiles.
+    var p = Shot(10 + 40 / 123.0, 8.5, 20 / 11.0);
+    p.Y += 0.4;
+    Fly(ref p, bank, 8.5, 20, out var met);
+
+    if (met.Contact != Contact.Obstacle)
+    {
+        return false;
+    }
+
+    var fall = new Projectile { X = p.X, Y = 10.01, H = (met.Z - p.GroundZ) / Ballistics.ZPerTile, VY = -p.VY * 0.05, G = p.G };
+
+    for (var i = 0; i < 300; i++)
+    {
+        var landed = Ballistics.Step(ref fall, bank);
+
+        if (landed.Contact != Contact.None)
+        {
+            return landed.Contact == Contact.Ground && landed.Z == 0 && fall.Y >= 10 && fall.Y < 10.5;
+        }
+    }
+
+    return false;
+}
+
+static bool ShotRoofEdge()
+{
+    var bank = new BankFace();
+    var near = Shot(12.5, 8.5, 20 / 11.0);
+    var far = Shot(13.5, 8.5, 20 / 11.0);
+    return !Fly(ref near, bank, 8.5, 20, out var nearEnd) && nearEnd.Contact == Contact.Obstacle && Fly(ref far, bank, 8.5, 20, out _);
+}
+
+static bool ShotLandsOnRoof()
+{
+    // Aimed at the roof's surface 4 tiles in (no body), from 8 tiles out: centre mass over it, then down onto the roof.
+    var p = Shot(14.5, 5.5, 20 / 11.0);
+    Fly(ref p, new BankFace(), -100, 0, out var end);
+    return end.Contact == Contact.Ground && end.Z == 20 && p.Y < 9;
+}
+
+static bool ShotOverHead()
+{
+    // Someone on the street a tile out from the wall, under a shot from 8 tiles out at the roof edge.
+    var p = Shot(17.5, 8.5, 20 / 11.0);
+    return !Fly(ref p, new BankFace(), 10.5, 0, out _);
+}
+
+static bool MissileMeetsWall()
+{
+    // Magic Arrow (11 tiles/s), level-flying from 110 cm, aimed at chest height on the roof edge from 3.5 tiles out.
+    var climb = 20 / 11.0 / (13.5 - 8.5 - 0.4);
+    var p = new Projectile { X = 5.5, Y = 13.1, H = 110 / 123.0, VY = -11.0 / 60, VZ = 11.0 * climb / 60 };
+    return !Fly(ref p, new BankFace(), 8.5, 20, out var end) && end.Contact == Contact.Obstacle;
+}
+
+static bool ArcClearFromBack()
+{
+    var bank = new BankFace();
+    var near = Shot(12.5, 8.5, 20 / 11.0);
+    var far = Shot(13.5, 8.5, 20 / 11.0);
+    var reach = 40 / 123.0;
+    return !Ballistics.Reaches(near, bank, 5.5, 12.5, 4 - reach, 150) && Ballistics.Reaches(far, bank, 5.5, 13.5, 5 - reach, 150);
+}
+
+static bool LeadShare()
+{
+    // A target 10 tiles east walking south at 2.5 tiles/s, a shot at 15 tiles/s: about 2/3 s in flight.
+    Ballistics.Lead(0, 0, 10, 0, 0, 2.5, 15, 0.8, out var ax, out var ay);
+    var t = Math.Sqrt(ax * ax + ay * ay) / 15;
+    return ax == 10 && Math.Abs(ay - 2.5 * t * 0.8) < 1e-3 && ay > 1.3 && ay < 1.4;
+}
+
+internal sealed class BankFace : IFlightWorld
+{
+    // No bank: open ground at z0.
+    public bool Open;
+
+    public int Solids(int x, int y, Span<Solid> into)
+    {
+        into[0] = new Solid { Bottom = double.NegativeInfinity, Top = 0, Kind = SolidKind.Land };
+
+        if (Open || y >= 10)
+        {
+            return 1;
+        }
+
+        into[1] = new Solid { Bottom = 19, Top = 20 };
+
+        if (y < 9)
+        {
+            return 2;
+        }
+
+        into[2] = new Solid { Bottom = 0, Top = 20 };
+        into[3] = new Solid { Bottom = 20, Top = 25 };
+        return 4;
+    }
 }
 
 internal sealed class OpenField : IStepProvider

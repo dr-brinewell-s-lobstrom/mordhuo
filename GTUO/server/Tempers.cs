@@ -182,6 +182,7 @@ public static class Tempers
         {
             Rile(s, D.HitRage * 0.5);
             Add(s, aim, D.HitThreat * 0.5);
+            Walkers.CrowdEvent("stray", npc, aim);
             return;
         }
 
@@ -195,6 +196,13 @@ public static class Tempers
         }
 
         Add(s, attacker, D.HitThreat);
+
+        // Struck by a player: held for life (People.cs).
+        if (attacker.Player)
+        {
+            Walkers.CrowdEvent("hit", npc, attacker);
+            Walkers.Grudge(npc, attacker, Walkers.DeedStruck);
+        }
 
         // Those who saw it take against the attacker: some pile in, some will run.
         foreach (var m in npc.Map.GetMobilesInRange(npc.Location, D.WitnessTiles))
@@ -334,7 +342,7 @@ public static class Tempers
     }
 
     /// <summary>Piling into a fight (Fights.cs) on <paramref name="target" />: riled at once, nerve or not.</summary>
-    public static bool Enlist(Mobile npc, Mobile target)
+    public static bool Enlist(Mobile npc, Mobile target, string why = "join")
     {
         if (!Has(npc) || target == null || target.Deleted || !target.Alive)
         {
@@ -345,7 +353,43 @@ public static class Tempers
         Add(s, target, D.HitThreat * 2);
         s.Rage = Math.Max(s.Rage, s.Threshold(D) * 1.5);
         Fight(s, target, Core.TickCount);
+        Walkers.CrowdEvent("join", npc, target, why);
+
+        // Taking up a fight against a player: held for life (People.cs).
+        if (target.Player)
+        {
+            Walkers.Grudge(npc, target, Walkers.DeedFought);
+        }
+
         return true;
+    }
+
+    /// <summary>
+    ///     Seen again, someone they hold a lasting grudge against (People.cs): riled at once, as one piling in is,
+    ///     and their own temper decides within half a second: the bold fight, the meek run (SCENARIOS.md R4).
+    /// </summary>
+    public static void Recognize(Mobile npc, Mobile culprit, string why)
+    {
+        if (!Has(npc) || culprit == null || culprit.Deleted || !culprit.Alive || Yielded(npc))
+        {
+            return;
+        }
+
+        var s = Of(npc);
+
+        if (s.Mode == Mode.Fighting && s.Target == culprit || s.Mode == Mode.Fleeing)
+        {
+            return;
+        }
+
+        Add(s, culprit, D.HitThreat * 2);
+        s.Rage = Math.Max(s.Rage, s.Threshold(D) * 1.5);
+        Walkers.CrowdEvent("know", npc, culprit, s.Nerve >= D.FightNerve ? "fight" : "run");
+        Trace.Note(
+            npc, culprit, "grudge",
+            $"knows {culprit.Name} again ({why}): rage {s.Rage:0.0} of {s.Threshold(D):0.0}, nerve {s.Nerve:0.00}" +
+            (s.Nerve >= D.FightNerve ? ", will fight" : ", will run")
+        );
     }
 
     /// <summary>
@@ -371,7 +415,7 @@ public static class Tempers
 
             var p = Math.Clamp(D.MuggingJoin * Boldness(m) / D.FightBoldMean, 0, 1);
 
-            if (Utility.RandomDouble() < p && Enlist(m, criminal))
+            if (Utility.RandomDouble() < p && Enlist(m, criminal, "crime"))
             {
                 Trace.Note(m, criminal, "crime", $"goes after {criminal.Name}, a witness to the crime (chance {p:0.00})");
             }
@@ -379,6 +423,32 @@ public static class Tempers
             {
                 cries++;
                 Talkers.Shout(m, Persona.Pick(Walkers.Config.Defaults.TemperThief));
+            }
+        }
+    }
+
+    /// <summary>For the crowd's record (CrowdLog.cs): who is fighting whom, who runs, who is riled now.</summary>
+    public static void Census(List<(Mobile Npc, Mobile Target)> fighting, List<Mobile> fleeing, List<Mobile> riled)
+    {
+        foreach (var s in _states.Values)
+        {
+            if (s.Npc.Deleted || !s.Npc.Alive)
+            {
+                continue;
+            }
+
+            if (s.Mode == Mode.Fighting)
+            {
+                fighting.Add((s.Npc, s.Target));
+            }
+            else if (s.Mode == Mode.Fleeing || Talkers.Fleeing(s.Npc))
+            {
+                fleeing.Add(s.Npc);
+            }
+
+            if (s.Rage >= s.Threshold(D))
+            {
+                riled.Add(s.Npc);
             }
         }
     }
@@ -545,10 +615,12 @@ public static class Tempers
                 {
                     if (s.Nerve >= D.FightNerve || s.Rage >= threshold * 2.5)
                     {
+                        Walkers.CrowdEvent("rile", npc, best, "fight");
                         Fight(s, best, now);
                     }
                     else
                     {
+                        Walkers.CrowdEvent("rile", npc, best, "run");
                         s.Mode = Mode.Fleeing;
                         Trace.Note(
                             npc, best, "temper",
@@ -567,6 +639,7 @@ public static class Tempers
                         $"stands down from {s.Target?.Name ?? "the fight"}: " +
                         (s.Rage < threshold * 0.5 ? $"rage down to {s.Rage:0.0} of {threshold:0.0}" : $"nobody in sight for {D.FightLostSeconds} s")
                     );
+                    Walkers.CrowdEvent("down", npc, s.Target, s.Rage < threshold * 0.5 ? "rage" : "lost");
                     StandDown(s, Persona.Pick(Walkers.Config.Defaults.TemperCalm));
                     break;
                 }
@@ -747,6 +820,7 @@ public static class Tempers
     private static void Yield(State s)
     {
         var by = s.Target;
+        Walkers.CrowdEvent("yield", s.Npc, by);
         StandDown(s, Persona.Pick(Walkers.Config.Defaults.TemperYield));
         s.Rage = 0;
         s.Grudges.Clear();
@@ -800,6 +874,7 @@ public static class Tempers
                     $"{s.Focus:0.00}; rage {s.Rage:0.0}, {s.Mode}{(s.Target != null ? " " + s.Target.Name : "")}; grudges: " +
                     (grudges.Count > 0 ? string.Join(", ", grudges) : "none")
                 );
+                from.SendMessage($"Held for life: {Walkers.LastingGrudgesText(m) ?? "none"}");
             }
         );
     }

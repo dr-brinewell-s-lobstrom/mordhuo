@@ -1,10 +1,10 @@
-From 0e0d65aab3d1ce87ed1ea8de02d895175c0d728b Mon Sep 17 00:00:00 2001
+From 46e9ce604ad0c3a41259c85e53e608002225a772 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Fri, 23 Oct 2026 12:09:26 -0700
+Date: Fri, 23 Oct 2026 23:26:54 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 147 commits on the mordhuo branch.
+Squashed from 149 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -41,7 +41,7 @@ Squashed from 147 commits on the mordhuo branch.
  .../UOContent/Items/Shields/BaseShield.cs     |     6 +
  .../UOContent/Items/Weapons/BaseWeapon.cs     |    32 +-
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |     3 +-
- .../Items/Weapons/Ranged/BaseRanged.cs        |     7 +
+ .../Items/Weapons/Ranged/BaseRanged.cs        |    15 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
  .../Server.Mordhuo.GmParryDummy.v0.json       |     4 +
  .../Server.Mordhuo.ParryDummy.v0.json         |     4 +
@@ -51,16 +51,17 @@ Squashed from 147 commits on the mordhuo branch.
  Projects/UOContent/Misc/Notoriety.cs          |     6 +
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
+ Projects/UOContent/Mobiles/AI/ArcherAI.cs     |    16 +
  Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    43 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1200 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1233 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4242 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4460 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   351 +
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   550 +
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   354 +
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   796 +
  .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   182 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   179 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
@@ -73,7 +74,7 @@ Squashed from 147 commits on the mordhuo branch.
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   535 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   537 +
  .../Mordhuo/Movement/MovementController.cs    |   553 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    71 +
  .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   219 +
@@ -91,7 +92,7 @@ Squashed from 147 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 85 files changed, 87435 insertions(+), 58 deletions(-)
+ 86 files changed, 87961 insertions(+), 58 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76590,7 +76591,7 @@ index 6ee681593..ca8954c23 100644
                  attacker.Skills.Anatomy.Value / 400.0 >= Utility.RandomDouble() &&
                  DuelContext.AllowSpecialAbility(attacker, "Concussion Blow", false))
 diff --git a/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs b/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs
-index 4fd786809..336e37268 100644
+index 4fd786809..37f89e1d8 100644
 --- a/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs
 +++ b/Projects/UOContent/Items/Weapons/Ranged/BaseRanged.cs
 @@ -39,6 +39,13 @@ public BaseRanged(int itemID) : base(itemID)
@@ -76607,6 +76608,21 @@ index 4fd786809..336e37268 100644
              // WeaponAbility a = WeaponAbility.GetCurrentAbility( attacker );
  
              // Make sure we've been standing still for .25/.5/1 second depending on Era
+@@ -65,6 +72,14 @@ public override TimeSpan OnSwing(Mobile attacker, Mobile defender, double damage
+ 
+                 if (canSwing && attacker.HarmfulCheck(defender))
+                 {
++                    // MORDHUO: an NPC's shot at a realtime player is an aimed arrow that can be dodged and
++                    // meets walls and roof edges at its real height (MORDHUO.md 4.30).
++                    if (Mordhuo.Combat.MordhuoCombat.IsRealtime(defender) &&
++                        Mordhuo.Combat.MordhuoCombat.NpcShoot(attacker, this, defender, out var next))
++                    {
++                        return next;
++                    }
++
+                     attacker.DisruptiveAction();
+                     attacker.NetState.SendSwing(attacker.Serial, defender.Serial);
+ 
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
 new file mode 100644
 index 000000000..8cba306d7
@@ -76767,6 +76783,37 @@ index fcd5d46b0..6a7357bc4 100644
          {
              return;
          }
+diff --git a/Projects/UOContent/Mobiles/AI/ArcherAI.cs b/Projects/UOContent/Mobiles/AI/ArcherAI.cs
+index 803587ceb..1dddbf334 100644
+--- a/Projects/UOContent/Mobiles/AI/ArcherAI.cs
++++ b/Projects/UOContent/Mobiles/AI/ArcherAI.cs
+@@ -1,3 +1,4 @@
++using System;
+ using Server.Items;
+ 
+ namespace Server.Mobiles;
+@@ -56,6 +57,21 @@ public override bool DoActionCombat()
+                 return true;
+             }
+         }
++        else if (Mordhuo.Combat.MordhuoCombat.ArcBlocked(Mobile, combatant, out var above))
++        {
++            // MORDHUO: no clear arc to a realtime target from here (MORDHUO.md 4.30): from below a roof
++            // edge, a step back flattens the angle over it; on a roof, a step toward the edge looks down.
++            var distance = (int)Mobile.GetDistanceToSqrt(combatant);
++
++            if (!above)
++            {
++                WalkMobileRange(combatant, 1, 0, Math.Max(1, distance - 1));
++            }
++            else if (distance < Mobile.Weapon.MaxRange)
++            {
++                WalkMobileRange(combatant, 1, distance + 1, Mobile.Weapon.MaxRange);
++            }
++        }
+         else if (Core.TickCount - Mobile.LastMoveTime > 400)
+         {
+             Mobile.Direction = Mobile.GetDirectionTo(combatant);
 diff --git a/Projects/UOContent/Mobiles/BaseCreature.cs b/Projects/UOContent/Mobiles/BaseCreature.cs
 index f0210d4f6..41b1a4303 100644
 --- a/Projects/UOContent/Mobiles/BaseCreature.cs
@@ -77323,10 +77370,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..62b6f6f49
+index 000000000..b6504e614
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1200 @@
+@@ -0,0 +1,1233 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77783,15 +77830,41 @@ index 000000000..62b6f6f49
 +    public Dictionary<string, RangedProfile> Ranged { get; set; }
 +
 +    /// <summary>
-+    ///     A shot leaves at head height and is aimed to cross this height (chest) at the cursor, no
-+    ///     further than ShotMaxRangeTiles; it flies on past and falls if it meets nothing. The client
-+    ///     reads the cursor as pointing at chest height with a bow, so clicking a body aims at it.
++    ///     A shot leaves at head height and is aimed to cross this height (chest: centre mass) above the
++    ///     feet of the body under the cursor, at whatever height they stand, no further than
++    ///     ShotMaxRangeTiles (18: UO's view range, 12 until 2026-10-23, which fell short of what a player
++    ///     sees); it flies on past and falls if it meets nothing.
 +    /// </summary>
 +    public int ShotLaunchHeightCm { get; set; } = 165;
 +
 +    public int ShotAimHeightCm { get; set; } = 110;
 +
-+    public double ShotMaxRangeTiles { get; set; } = 12;
++    public double ShotMaxRangeTiles { get; set; } = 18;
++
++    /// <summary>
++    ///     A shot at the ground lands on the point, unless that ground is at least this far above the
++    ///     shooter's feet (a roof, not a step or a slope): then it goes for the centre mass of whoever
++    ///     would stand there.
++    /// </summary>
++    public int ShotRaisedAimCm { get; set; } = 100;
++
++    /// <summary>An arrow, bolt or thrown item striking a wall falls from it, knocked back at this share of its speed.</summary>
++    public double ShotReboundShare { get; set; } = 0.05;
++
++    /// <summary>
++    ///     NPC archers shooting at realtime players (4.30): the spread of their aim, one standard deviation in
++    ///     degrees, both across and up and down, at Archery 0 and at 100 (between, in proportion): at 10 tiles,
++    ///     6 hits a body standing still about one shot in five, 1.5 about nine in ten.
++    /// </summary>
++    public double NpcAimSpreadDegrees { get; set; } = 6;
++
++    public double NpcAimSpreadDegreesGm { get; set; } = 1.5;
++
++    /// <summary>How much of a target's motion an NPC archer leads (1: all of it, if it kept going).</summary>
++    public double NpcLeadShare { get; set; } = 0.8;
++
++    /// <summary>With no clear arc to its target (a parapet, a roof edge), an NPC archer looks again after this long.</summary>
++    public int NpcBlockedRetryMs { get; set; } = 500;
 +
 +    /// <summary>A shot still flying after this long is gone.</summary>
 +    public int ShotMaxFlightMs { get; set; } = 2500;
@@ -77801,9 +77874,10 @@ index 000000000..62b6f6f49
 +
 +    /// <summary>
 +    ///     Aimed magery: the casting pose (an animation group and its last frame, played over the cast
-+    ///     time), and the missile spells' speed, height and reach: a missile flies level at chest height
-+    ///     toward the click, without dropping, and vanishes at UO's spell range (12 tiles), so a mage
-+    ///     can aim with the cursor close by (unlike an arrow, which would go into the ground).
++    ///     time), and the missile spells' speed, height and reach: a missile flies straight from chest
++    ///     height toward chest height above the click (level on flat ground), without dropping, and fades
++    ///     at UO's spell range (12 tiles), so a mage can aim with the cursor close by (unlike an arrow,
++    ///     which would go into the ground). Against a wall or the ground it dissipates.
 +    /// </summary>
 +    public int CastGroup { get; set; } = 16;
 +
@@ -78304,7 +78378,7 @@ index 000000000..62b6f6f49
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 11;
++    private const int CurrentProfileVersion = 12;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -78517,6 +78591,12 @@ index 000000000..62b6f6f49
 +            if (from < 11)
 +            {
 +                config.MountedSideStrikes = false;
++            }
++
++            // Version 12 (2026-10-23, volto's report): shots reach UO's view range, 18 tiles, not 12.
++            if (from < 12 && System.Math.Abs(config.ShotMaxRangeTiles - 12) < 1e-9)
++            {
++                config.ShotMaxRangeTiles = 18;
 +            }
 +
 +            config.ProfileVersion = CurrentProfileVersion;
@@ -78773,10 +78853,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..6b99c2de4
+index 000000000..4bccda0f3
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4242 @@
+@@ -0,0 +1,4460 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -81575,20 +81655,39 @@ index 000000000..6b99c2de4
 +    }
 +
 +    // Let the shot go toward the aim (one arrow or bolt from the pack), then the release and recovery.
++    // An NPC's arrow takes its aim now, and costs no ammunition (UO's NPC archers never run out); one
++    // whose arc has closed since the draw began (the target stepped behind a parapet) is let down.
 +    private static void Loose(Mobile m, CombatState s, uint tick)
 +    {
 +        var bow = s.RangedWeapon;
 +        var p = s.Ranged;
++        var npc = s.ShotTarget != null;
 +
-+        if (bow == null || bow.Deleted || m.Weapon != bow || m.Backpack?.ConsumeTotal(bow.AmmoType, 1) != true)
++        if (bow == null || bow.Deleted || m.Weapon != bow || !npc && m.Backpack?.ConsumeTotal(bow.AmmoType, 1) != true)
 +        {
 +            s.Phase = Phase.Done;
 +            return;
 +        }
 +
++        if (npc)
++        {
++            var target = s.ShotTarget;
++
++            if (target.Deleted || !target.Alive || target.Map != m.Map || !NpcAim(m, target, p, s, true))
++            {
++                if (!target.Deleted && target.Alive)
++                {
++                    MarkArcBlocked(m, target);
++                }
++
++                s.Phase = Phase.Done;
++                return;
++            }
++        }
++
 +        m.DisruptiveAction();
 +        m.PlaySound(bow.MissSound);
-+        MordhuoThrow.Shoot(m, bow, s.AimX, s.AimY, s.AimDistance, s.AimBody, p.SpeedTilesPerSecond, tick);
++        MordhuoThrow.Shoot(m, bow, s.AimX, s.AimY, s.AimDistance, s.AimBody, s.HasAimZ ? s.AimZ : m.Z, p.SpeedTilesPerSecond, tick);
 +
 +        var ms = p.ReleaseMs + p.RecoveryMs;
 +        s.Phase = Phase.Recovery;
@@ -81596,6 +81695,194 @@ index 000000000..6b99c2de4
 +        s.PhaseEnds = tick + Ticks(ms);
 +        SendAction(m, p.Group, p.DrawnFrame + 1, LastFrame, ms, false);
 +    }
++
++    // ------------------------------------------------------------------ NPC archers (MORDHUO.md 4.30)
++
++    // NPCs whose last shot at a realtime player found no clear arc (a parapet, a roof edge): at whom, when,
++    // and whether the target stood higher. ArcherAI reads it to try another spot.
++    private static readonly Dictionary<Mobile, (Mobile Target, long At, bool Above)> _arcBlocked = new();
++
++    private const int ArcBlockedMs = 2000;
++
++    /// <summary>
++    ///     An NPC's bow or crossbow at a realtime player (BaseRanged.OnSwing): an aimed arrow, drawn over the
++    ///     bow's own draw time like a player's (its classic shooting animation the tell), then loosed where
++    ///     the NPC judges the player will be, from what a player could see of them (where they stand and how
++    ///     high, how they move), with a spread that narrows with Archery. Nothing is loosed without a clear
++    ///     arc. Damage and the shot's rate stay UO's. False: not a bow MORDHUO knows, so it shoots classically.
++    /// </summary>
++    public static bool NpcShoot(Mobile npc, BaseRanged bow, Mobile target, out TimeSpan next)
++    {
++        next = TimeSpan.FromMilliseconds(Math.Max(50, Config.NpcBlockedRetryMs));
++        var p = Config.RangedFor(bow);
++
++        if (p == null || npc.Map == null || npc.Map == Map.Internal)
++        {
++            return false;
++        }
++
++        // Still drawing, recovering or flinching: the next shot waits for it.
++        if (_states.ContainsKey(npc))
++        {
++            return true;
++        }
++
++        var s = new CombatState();
++
++        if (!NpcAim(npc, target, p, s, false))
++        {
++            MarkArcBlocked(npc, target);
++            return true;
++        }
++
++        _arcBlocked.Remove(npc);
++        npc.Direction = npc.GetDirectionTo(target);
++        npc.RevealingAction();
++
++        // Played before the state is registered: a registered attacker's classic swing is suppressed.
++        bow.PlaySwingAnimation(npc);
++
++        var tick = MordhuoMovement.CurrentTick;
++        s.Scripted = true;
++        s.Phase = Phase.Draw;
++        s.PhaseStarted = tick;
++        s.PhaseEnds = tick + Ticks(p.DrawMs);
++        s.Ranged = p;
++        s.RangedWeapon = bow;
++        s.Group = p.Group;
++        s.ShotTarget = target;
++        _states[npc] = s;
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("draw", tick, npc, target);
++            w.WriteString("weapon", bow.GetType().Name);
++            w.WriteNumber("ms", p.DrawMs);
++            MordhuoTelemetry.End();
++        }
++
++        next = bow.GetDelay(npc);
++        return true;
++    }
++
++    /// <summary>
++    ///     The NPC's last shot at this target found no clear arc from where it stands, lately; `above`: the
++    ///     target stands higher (step back to clear the edge), else lower (come closer to the edge).
++    /// </summary>
++    public static bool ArcBlocked(Mobile npc, Mobile target, out bool above)
++    {
++        above = false;
++
++        if (!_arcBlocked.TryGetValue(npc, out var entry))
++        {
++            return false;
++        }
++
++        if (entry.Target != target || Core.TickCount - entry.At > ArcBlockedMs)
++        {
++            _arcBlocked.Remove(npc);
++            return false;
++        }
++
++        above = entry.Above;
++        return true;
++    }
++
++    private static void MarkArcBlocked(Mobile npc, Mobile target)
++    {
++        if (_arcBlocked.Count > 256)
++        {
++            var now = Core.TickCount;
++            var stale = new List<Mobile>();
++
++            foreach (var (m, entry) in _arcBlocked)
++            {
++                if (m.Deleted || now - entry.At > ArcBlockedMs)
++                {
++                    stale.Add(m);
++                }
++            }
++
++            foreach (var m in stale)
++            {
++                _arcBlocked.Remove(m);
++            }
++        }
++
++        _arcBlocked[npc] = (target, Core.TickCount, target.Z > npc.Z);
++
++        if (MordhuoTelemetry.Active)
++        {
++            MordhuoTelemetry.Begin("arcblocked", MordhuoMovement.CurrentTick, npc, target);
++            MordhuoTelemetry.End();
++        }
++    }
++
++    // Where the NPC aims: the target's centre mass at its height, led by NpcLeadShare of the motion it
++    // sees; false if that arc (without the spread) doesn't clear the world to the target. With the
++    // spread, the aim is then turned and raised or lowered by NpcAimSpreadDegrees at its Archery.
++    private static bool NpcAim(Mobile npc, Mobile target, RangedProfile p, CombatState s, bool spread)
++    {
++        MordhuoMovement.GetPosition(npc, out var sx0, out var sy0);
++        MordhuoMovement.GetPosition(target, out var tx0, out var ty0);
++        var sx = sx0 / (double)Fixed.One;
++        var sy = sy0 / (double)Fixed.One;
++        var tx = tx0 / (double)Fixed.One;
++        var ty = ty0 / (double)Fixed.One;
++        double vx = 0, vy = 0;
++
++        if (MordhuoMovement.TryGetController(target, out var c))
++        {
++            vx = c.State.VX / (double)Fixed.One * Fixed.TicksPerSecond;
++            vy = c.State.VY / (double)Fixed.One * Fixed.TicksPerSecond;
++        }
++
++        Ballistics.Lead(sx, sy, tx, ty, vx, vy, p.SpeedTilesPerSecond, Config.NpcLeadShare, out var ax, out var ay);
++        var dx = ax - sx;
++        var dy = ay - sy;
++        var distance = Math.Sqrt(dx * dx + dy * dy);
++
++        if (distance < 0.5)
++        {
++            dx = tx - sx;
++            dy = ty - sy;
++            distance = Math.Max(0.5, Math.Sqrt(dx * dx + dy * dy));
++        }
++
++        var aim = MovementInput.FromVector((long)(dx * 4096), (long)(dy * 4096), false);
++        var aimDistance = (ushort)Math.Min(ushort.MaxValue, distance * 256);
++        var aimZ = (double)target.Z;
++
++        if (!MordhuoThrow.ShotReaches(
++                npc, aim.DirX, aim.DirY, aimDistance, target.Z, p.SpeedTilesPerSecond,
++                distance - Config.BodyRadiusCm / (double)Config.TileCm
++            ))
++        {
++            return false;
++        }
++
++        if (spread)
++        {
++            var sigma = Ballistics.Spread(npc.Skills.Archery.Value, Config.NpcAimSpreadDegrees, Config.NpcAimSpreadDegreesGm) *
++                        Math.PI / 180;
++            var (sin, cos) = Math.SinCos(Gaussian() * sigma);
++            (dx, dy) = (dx * cos - dy * sin, dx * sin + dy * cos);
++            aimZ += distance * Math.Tan(Gaussian() * sigma) * Ballistics.ZPerTile;
++            aim = MovementInput.FromVector((long)(dx * 4096), (long)(dy * 4096), false);
++        }
++
++        s.AimX = aim.DirX;
++        s.AimY = aim.DirY;
++        s.AimDistance = aimDistance;
++        s.AimBody = true;
++        s.AimZ = (sbyte)Math.Clamp(Math.Round(aimZ), sbyte.MinValue, sbyte.MaxValue);
++        s.HasAimZ = true;
++        return true;
++    }
++
++    // A standard normal draw (Box-Muller).
++    private static double Gaussian() =>
++        Math.Sqrt(-2 * Math.Log(1 - Utility.RandomDouble())) * Math.Cos(2 * Math.PI * Utility.RandomDouble());
 +
 +    /// <summary>An arrow or bolt reached a body: the bow's own UO hit (damage scales with skill as in UO), then a flinch.</summary>
 +    public static void ShotHit(Mobile shooter, Mobile victim, BaseRanged bow, uint tick)
@@ -82628,6 +82915,8 @@ index 000000000..6b99c2de4
 +        AimTurn.Step(s.AimX, s.AimY, c.LastInput.AimX, c.LastInput.AimY, cap, out s.AimX, out s.AimY);
 +        s.AimDistance = c.LastInput.AimDistance;
 +        s.AimBody = c.LastInput.AimBody;
++        s.AimZ = c.LastInput.AimZ;
++        s.HasAimZ = c.LastInput.HasAimZ;
 +    }
 +
 +    // An attack or parry points where the player aims; with no aim yet, along the facing.
@@ -82639,6 +82928,8 @@ index 000000000..6b99c2de4
 +            s.AimY = c.LastInput.AimY;
 +            s.AimDistance = c.LastInput.AimDistance;
 +            s.AimBody = c.LastInput.AimBody;
++            s.AimZ = c.LastInput.AimZ;
++            s.HasAimZ = c.LastInput.HasAimZ;
 +            return;
 +        }
 +
@@ -82964,17 +83255,21 @@ index 000000000..6b99c2de4
 +        public double MissAngle;
 +        public string MissReason;
 +
-+        // A draw: the bow or crossbow and its profile.
++        // A draw: the bow or crossbow and its profile; for an NPC's draw, whom it shoots at.
 +        public RangedProfile Ranged;
 +        public BaseRanged RangedWeapon;
++        public Mobile ShotTarget;
 +
 +        // Where the attack or parry points, tile space, length Fixed.DirUnit.
 +        public short AimX;
 +        public short AimY;
 +
-+        // How far the cursor was, in 1/256 tile (a throw lands there), and whether it was on a body.
++        // How far the cursor was, in 1/256 tile (a throw lands there), whether it was on a body, and the
++        // world Z it pointed at (a body's feet or the surface under it), when the client sent one.
 +        public ushort AimDistance;
 +        public bool AimBody;
++        public sbyte AimZ;
++        public bool HasAimZ;
 +
 +        // Clears the attack for a new activity on the same mobile; Scripted is the caller's to set.
 +        public void Reset()
@@ -82999,6 +83294,7 @@ index 000000000..6b99c2de4
 +            FistBlock = false;
 +            Ranged = null;
 +            RangedWeapon = null;
++            ShotTarget = null;
 +            Rewinding = false;
 +            Downed = false;
 +            CouchFrame = 0;
@@ -83016,6 +83312,8 @@ index 000000000..6b99c2de4
 +            AimY = 0;
 +            AimDistance = 0;
 +            AimBody = false;
++            AimZ = 0;
++            HasAimZ = false;
 +        }
 +    }
 +}
@@ -83395,10 +83693,10 @@ index 000000000..794d63680
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..cb47ae79d
+index 000000000..cafcc2928
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,354 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -83648,17 +83946,20 @@ index 000000000..cb47ae79d
 +        }
 +
 +        double tx, ty;
++        int tz;
 +
 +        if (clicked != null && clicked != caster)
 +        {
 +            MordhuoMovement.GetPosition(clicked, out var cx, out var cy);
 +            tx = cx / (double)Fixed.One;
 +            ty = cy / (double)Fixed.One;
++            tz = clicked.Z;
 +        }
 +        else
 +        {
 +            tx = point.X + 0.5;
 +            ty = point.Y + 0.5;
++            tz = point.Z;
 +        }
 +
 +        spell.MordhuoAimed = true;
@@ -83667,7 +83968,7 @@ index 000000000..cb47ae79d
 +        spell.FinishSequence();
 +
 +        var speed = Config.SpellMissileSpeeds != null && Config.SpellMissileSpeeds.TryGetValue(spell.GetType().Name, out var s) ? s : 10;
-+        MordhuoThrow.CastMissile(caster, spell, missile.ItemID, missile.Hue, tx, ty, clicked != null && clicked != caster, speed);
++        MordhuoThrow.CastMissile(caster, spell, missile.ItemID, missile.Hue, tx, ty, tz, clicked != null && clicked != caster, speed);
 +    }
 +
 +    /// <summary>A missile spell reached a body: the spell lands on it, already paid for.</summary>
@@ -83752,10 +84053,10 @@ index 000000000..cb47ae79d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..86397b0c7
+index 000000000..3a3a3649b
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,550 @@
+@@ -0,0 +1,796 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -83768,14 +84069,16 @@ index 000000000..86397b0c7
 +///     Thrown items in flight (MORDHUO.md Phase 4). An item leaves the thrower's hand at eye level,
 +///     slightly upward, toward the aim, under real gravity; its speed is solved so it lands at its
 +///     range, longer for light items and shorter for heavy ones. Each movement tick it moves, then
-+///     stops at the first wall, the first body it passes through below head height (a parry or held
-+///     block facing it stops it instead), or the ground, and drops there. Nearby MORDHUO clients
-+///     get the launch numbers once and draw the same arc, with a shadow.
++///     stops at the first wall, the first body it passes through between feet and head (a parry or held
++///     block facing it stops it instead), or the ground, and drops there. Throws, arrows and spell
++///     missiles meet the world at their real height (Ballistics, 4.29): a roof edge or wall top they
++///     pass below stops them, and they come down on whatever surface is under them, a roof or a hillside
++///     as well as the ground; an arrow or thrown item that strikes a wall falls from there, a spell
++///     dissipates. Nearby MORDHUO clients get the launch numbers once and draw the same arc, with a shadow.
 +/// </summary>
 +public static class MordhuoThrow
 +{
-+    // Height in UO Z units per tile of height: a person (about 180 cm) is about 16 Z.
-+    private const double ZPerTile = 11.0;
++    private const double ZPerTile = Ballistics.ZPerTile;
 +
 +    // How far a body reaches for a thrown item, beyond its own radius.
 +    private const double ItemRadiusTiles = 0.15;
@@ -83824,84 +84127,123 @@ index 000000000..86397b0c7
 +            Thrower = thrower,
 +            Item = item,
 +            Map = map,
-+            GroundZ = thrower.Z,
-+
-+            // From just in front of the body, so it doesn't start inside the thrower.
-+            X = px / (double)Fixed.One + ux * 0.4,
-+            Y = py / (double)Fixed.One + uy * 0.4,
-+            H = h0,
-+            VX = v * Math.Cos(a) * ux * perTick,
-+            VY = v * Math.Cos(a) * uy * perTick,
-+            VZ = v * Math.Sin(a) * perTick,
-+            G = g * perTick * perTick
++            Terrain = true,
++            P = new Projectile
++            {
++                GroundZ = thrower.Z,
++                H = h0,
++                VX = v * Math.Cos(a) * ux * perTick,
++                VY = v * Math.Cos(a) * uy * perTick,
++                VZ = v * Math.Sin(a) * perTick,
++                G = g * perTick * perTick
++            }
 +        };
 +
++        // From just in front of the body, so it doesn't start inside the thrower.
++        Place(flight, px / (double)Fixed.One, py / (double)Fixed.One, ux, uy, 0.4);
 +        Start(flight);
 +    }
 +
 +    /// <summary>
 +    ///     An arrow or bolt (aimed archery, MORDHUO.md 4.7): from head height toward the aim at the bow's
 +    ///     speed. Aimed at a body (the mobile under the cursor), its angle is solved to cross chest height
-+    ///     there (centre mass); aimed at the ground, to land on that point. Capped at the longest range in
-+    ///     that direction; it flies on until it meets something or falls, and hits whoever it reaches first.
++    ///     there (centre mass) above the body's feet, at whatever height they stand (4.29); aimed at the
++    ///     ground, to land on that point, unless that ground lies ShotRaisedAimCm or more above the
++    ///     shooter's feet (a roof), when it goes for the centre mass of whoever would stand there. Capped
++    ///     at the longest range in that direction; it flies on until it meets something or falls, and hits
++    ///     whoever it reaches first.
 +    /// </summary>
 +    public static void Shoot(
-+        Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, bool aimBody, double speed, uint tick
++        Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, bool aimBody, int aimZ, double speed,
++        uint tick
++    )
++    {
++        var flight = PlanShot(shooter, bow, aimX, aimY, aimDistance, aimBody, aimZ, speed);
++
++        if (flight != null)
++        {
++            flight.Id = ++_nextId;
++            Start(flight);
++        }
++    }
++
++    /// <summary>
++    ///     Whether a shot aimed so (as Shoot) would get `distance` tiles out before the world stops it: an
++    ///     NPC archer's check that its arc clears a parapet or roof edge (4.30). Bodies are not considered.
++    /// </summary>
++    public static bool ShotReaches(
++        Mobile shooter, short aimX, short aimY, ushort aimDistance, int aimZ, double speed, double distance
++    )
++    {
++        var flight = PlanShot(shooter, null, aimX, aimY, aimDistance, true, aimZ, speed);
++
++        if (flight == null)
++        {
++            return false;
++        }
++
++        MordhuoMovement.GetPosition(shooter, out var px, out var py);
++        return Ballistics.Reaches(flight.P, flight.World, px / (double)Fixed.One, py / (double)Fixed.One, distance, flight.MaxTicks);
++    }
++
++    private static Flight PlanShot(
++        Mobile shooter, Items.BaseRanged bow, short aimX, short aimY, ushort aimDistance, bool aimBody, int aimZ, double speed
 +    )
 +    {
 +        var map = shooter.Map;
 +
 +        if (map == null || map == Map.Internal || !Unit(aimX, aimY, out var ux, out var uy))
 +        {
-+            return;
++            return null;
 +        }
 +
 +        const double start = 0.4;
-+        var g = 981.0 / Config.TileCm;
-+        var h0 = Config.ShotLaunchHeightCm / (double)Config.TileCm;
-+        var ha = aimBody ? Config.ShotAimHeightCm / (double)Config.TileCm : 0;
++        var tileCm = (double)Config.TileCm;
++        var g = 981.0 / tileCm;
++        var h0 = Config.ShotLaunchHeightCm / tileCm;
++        var rise = (aimZ - shooter.Z) / ZPerTile;
++        var centreMass = aimBody || rise * tileCm >= Config.ShotRaisedAimCm;
++        var ha = rise + (centreMass ? Config.ShotAimHeightCm / tileCm : 0);
 +        var range = aimDistance == 0 ? Config.ShotMaxRangeTiles : Math.Clamp(aimDistance / 256.0, 0.5, Config.ShotMaxRangeTiles);
-+        var d = Math.Max(0.3, range - start);
-+
-+        // Height at d: h0 + d u - a (1 + u^2) = ha, u = tan(angle), a = g d^2 / (2 v^2); the low root.
-+        var a = g * d * d / (2 * speed * speed);
-+        var disc = d * d - 4 * a * (a + ha - h0);
-+        var u = a < 1e-9 ? (ha - h0) / d : disc >= 0 ? (d - Math.Sqrt(disc)) / (2 * a) : d / (2 * a);
++        var u = Ballistics.Slope(Math.Max(0.3, range - start), h0, ha, speed, g);
 +        var cos = 1 / Math.Sqrt(1 + u * u);
 +        var sin = u * cos;
 +
 +        var perTick = 1.0 / Fixed.TicksPerSecond;
 +        MordhuoMovement.GetPosition(shooter, out var px, out var py);
 +
-+        Start(
-+            new Flight
++        var flight = new Flight
++        {
++            Thrower = shooter,
++            Bow = bow,
++            Graphic = bow?.EffectID ?? 0,
++            Oriented = true,
++            Map = map,
++            Terrain = true,
++            MaxTicks = Math.Max(1, Config.ShotMaxFlightMs * Fixed.TicksPerSecond / 1000),
++            P = new Projectile
 +            {
-+                Id = ++_nextId,
-+                Thrower = shooter,
-+                Bow = bow,
-+                Graphic = bow.EffectID,
-+                Oriented = true,
-+                Map = map,
 +                GroundZ = shooter.Z,
-+                MaxTicks = Math.Max(1, Config.ShotMaxFlightMs * Fixed.TicksPerSecond / 1000),
-+                X = px / (double)Fixed.One + ux * start,
-+                Y = py / (double)Fixed.One + uy * start,
 +                H = h0,
 +                VX = speed * cos * ux * perTick,
 +                VY = speed * cos * uy * perTick,
 +                VZ = speed * sin * perTick,
 +                G = g * perTick * perTick
 +            }
-+        );
++        };
++
++        Place(flight, px / (double)Fixed.One, py / (double)Fixed.One, ux, uy, start);
++        return flight;
 +    }
 +
 +    /// <summary>
-+    ///     A missile spell (aimed magery): level at chest height toward the click, never dropping, until
-+    ///     it meets something or reaches UO's spell range and vanishes. Whoever it reaches first takes
-+    ///     the spell; a held shield stops it.
++    ///     A missile spell (aimed magery): from chest height in a straight line toward chest height above
++    ///     the click (a character's feet, or the clicked tile's height: level on flat ground), never
++    ///     dropping, until it meets something, where it dissipates, or reaches UO's spell range and fades.
++    ///     Whoever it reaches first takes the spell; a held shield stops it.
 +    /// </summary>
 +    public static void CastMissile(
-+        Mobile caster, Spells.Spell spell, int graphic, int hue, double tx, double ty, bool aimBody, double speed
++        Mobile caster, Spells.Spell spell, int graphic, int hue, double tx, double ty, int tz, bool aimBody, double speed
 +    )
 +    {
 +        var map = caster.Map;
@@ -83924,28 +84266,46 @@ index 000000000..86397b0c7
 +        const double start = 0.4;
 +        var height = Config.SpellFlightHeightCm / (double)Config.TileCm;
 +        var perTick = 1.0 / Fixed.TicksPerSecond;
++        var d = Math.Max(0.3, Math.Sqrt((tx - px) * (tx - px) + (ty - py) * (ty - py)) - start);
++        var climb = (tz - caster.Z) / ZPerTile / d;
 +
-+        Start(
-+            new Flight
++        var flight = new Flight
++        {
++            Id = ++_nextId,
++            Thrower = caster,
++            Spell = spell,
++            Graphic = graphic,
++            Hue = hue,
++            Oriented = true,
++            Map = map,
++            Terrain = true,
++            MaxTicks = Math.Max(1, (int)(Config.SpellMissileRangeTiles / speed * Fixed.TicksPerSecond)),
++            P = new Projectile
 +            {
-+                Id = ++_nextId,
-+                Thrower = caster,
-+                Spell = spell,
-+                Graphic = graphic,
-+                Hue = hue,
-+                Oriented = true,
-+                Map = map,
 +                GroundZ = caster.Z,
-+                MaxTicks = Math.Max(1, (int)(Config.SpellMissileRangeTiles / speed * Fixed.TicksPerSecond)),
-+                X = px + ux * start,
-+                Y = py + uy * start,
 +                H = height,
 +                VX = speed * ux * perTick,
 +                VY = speed * uy * perTick,
-+                VZ = 0,
++                VZ = speed * climb * perTick,
 +                G = 0
 +            }
-+        );
++        };
++
++        Place(flight, px, py, ux, uy, start);
++        Start(flight);
++    }
++
++    // Puts a new flight `start` tiles in front of the body at (x, y), along (ux, uy); from the body's
++    // centre instead if something stands in between (a wall the shooter is flush against), so it meets it.
++    private static void Place(Flight f, double x, double y, double ux, double uy, double start)
++    {
++        f.World = new MapWorld(f.Map);
++        var z = f.P.Z;
++        var sx = x + ux * start;
++        var sy = y + uy * start;
++        var clear = Ballistics.Meet(f.World, x, y, z, sx, sy, z).Contact == Contact.None;
++        f.P.X = clear ? sx : x;
++        f.P.Y = clear ? sy : y;
 +    }
 +
 +    /// <summary>
@@ -84003,15 +84363,18 @@ index 000000000..86397b0c7
 +                Thrower = m,
 +                Item = item,
 +                Map = map,
-+                GroundZ = m.Z,
 +                Harmless = true,
-+                X = px / (double)Fixed.One + dx * 0.3,
-+                Y = py / (double)Fixed.One + dy * 0.3,
-+                H = Config.DropHeightCm / (double)Config.TileCm,
-+                VX = dx * speed * perTick,
-+                VY = dy * speed * perTick,
-+                VZ = Config.DropUpTilesPerSecond * perTick,
-+                G = g * perTick * perTick,
++                P = new Projectile
++                {
++                    GroundZ = m.Z,
++                    X = px / (double)Fixed.One + dx * 0.3,
++                    Y = py / (double)Fixed.One + dy * 0.3,
++                    H = Config.DropHeightCm / (double)Config.TileCm,
++                    VX = dx * speed * perTick,
++                    VY = dy * speed * perTick,
++                    VZ = Config.DropUpTilesPerSecond * perTick,
++                    G = g * perTick * perTick
++                },
 +                Bounces = Config.DropBounces,
 +                Restitution = Config.DropRestitution,
 +                Friction = Config.DropFriction
@@ -84027,7 +84390,7 @@ index 000000000..86397b0c7
 +
 +        if (MordhuoTelemetry.Active)
 +        {
-+            var speed = Math.Sqrt(flight.VX * flight.VX + flight.VY * flight.VY) * Fixed.TicksPerSecond;
++            var speed = Math.Sqrt(flight.P.VX * flight.P.VX + flight.P.VY * flight.P.VY) * Fixed.TicksPerSecond;
 +            var kind = flight.Spell != null ? "missile" : flight.Bow != null ? "shoot" : flight.Harmless ? "drop" : "throw";
 +            var w = MordhuoTelemetry.Begin(kind, MordhuoMovement.CurrentTick, flight.Thrower, null);
 +            w.WriteString("item", Name(flight));
@@ -84047,9 +84410,9 @@ index 000000000..86397b0c7
 +            var w = MordhuoTelemetry.Begin("p", tick, f.Thrower, null);
 +            w.WriteNumber("id", f.Id);
 +            w.WriteString("item", Name(f));
-+            w.WriteNumber("x", Math.Round(f.X, 3));
-+            w.WriteNumber("y", Math.Round(f.Y, 3));
-+            w.WriteNumber("h", Math.Round(f.H, 3));
++            w.WriteNumber("x", Math.Round(f.P.X, 3));
++            w.WriteNumber("y", Math.Round(f.P.Y, 3));
++            w.WriteNumber("h", Math.Round(f.P.H, 3));
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -84071,152 +84434,279 @@ index 000000000..86397b0c7
 +
 +    private static void Advance(Flight f, uint tick)
 +    {
-+        var oldX = f.X;
-+        var oldY = f.Y;
-+        var oldTileX = (int)Math.Floor(oldX);
-+        var oldTileY = (int)Math.Floor(oldY);
++        if (!f.Terrain)
++        {
++            AdvanceFlat(f);
++            return;
++        }
 +
-+        f.X += f.VX;
-+        f.Y += f.VY;
-+        f.H += f.VZ;
-+        f.VZ -= f.G;
++        var ox = f.P.X;
++        var oy = f.P.Y;
++        var oz = f.P.Z;
++        var meeting = Ballistics.Step(ref f.P, f.World);
 +        f.Ticks++;
 +
-+        var tileX = (int)Math.Floor(f.X);
-+        var tileY = (int)Math.Floor(f.Y);
-+        var z = f.GroundZ + (int)Math.Clamp(f.H * ZPerTile, 0, 40);
-+
-+        // A wall between the old tile and the new one stops it short; so does anything impassable at
-+        // its height on the new tile (a pillar, a tree).
-+        if ((tileX != oldTileX || tileY != oldTileY) &&
-+            (!f.Map.LineOfSight(new Point3D(oldTileX, oldTileY, z), new Point3D(tileX, tileY, z)) ||
-+             MordhuoCombat.ObstacleIn(f.Map, tileX, tileY, z - 2, z + 2, out _, out _)))
++        // The first body it passes between feet and head, anywhere along this tick's path (a fast arrow
++        // covers most of a tile per tick), short of whatever the world put in its way.
++        if (!f.Harmless && FirstBody(f, ox, oy, oz, meeting.Contact == Contact.None ? 1 : meeting.T, out var first, out var t))
 +        {
-+            Land(f, oldX, oldY, 1);
-+            return;
-+        }
++            Along(ox, oy, f.P.X, f.P.Y, t, false, out var hx, out var hy);
++            var hz = oz + (f.P.Z - oz) * t;
 +
-+        // The first body it passes through below head height, anywhere along this tick's path (a
-+        // fast arrow covers most of a tile per tick).
-+        var reach = Config.BodyRadiusCm / (double)Config.TileCm + ItemRadiusTiles;
-+
-+        if (!f.Harmless && f.H < Config.BodyHeightCm / (double)Config.TileCm)
-+        {
-+            var sx = f.X - oldX;
-+            var sy = f.Y - oldY;
-+            var len2 = sx * sx + sy * sy;
-+            Mobile first = null;
-+            var firstT = double.MaxValue;
-+
-+            foreach (var m in f.Map.GetMobilesInRange(new Point3D(tileX, tileY, f.GroundZ), 2))
++            if (MordhuoCombat.BlocksThrown(first, f.Thrower, tick, f.Spell == null))
 +            {
-+                // Someone knocked down is below the flight: it passes over them (MordhuoKnockdown).
-+                if (m == f.Thrower || !m.Alive || m.Hidden || MordhuoCombat.IsDown(m))
-+                {
-+                    continue;
-+                }
-+
-+                MordhuoMovement.GetPosition(m, out var mx, out var my);
-+                var cx = mx / (double)Fixed.One - oldX;
-+                var cy = my / (double)Fixed.One - oldY;
-+                var t = len2 > 0 ? Math.Clamp((cx * sx + cy * sy) / len2, 0, 1) : 1;
-+                var dx = cx - sx * t;
-+                var dy = cy - sy * t;
-+
-+                if (dx * dx + dy * dy <= reach * reach && t < firstT)
-+                {
-+                    first = m;
-+                    firstT = t;
-+                }
-+            }
-+
-+            if (first != null)
-+            {
-+                var hx = oldX + sx * firstT;
-+                var hy = oldY + sy * firstT;
-+
-+                if (MordhuoCombat.BlocksThrown(first, f.Thrower, tick, f.Spell == null))
-+                {
-+                    Land(f, hx, hy, 3);
-+                    return;
-+                }
-+
-+                if (f.Spell != null)
-+                {
-+                    MordhuoMagic.MissileHit(f.Spell, first);
-+                }
-+                else if (f.Thrower.CanBeHarmful(first, false))
-+                {
-+                    if (f.Bow != null)
-+                    {
-+                        MordhuoCombat.ShotHit(f.Thrower, first, f.Bow, tick);
-+                    }
-+                    else
-+                    {
-+                        MordhuoCombat.ThrownHit(f.Thrower, first, f.Item, tick);
-+                    }
-+                }
-+
-+                Land(f, hx, hy, 2);
++                Land(f, hx, hy, hz, Protocol.EndBlocked);
 +                return;
 +            }
-+        }
 +
-+        // A bounce, while there are bounces left and it hits the ground hard enough to rise again.
-+        if (f.H <= 0 && f.Bounces > 0 && -f.VZ > 2 * f.G && f.Ticks < f.MaxTicks)
-+        {
-+            f.H = 0;
-+            f.VZ = -f.VZ * f.Restitution;
-+            f.VX *= f.Friction;
-+            f.VY *= f.Friction;
-+            f.Bounces--;
++            if (f.Spell != null)
++            {
++                MordhuoMagic.MissileHit(f.Spell, first);
++            }
++            else if (f.Thrower.CanBeHarmful(first, false))
++            {
++                if (f.Bow != null)
++                {
++                    MordhuoCombat.ShotHit(f.Thrower, first, f.Bow, tick);
++                }
++                else
++                {
++                    MordhuoCombat.ThrownHit(f.Thrower, first, f.Item, tick);
++                }
++            }
++
++            Land(f, hx, hy, hz, Protocol.EndBody);
 +            return;
 +        }
 +
-+        if (f.H <= 0)
++        if (meeting.Contact == Contact.Ground)
 +        {
-+            Land(f, f.X, f.Y, Protocol.EndGround);
++            Along(ox, oy, f.P.X, f.P.Y, meeting.T, false, out var x, out var y);
++            Land(f, x, y, meeting.Z, f.Spell != null ? Protocol.EndDissipated : Protocol.EndGround);
++        }
++        else if (meeting.Contact == Contact.Obstacle)
++        {
++            // It stops just short of what it struck: a spell dissipates there, anything else falls from it.
++            Along(ox, oy, f.P.X, f.P.Y, meeting.T, true, out var x, out var y);
++
++            if (f.Spell != null)
++            {
++                Land(f, x, y, meeting.Z, Protocol.EndDissipated);
++            }
++            else if (!f.Falling)
++            {
++                FallFrom(f, x, y, meeting.Z, meeting.Kind == SolidKind.Tree);
++            }
++            else
++            {
++                Land(f, x, y, meeting.Z, Protocol.EndWall);
++            }
 +        }
 +        else if (f.Ticks >= f.MaxTicks)
 +        {
 +            // Out of reach in the air: clients fade it out along its path.
-+            Land(f, f.X, f.Y, Protocol.EndExpired);
++            Land(f, f.P.X, f.P.Y, f.P.Z, Protocol.EndExpired);
 +        }
 +    }
 +
-+    // It comes to rest: the item lies on the ground where it stopped.
-+    private static void Land(Flight f, double x, double y, byte reason)
++    // A dropped or disarmed item: on a flat ground at the dropper's height, which the client's own
++    // bounces follow exactly; stopped short by a wall between tiles.
++    private static void AdvanceFlat(Flight f)
 +    {
-+        _landed.Add(f);
-+        SendEnd(f, x, y, reason);
++        var oldX = f.P.X;
++        var oldY = f.P.Y;
++        var oldTileX = (int)Math.Floor(oldX);
++        var oldTileY = (int)Math.Floor(oldY);
++
++        f.P.X += f.P.VX;
++        f.P.Y += f.P.VY;
++        f.P.H += f.P.VZ;
++        f.P.VZ -= f.P.G;
++        f.Ticks++;
++
++        var tileX = (int)Math.Floor(f.P.X);
++        var tileY = (int)Math.Floor(f.P.Y);
++        var z = f.P.GroundZ + (int)Math.Clamp(f.P.H * ZPerTile, 0, 40);
++
++        if ((tileX != oldTileX || tileY != oldTileY) &&
++            (!f.Map.LineOfSight(new Point3D(oldTileX, oldTileY, z), new Point3D(tileX, tileY, z)) ||
++             MordhuoCombat.ObstacleIn(f.Map, tileX, tileY, z - 2, z + 2, out _, out _)))
++        {
++            Land(f, oldX, oldY, f.P.GroundZ, Protocol.EndWall);
++            return;
++        }
++
++        // A bounce, while there are bounces left and it hits the ground hard enough to rise again.
++        if (f.P.H <= 0 && f.Bounces > 0 && -f.P.VZ > 2 * f.P.G && f.Ticks < f.MaxTicks)
++        {
++            f.P.H = 0;
++            f.P.VZ = -f.P.VZ * f.Restitution;
++            f.P.VX *= f.Friction;
++            f.P.VY *= f.Friction;
++            f.Bounces--;
++            return;
++        }
++
++        if (f.P.H <= 0)
++        {
++            Land(f, f.P.X, f.P.Y, f.P.GroundZ, Protocol.EndGround);
++        }
++        else if (f.Ticks >= f.MaxTicks)
++        {
++            Land(f, f.P.X, f.P.Y, f.P.Z, Protocol.EndExpired);
++        }
++    }
++
++    // The first body this tick's move from (ox, oy, oz) reaches before `until` (0 to 1 along it).
++    private static bool FirstBody(Flight f, double ox, double oy, double oz, double until, out Mobile first, out double firstT)
++    {
++        var reach = Config.BodyRadiusCm / (double)Config.TileCm + ItemRadiusTiles;
++        var height = Config.BodyHeightCm / (double)Config.TileCm * ZPerTile;
++        var sx = f.P.X - ox;
++        var sy = f.P.Y - oy;
++        var dz = f.P.Z - oz;
++        first = null;
++        firstT = double.MaxValue;
++
++        foreach (var m in f.Map.GetMobilesInRange(new Point3D((int)Math.Floor(f.P.X), (int)Math.Floor(f.P.Y), f.P.GroundZ), 2))
++        {
++            // Someone knocked down is below the flight: it passes over them (MordhuoKnockdown).
++            if (m == f.Thrower || !m.Alive || m.Hidden || MordhuoCombat.IsDown(m))
++            {
++                continue;
++            }
++
++            MordhuoMovement.GetPosition(m, out var mx, out var my);
++
++            if (Ballistics.MeetsBody(
++                    ox, oy, sx, sy, oz, dz, mx / (double)Fixed.One, my / (double)Fixed.One, reach, m.Z, m.Z + height, out var t
++                ) && t <= until && t < firstT)
++            {
++                first = m;
++                firstT = t;
++            }
++        }
++
++        return first != null;
++    }
++
++    // The point t along a move; backed off a hair toward its start, to stay on the near side of a wall.
++    private static void Along(double ox, double oy, double x, double y, double t, bool backOff, out double ax, out double ay)
++    {
++        var length = Math.Sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy));
++
++        if (backOff && length > 0)
++        {
++            t = Math.Max(0, t - 0.01 / length);
++        }
++
++        ax = ox + (x - ox) * t;
++        ay = oy + (y - oy) * t;
++    }
++
++    // An arrow or thrown item struck a wall, a tree or a roof's edge: it drops from where it met it,
++    // knocked back a little, and lies where it comes down.
++    private static void FallFrom(Flight f, double x, double y, double z, bool tree)
++    {
++        var at = new Point3D((int)Math.Floor(x), (int)Math.Floor(y), (int)Math.Round(z));
++        Effects.PlaySound(at, f.Map, tree ? Config.TreeHitSound : Config.WorldHitSound);
 +
 +        if (MordhuoTelemetry.Active)
 +        {
 +            var w = MordhuoTelemetry.Begin("land", MordhuoMovement.CurrentTick, f.Thrower, null);
 +            w.WriteNumber("id", f.Id);
 +            w.WriteString("item", Name(f));
-+            w.WriteString("reason", reason switch { 1 => "wall", 2 => "body", 3 => "blocked", 4 => "expired", _ => "ground" });
++            w.WriteString("reason", "wall");
 +            w.WriteNumber("ms", f.Ticks * 1000 / Fixed.TicksPerSecond);
 +            MordhuoTelemetry.End();
 +        }
 +
-+        var at = new Point3D((int)Math.Floor(x), (int)Math.Floor(y), f.GroundZ);
++        f.Falling = true;
++        f.Harmless = true;
++        f.Ticks = 0;
++        f.MaxTicks = MaxFlightTicks;
++        f.P.X = x;
++        f.P.Y = y;
++        f.P.H = (z - f.P.GroundZ) / ZPerTile;
++        f.P.VX *= -Config.ShotReboundShare;
++        f.P.VY *= -Config.ShotReboundShare;
++        f.P.VZ = 0;
++        SendStart(f);
++    }
++
++    // It comes to rest: the item lies where it stopped, on the floor below that point (on the flat
++    // path, the dropper's ground).
++    private static void Land(Flight f, double x, double y, double z, byte reason)
++    {
++        _landed.Add(f);
++        SendEnd(f, x, y, (z - f.P.GroundZ) / ZPerTile, reason);
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("land", MordhuoMovement.CurrentTick, f.Thrower, null);
++            w.WriteNumber("id", f.Id);
++            w.WriteString("item", Name(f));
++            w.WriteString(
++                "reason",
++                reason switch { 1 => "wall", 2 => "body", 3 => "blocked", 4 => "expired", 5 => "dissipated", _ => "ground" }
++            );
++            w.WriteNumber("ms", f.Ticks * 1000 / Fixed.TicksPerSecond);
++            MordhuoTelemetry.End();
++        }
++
++        var tileX = (int)Math.Floor(x);
++        var tileY = (int)Math.Floor(y);
++        var restZ = f.P.GroundZ;
++
++        if (f.Terrain && Ballistics.FloorBelow(f.World, tileX, tileY, z) is var floor && !double.IsInfinity(floor))
++        {
++            restZ = (int)Math.Round(floor);
++        }
++
++        var at = new Point3D(tileX, tileY, restZ);
 +
 +        if (f.Item is { Deleted: false })
 +        {
 +            f.Item.MoveToWorld(at, f.Map);
 +        }
-+        else if (f.Bow != null && reason is 0 or 1 && Utility.RandomDouble() < Config.ShotRecoverChance &&
-+                 f.Bow.Ammo is { } ammo)
++        else if (f.Bow != null && reason is Protocol.EndGround or Protocol.EndWall &&
++                 Utility.RandomDouble() < Config.ShotRecoverChance && f.Bow.Ammo is { } ammo)
 +        {
 +            // A shot that found only the ground or a wall can sometimes be picked up again.
 +            ammo.MoveToWorld(at, f.Map);
 +        }
 +    }
 +
++    // Where the world will stop it (bodies aside), followed ahead tick by tick as Advance will: clients
++    // draw it to there and hold it, rather than on into a roof or a wall until the end reaches them.
++    private static bool Stop(Flight f, out double time, out double x, out double y, out double h)
++    {
++        var p = f.P;
++
++        for (var i = 1; i <= f.MaxTicks; i++)
++        {
++            var ox = p.X;
++            var oy = p.Y;
++            var meeting = Ballistics.Step(ref p, f.World);
++
++            if (meeting.Contact != Contact.None)
++            {
++                time = i - 1 + meeting.T;
++                Along(ox, oy, p.X, p.Y, meeting.T, meeting.Contact == Contact.Obstacle, out x, out y);
++                h = (meeting.Z - p.GroundZ) / ZPerTile;
++                return true;
++            }
++        }
++
++        time = x = y = h = 0;
++        return false;
++    }
++
 +    private static void SendStart(Flight f)
 +    {
-+        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 2 + 2 + 8 + 8 + 4 * 5 + 1 + 2 + 2 + 1];
++        double stopTime = 0, stopX = 0, stopY = 0, stopH = 0;
++        var stops = f.Terrain && Stop(f, out stopTime, out stopX, out stopY, out stopH);
++        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 2 + 2 + 8 + 8 + 4 * 5 + 1 + 2 + 2 + 1 + 1 + 4 + 8 + 8 + 4];
 +        var writer = new SpanWriter(packet);
 +        writer.Write(Protocol.PacketId);
 +        writer.Write((ushort)packet.Length);
@@ -84224,25 +84714,28 @@ index 000000000..86397b0c7
 +        writer.Write(f.Id);
 +        writer.Write((ushort)(f.Item?.ItemID ?? f.Graphic));
 +        writer.Write((ushort)(f.Item?.Hue ?? f.Hue));
-+        writer.Write((long)(f.X * Fixed.One));
-+        writer.Write((long)(f.Y * Fixed.One));
-+        writer.Write((int)(f.H * Fixed.One));
-+        writer.Write((int)(f.VX * Fixed.One));
-+        writer.Write((int)(f.VY * Fixed.One));
-+        writer.Write((int)(f.VZ * Fixed.One));
-+        writer.Write((int)(f.G * Fixed.One));
++        writer.Write((long)(f.P.X * Fixed.One));
++        writer.Write((long)(f.P.Y * Fixed.One));
++        writer.Write((int)(f.P.H * Fixed.One));
++        writer.Write((int)(f.P.VX * Fixed.One));
++        writer.Write((int)(f.P.VY * Fixed.One));
++        writer.Write((int)(f.P.VZ * Fixed.One));
++        writer.Write((int)(f.P.G * Fixed.One));
 +        writer.Write((byte)f.Bounces);
 +        writer.Write((ushort)(f.Restitution * 1000));
 +        writer.Write((ushort)(f.Friction * 1000));
-+
-+        // Appended flags: 1 = drawn turned along its flight (an arrow), not upright.
-+        writer.Write((byte)(f.Oriented ? 1 : 0));
++        writer.Write((byte)((f.Oriented ? Protocol.ProjectileOriented : 0) | (stops ? Protocol.ProjectileStops : 0)));
++        writer.Write((sbyte)Math.Clamp(f.P.GroundZ, sbyte.MinValue, sbyte.MaxValue));
++        writer.Write((uint)(stopTime * 256));
++        writer.Write((long)(stopX * Fixed.One));
++        writer.Write((long)(stopY * Fixed.One));
++        writer.Write((int)(stopH * Fixed.One));
 +        Broadcast(f, packet);
 +    }
 +
-+    private static void SendEnd(Flight f, double x, double y, byte reason)
++    private static void SendEnd(Flight f, double x, double y, double h, byte reason)
 +    {
-+        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 8 + 8 + 1];
++        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 8 + 8 + 1 + 4];
 +        var writer = new SpanWriter(packet);
 +        writer.Write(Protocol.PacketId);
 +        writer.Write((ushort)packet.Length);
@@ -84251,12 +84744,13 @@ index 000000000..86397b0c7
 +        writer.Write((long)(x * Fixed.One));
 +        writer.Write((long)(y * Fixed.One));
 +        writer.Write(reason);
++        writer.Write((int)(h * Fixed.One));
 +        Broadcast(f, packet);
 +    }
 +
 +    private static void Broadcast(Flight f, ReadOnlySpan<byte> packet)
 +    {
-+        var at = new Point3D((int)Math.Floor(f.X), (int)Math.Floor(f.Y), f.GroundZ);
++        var at = new Point3D((int)Math.Floor(f.P.X), (int)Math.Floor(f.P.Y), f.P.GroundZ);
 +
 +        foreach (var ns in f.Map.GetClientsInRange(at))
 +        {
@@ -84281,17 +84775,17 @@ index 000000000..86397b0c7
 +        public Mobile Thrower;
 +        public Item Item;
 +        public Map Map;
-+        public int GroundZ;
-+        public double X;
-+        public double Y;
-+        public double H;
-+        public double VX;
-+        public double VY;
-+        public double VZ;
-+        public double G;
++        public Projectile P;
 +        public int Ticks;
 +        public int MaxTicks = MaxFlightTicks;
 +        public bool Harmless;
++
++        // Meets the world at its real height (Ballistics). Drops and disarms keep a flat ground instead.
++        public bool Terrain;
++        public MapWorld World;
++
++        // Dropping from the wall it struck.
++        public bool Falling;
 +
 +        // A shot from a bow or crossbow: no item flies, only its effect graphic.
 +        public Items.BaseRanged Bow;
@@ -84304,6 +84798,59 @@ index 000000000..86397b0c7
 +        public int Bounces;
 +        public double Restitution;
 +        public double Friction;
++    }
++
++    // The map as Ballistics sees it: land, and whatever static, multi part or item stops a shot or catches it.
++    private sealed class MapWorld : IFlightWorld
++    {
++        private readonly Map _map;
++
++        public MapWorld(Map map) => _map = map;
++
++        public int Solids(int x, int y, Span<Solid> into)
++        {
++            var count = 0;
++            var land = _map.Tiles.GetLandTile(x, y);
++
++            if (!land.Ignored)
++            {
++                _map.GetAverageZ(x, y, out _, out var avg, out _);
++                into[count++] = new Solid { Bottom = double.NegativeInfinity, Top = avg, Kind = SolidKind.Land };
++            }
++
++            foreach (var t in _map.Tiles.GetStaticAndMultiTiles(x, y))
++            {
++                var id = t.ID & TileData.MaxItemValue;
++                var data = TileData.ItemTable[id];
++
++                if (count < into.Length && Stops(data))
++                {
++                    var tree = data.Impassable && Server.Engines.Harvest.Lumberjacking.System.Definitions[0].Validate(id, false);
++                    into[count++] = Span(t.Z, data, tree ? SolidKind.Tree : SolidKind.Static);
++                }
++            }
++
++            foreach (var item in _map.GetItemsAt(x, y))
++            {
++                if (count < into.Length && item.Visible && item is not Items.BaseMulti && Stops(item.ItemData))
++                {
++                    into[count++] = Span(item.Z, item.ItemData, SolidKind.Static);
++                }
++            }
++
++            return count;
++        }
++
++        // What UO's line of sight stops at, and what can be stood on.
++        private static bool Stops(ItemData data) =>
++            data.Impassable || data.Surface || data.Roof || data.Window || (data.Flags & TileFlag.NoShoot) != 0;
++
++        // A flat piece (a floor, a roof slab) is taken as a 1 Z slab under its top.
++        private static Solid Span(int z, ItemData data, SolidKind kind)
++        {
++            var height = data.CalcHeight;
++            return new Solid { Bottom = height > 0 ? z : z - 1, Top = z + height, Kind = kind };
++        }
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs
@@ -86348,10 +86895,10 @@ index 000000000..60094bd31
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..cfc5e7f01
+index 000000000..ddfcdc8cf
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,537 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -86667,6 +87214,8 @@ index 000000000..cfc5e7f01
 +                    input.Dodge = (flags & Protocol.FlagDodge) != 0;
 +                    input.AimBody = (flags & Protocol.FlagAimBody) != 0;
 +                    input.AimDistance = reader.Remaining >= 2 ? reader.ReadUInt16() : (ushort)0;
++                    input.HasAimZ = reader.Remaining >= 1;
++                    input.AimZ = input.HasAimZ ? reader.ReadSByte() : (sbyte)0;
 +                    controller.EnqueueInput(seq, input);
 +                    break;
 +                }

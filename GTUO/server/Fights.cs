@@ -96,6 +96,11 @@ public static partial class Walkers
                         f.Murder = true;
                         f.LastBlow = now;
                         Trace.Note(m, f.Assailant, "fight", $"killed by {f.Assailant.Name} in the street: the onlookers choose again");
+                        CrowdEvent("murder", m, f.Assailant);
+                        // Who saw it is judged from where the victim fell: the fight's centre follows its
+                        // fighters, and a killer who ran at once had taken it with him (the crowd tuning's
+                        // return test, 2026-10-24: nobody by the body held a grudge).
+                        MurderSeen(f.Assailant, m, m.Location);
                         break;
                     }
                 }
@@ -162,6 +167,7 @@ public static partial class Walkers
             fight = new Fight { Center = p.Location };
             _fights.Add(fight);
             logger.Information("GTUO: a fight: {A} and {B} at {At}", p.Name, other.Name, p.Location);
+            CrowdEvent("fightstart", other, p);
 
             if (!other.Player)
             {
@@ -179,6 +185,47 @@ public static partial class Walkers
             fight.Townsfolk.Add(other);
             fight.Assailant = p;
         }
+    }
+
+    // A townsperson killed outright, before any fight was seen (Fights() finds fights once a second from the
+    // aggressor lists, and passes over the dead): one blow from a strong arm went unanswered as a murder (found by
+    // the crowd tuning, 2026-10-23: a seasoned broadsword's 31 on a townsperson's 31). The killing becomes a fight
+    // of its own, so the next pass sees the death and the onlookers choose with the odds for a killing.
+    private static void KilledOutright(Mobile victim, Mobile killer, long now)
+    {
+        if (!D.FightsEnabled || killer is not PlayerMobile { Deleted: false } || killer.Map != Map.Felucca)
+        {
+            return;
+        }
+
+        Fight fight = null;
+
+        foreach (var f in _fights)
+        {
+            if (f.Townsfolk.Contains(victim))
+            {
+                return;                                               // a fight already: it sees the death itself
+            }
+
+            if (fight == null && (f.Fighters.Contains(killer) || Utility.InRange(f.Center, killer.Location, 6)))
+            {
+                fight = f;
+            }
+        }
+
+        if (fight == null)
+        {
+            fight = new Fight { Center = killer.Location };
+            _fights.Add(fight);
+            logger.Information("GTUO: a fight: {A} killed {B} outright at {At}", killer.Name, victim.Name, killer.Location);
+            CrowdEvent("fightstart", victim, killer, "outright");
+        }
+
+        fight.Fighters.Add(killer);
+        fight.Townsfolk.Add(victim);
+        fight.Assailant = killer;
+        fight.Instigator ??= killer;
+        fight.LastBlow = now;
     }
 
     private static void Onlookers(Fight f, long now)
@@ -224,7 +271,10 @@ public static partial class Walkers
 
             var odds = $"join {pJoin:0.00}, run {pRun:0.00}, watch {1 - pJoin - pRun:0.00} (bold {bold:0.00}), rolled {roll:0.00}";
 
-            if (roll < pJoin && JoinTarget(f) is { } target && Tempers.Enlist(npc, target))
+            var joined = roll < pJoin && JoinTarget(f) is { } aim ? aim : null;
+            CrowdEvent("decide", npc, f.Assailant ?? f.Instigator, joined != null ? "join" : roll >= pJoin + pRun ? "watch" : "run", pJoin, roll);
+
+            if (joined is { } target && Tempers.Enlist(npc, target, "roll"))
             {
                 Trace.Note(npc, target, "fight", $"piles in on {target.Name} ({f.Scene()}; {odds})", journal: false);
                 Talkers.BreakOff(npc, $"piles into a fight on {target.Name}");
@@ -332,7 +382,7 @@ public static partial class Walkers
                 continue;
             }
 
-            if (Utility.RandomDouble() < p * Tempers.Boldness(npc) / D.FightBoldMean && Tempers.Enlist(npc, target))
+            if (Utility.RandomDouble() < p * Tempers.Boldness(npc) / D.FightBoldMean && Tempers.Enlist(npc, target, "pile"))
             {
                 f.Decided.Add(w);
                 w.Fight = null;

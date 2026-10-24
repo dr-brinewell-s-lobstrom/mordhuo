@@ -110,14 +110,7 @@ public static partial class Walkers
                         continue;
                     }
 
-                    _people[p.Id] = p;
-
-                    if (!_peopleByType.TryGetValue(p.Type, out var list))
-                    {
-                        _peopleByType[p.Type] = list = [];
-                    }
-
-                    list.Add(p);
+                    AddPerson(p);
                 }
             }
         }
@@ -137,6 +130,8 @@ public static partial class Walkers
                 }
             }
         }
+
+        LoadNewcomersAndGrudges();
     }
 
     private static readonly JsonSerializerOptions PersonJson = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
@@ -145,7 +140,18 @@ public static partial class Walkers
     {
         _peopleDirty = false;
         Directory.CreateDirectory(Path.GetDirectoryName(PeopleStatePath)!);
-        File.WriteAllText(PeopleStatePath, JsonSerializer.Serialize(new List<PersonState>(_personStates.Values), VoiceLink.Options));
+        var keep = new List<PersonState>(_personStates.Count);
+
+        // A newcomer out walking with nothing to carry yet isn't one of Britain's people (People.cs).
+        foreach (var s in _personStates.Values)
+        {
+            if (!IsNewcomer(s.Id) || Noteworthy(s))
+            {
+                keep.Add(s);
+            }
+        }
+
+        File.WriteAllText(PeopleStatePath, JsonSerializer.Serialize(keep, VoiceLink.Options));
     }
 
     private static PersonState StateOf(string id)
@@ -158,17 +164,18 @@ public static partial class Walkers
         return s;
     }
 
-    // Someone of the type not out walking and not dead; none left (or no people yet), the type's template.
+    // Someone of the type not out walking and not dead; none left (or no people yet), a newcomer (People.cs).
     private static Person PickPerson(TownsfolkType type)
     {
-        if (!_peopleByType.TryGetValue(type.Id, out var list))
+        if (_forcedPerson is { } forced && forced.Type == type.Id)
         {
-            return null;
+            _forcedPerson = null;
+            return forced;
         }
 
         var free = new List<Person>();
 
-        foreach (var p in list)
+        foreach (var p in _peopleByType.TryGetValue(type.Id, out var list) ? list : [])
         {
             if (!_out.Contains(p.Id) && !_dead.Contains(p.Id))
             {
@@ -176,7 +183,7 @@ public static partial class Walkers
             }
         }
 
-        return free.Count > 0 ? free[Utility.Random(free.Count)] : null;
+        return free.Count > 0 ? free[Utility.Random(free.Count)] : Newcomer(type);
     }
 
     // What they remember goes home with them, for next time.
@@ -233,14 +240,12 @@ public static partial class Walkers
                 _byNpc.Remove(w.Npc);
                 Gone(w.Npc);
 
+                CrowdEvent("dead", w.Npc, w.Npc.LastKiller);
+                KilledOutright(w.Npc, w.Npc.LastKiller, now);
+
                 if (w.Person != null)
                 {
-                    _out.Remove(w.Person.Id);
-                    _dead.Add(w.Person.Id);
-                    var s = StateOf(w.Person.Id);
-                    s.Dead = true;
-                    s.Died = Core.Now;
-                    _peopleDirty = true;
+                    Died(w.Person);
                     logger.Information("GTUO: {Name} ({Id}) is dead", w.Person.Name, w.Person.Id);
                 }
 
@@ -346,6 +351,8 @@ public static partial class Walkers
 
         StartChats(now);
         Fights(now);
+        Grudges(now);
+        CrowdSnapshot();
 
         // Each player in town gets a street around them: up to PerPlayer walkers near, a few at a time.
         var density = Math.Max(0, D.DensityFactor);
@@ -805,7 +812,7 @@ public static partial class Walkers
     private static Walker Spawn(Mobile p, long now)
     {
         var start = SpawnNode(p);
-        var type = PickType();
+        var type = _forcedPerson != null ? Config.Types.Find(t => t.Id == _forcedPerson.Type) : PickType();
 
         if (start == null || type == null)
         {
@@ -862,6 +869,7 @@ public static partial class Walkers
         if (w.Person != null)
         {
             _out.Remove(w.Person.Id);
+            MaybeForgetNewcomer(w.Person);
         }
 
         Talkers.Release(w.Npc);
@@ -2283,7 +2291,7 @@ public static partial class Walkers
             Name = npc.Name,
             Title = npc.Title,
             Female = npc.Female,
-            Card = person != null ? PersonCard(person, reaction) : Fill(type.Card, npc, null),
+            Card = person?.Card != null ? PersonCard(person, reaction) : Fill(type.Card, npc, null),
             Rules = type.Rules ?? d.Rules,
             AllowShove = type.AllowShove,
             RulerGossip = person?.RulerGossip,
@@ -2516,7 +2524,8 @@ public static partial class Walkers
         }
 
         return $"{(D.Enabled ? "on" : "off")}, {_walkers.Count} townsfolk ({walking} walking), {_made} made and " +
-               $"{_retired} gone home since start ({_stuck} of them stuck), {_players.Count} players in Britain ({_absent} more idle or dead, ignored)";
+               $"{_retired} gone home since start ({_stuck} of them stuck), {_players.Count} players in Britain ({_absent} more idle or dead, ignored); " +
+               $"{_people.Count - _dead.Count} people alive ({_newcomersMade} newcomers since start), {_grudgeHolders.Count} players held in lasting grudges";
     }
 
     private sealed class Walker
@@ -2563,6 +2572,9 @@ public static partial class Walkers
         public long ReactUntil;
         public bool FightTalked;
 
+        // Knew someone they hold a lasting grudge against (People.cs): not again before this.
+        public long NextRecognize;
+
         // Eased aside by someone passing (Crowd.cs): the step back onto the way, and tries at it so far.
         public Direction? Return;
         public int ReturnTries;
@@ -2606,6 +2618,14 @@ public sealed class PersonState
     public bool Dead { get; set; }
     public DateTime Died { get; set; }
     public List<Talkers.Memory> Memories { get; set; }
+
+    /// <summary>Kept for life, apart from the memories (People.cs).</summary>
+    public List<LastingGrudge> Grudges { get; set; }
+
+    /// <summary>A newcomer's who (People.cs): the written people have theirs in config/people.</summary>
+    public string Type { get; set; }
+    public string Name { get; set; }
+    public bool Female { get; set; }
 }
 
 public sealed class TownsfolkConfig
@@ -2832,6 +2852,17 @@ public sealed class DirectorSettings
     public double ForgetMaxSeconds { get; set; } = 30;
     public int PursueTiles { get; set; } = 12;
     public double MuggingJoin { get; set; } = 0.25;
+
+    /// <summary>
+    ///     Lasting grudges (People.cs): one of the pool's people struck by a player, fighting one, or seeing one
+    ///     kill someone holds it for life, or until the player dies; seeing them again (TemperSeeTiles, in sight),
+    ///     riled at once, not again for GrudgeRecognizeSeconds.
+    /// </summary>
+    public bool GrudgesLast { get; set; } = true;
+
+    /// <summary>The crowd's record for the tuning (CrowdLog.cs, tuning/PLAN.md 3): off as shipped.</summary>
+    public bool CrowdLog { get; set; }
+    public int GrudgeRecognizeSeconds { get; set; } = 30;
 
     /// <summary>
     ///     Piling on (Fights.cs): each second, each watcher or walker in view of a fight joins with this chance

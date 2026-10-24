@@ -101,6 +101,7 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `HushTiles` | 0 | Filming: townsfolk this close to a `HushNames` player stay quiet and ignore them. 0: off |
 | `ClearTiles` | 0 | Filming: townsfolk keep this far from a `HushNames` player. 0: off. `HushNames` (comma-separated) is set in `director.json` |
 | `StatsCsv` | off | GTUO's costs every second to `Logs/gtuo-*.csv` |
+| `CrowdLog` | off | The crowd tuning's record: a snapshot a second and a line per crowd decision to `Logs/gtuo-crowd-*.jsonl` (numbers and serials, never words) |
 
 **Pushing**
 
@@ -201,6 +202,8 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `BrawlDamageMin`, `BrawlDamageMax` | 3, 9 | Their fists' damage |
 | `YieldHits` | 0.25 | Below this share of health, a brawler yields |
 | `YieldSeconds` | 30 | …and sits out this long |
+| `GrudgesLast` | on | One of Britain's people struck by a player, fighting one, or seeing one kill someone holds it **for life** (apart from their 16 memories), until the player dies; seeing them again, riled at once: the bold fight, the meek run |
+| `GrudgeRecognizeSeconds` | 30 | …not again sooner than this, once they've known someone |
 
 **Talk**
 
@@ -218,7 +221,7 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `NameHeardTiles` | 18 | A line naming someone this close is for them; other townsfolk let it go |
 | `CalloutRangeTiles` | 8 | Quest townsfolk call out to players this close |
 | `CalloutMinSeconds`, `CalloutMaxSeconds` | 20, 40 | Time between callouts |
-| `MaxMemories` | 8 | Things a townsperson remembers about people, newest kept |
+| `MaxMemories` | 16 | Things a townsperson remembers about people, newest kept |
 | `MaxMemoryLength` | 240 | Characters a memory may hold |
 | `DangerSeconds` | 60 | After an attack, this long on edge: no callouts or canned replies, and the model is told |
 | `AttackedCryGapMs` | 8000 | Least gap between one townsperson's cries for help, whoever the attacker |
@@ -292,7 +295,8 @@ that talk.
 **GameMaster.** Target a townsperson. Shows their **temper** (and the rage they swing at), **nerve** (fight
 or run once riled), **focus** (how long grudges last), their **rage** now, what they're doing (calm,
 fighting whom, fleeing), and their **grudges** (who, and how much). Also reports how many townsfolk are
-riled. Shopkeepers and muggers have no temper.
+riled. Shopkeepers and muggers have no temper. A second line, **Held for life**, lists their lasting grudges:
+the player, the deed (struck, fought, murder: saw them kill someone) and when.
 
 ### `[GtuoTrace`: what a townsperson did and why
 
@@ -426,13 +430,15 @@ and their characters. The same happens at startup if `Configuration/Mordhuo/purg
 |---|---|
 | `Distribution/GTUO/director.json`, `talk.json`, `ranges.json` | The `[Gtuo` panel's settings (above); edited by hand too, `director.json` is reread when it changes |
 | `Distribution/GTUO/attachments.json` | Who has a persona, their memories, look and home; those killed and waiting to come back |
-| `Distribution/GTUO/people.json` | Britain's people's memories, and who is dead (the dead stay dead) |
+| `Distribution/GTUO/people.json` | Britain's people: what each remembers and holds for life, who is dead (the dead stay dead, their memories and grudges with them), and the newcomers who took the dead's places and have something to remember |
 | `Distribution/GTUO/thrones.json`, `vendors.json` | Throne holders and rates; shopkeepers' memories |
 | `Configuration/GTUO/townsfolk.json` | Townsfolk types: outfits, weapons, the shops they use, and the Director's defaults |
 | `Configuration/Mordhuo/weapontrails-all` | While it exists, weapon trails are on for everyone (tests) |
 | `Configuration/Mordhuo/loadtest.json` | Load tests only: zombies and a parry dummy around the bots; **never leave it on a live shard** |
 | `Configuration/GTUO/selftest-brawl`, `selftest-temper` | One-shot checks at startup (the file is deleted once run); results in the server log |
 | `Distribution/GTUO/selftest-temper.txt`, `selftest-mob.txt`, `selftest-riot.txt` | The same checks at runtime; they need a load-test player (a bot) online |
+| `Distribution/GTUO/selftest-grudge.txt` | The walker nearest a bot is struck by it, goes home, comes back as themself beside it and must know it again; then the bot's death must forgive, and a blank newcomer be forgotten going home: PASSED or FAILED in the server log |
+| `Logs/gtuo-crowd-<date>.jsonl` | With `CrowdLog` on: the crowd's record for `tuning/` (snapshots and decisions, no words) |
 | `Distribution/GTUO/selftest-revive.txt` | Holds a name; kills that persona-holder, to watch them come back |
 | `Distribution/GTUO/selftest-lead.txt` | Holds a place tag (empty: the Conservatory); the walker nearest a bot leads it there, and is asked again 5 s later: PASSED if the lead carries on |
 | `GTUO/llama/logs/<shard>-<date>.log` (voice host) | **Townsfolk, read back without logging in**: one line per thing a townsperson heard, said or did and why (the `[GtuoTrace` notes), with each model answer as the model gave it. `<shard>` is the broker's `--label`: by default `local` for game port 2597, `droplet` for 2598 (a forward to a remote server). Kept 30 days |

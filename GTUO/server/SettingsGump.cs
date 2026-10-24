@@ -32,7 +32,8 @@ public sealed class SettingsGump : DynamicGump
     [
         ("Tempers", n => n.StartsWith("Temper") || n.StartsWith("Rage") || n.StartsWith("Hit") || n.StartsWith("Witness") ||
                          n.StartsWith("Jostle") || n.StartsWith("Mood") || n.StartsWith("Forget") || n.StartsWith("Pursue") ||
-                         n.StartsWith("Yield") || n.StartsWith("Confusion") || n.StartsWith("Brawl") || n == "FightNerve"),
+                         n.StartsWith("Yield") || n.StartsWith("Confusion") || n.StartsWith("Brawl") || n == "FightNerve" ||
+                         n.StartsWith("Grudge")),
         ("Fights", n => n.StartsWith("Fight") || n.StartsWith("PileOn")),
         ("Muggers", n => n.Contains("Mugg")),
         ("Chats", n => n.StartsWith("Chat") || n == "BusyTalkingMs"),
