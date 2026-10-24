@@ -1,10 +1,10 @@
-From d87d2bf170252b6899de0bfa76906ab90944500d Mon Sep 17 00:00:00 2001
+From 709c55a222fc9e033b75108e18c9af6ca763d67b Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 24 Oct 2026 06:36:10 -0700
+Date: Sat, 24 Oct 2026 11:38:11 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 88 commits on the mordhuo branch.
+Squashed from 90 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -32,10 +32,10 @@ Squashed from 88 commits on the mordhuo branch.
  .../Game/Managers/UIManager.cs                |   7 +
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 451 +++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 458 +++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  .../Game/UI/Gumps/WorldViewportGump.cs        |   9 +
- src/ClassicUO.Client/Game/World.cs            |   4 +
+ src/ClassicUO.Client/Game/World.cs            |  19 +-
  src/ClassicUO.Client/GameController.cs        |  14 +-
  src/ClassicUO.Client/Main.cs                  |  83 +-
  src/ClassicUO.Client/Network/NetClient.cs     |   2 +-
@@ -45,7 +45,7 @@ Squashed from 88 commits on the mordhuo branch.
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 39 files changed, 4560 insertions(+), 44 deletions(-)
+ 39 files changed, 4580 insertions(+), 46 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -4430,10 +4430,10 @@ index 0f6fe42c7..8efc128a0 100644
              if (!UIManager.IsMouseOverWorld)
              {
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..a7aa35a29 100644
+index 20953e874..c22a9ddfd 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,375 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,382 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -4752,10 +4752,17 @@ index 20953e874..a7aa35a29 100644
 +            // mass above a roof): a tile step is 22 px across and 22 px down, and each Z above the player
 +            // lifts a point 4 px. UO's grid is screen space turned 45°: screen right is tile (1, -1),
 +            // screen down is tile (1, 1).
++            // The cursor's offset is in screen pixels from the viewport's centre; the world's are the camera's:
++            // scaled by its zoom (a profile's default_scale 0.6 draws the world 1.67x), and shifted by the peek
++            // toward the mouse, so the centre is not where the player stands. Read as screen pixels, a ground aim
++            // came out 1.7x too far (Captain, 2026-10-24: "2 tiles short and it hits, but 1 tile short and it goes
++            // over"; a roof corner "about 2 tiles up/right"). Camera.cs: screen = (world - o) / Zoom + o - Offset.
++            double worldX = (_mordhuoAimX + Camera.Offset.X) * Camera.Zoom;
++            double worldY = (_mordhuoAimY + Camera.Offset.Y) * Camera.Zoom;
 +            sbyte aimZ = (sbyte)Math.Clamp(_world.Player.Z + _mordhuoAimDz, sbyte.MinValue, sbyte.MaxValue);
 +            int lift = (aimZ - _world.Player.Z) * 4;
-+            double aimTilesX = (_mordhuoAimX + _mordhuoAimY + lift) / 44.0;
-+            double aimTilesY = (_mordhuoAimY + lift - _mordhuoAimX) / 44.0;
++            double aimTilesX = (worldX + worldY + lift) / 44.0;
++            double aimTilesY = (worldY + lift - worldX) / 44.0;
 +            bool aimBody = false;
 +
 +            if (overWorld && SelectedObject.Object is Mobile target && target != _world.Player && !target.IsDestroyed)
@@ -4809,7 +4816,7 @@ index 20953e874..a7aa35a29 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +706,22 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +713,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -4832,7 +4839,7 @@ index 20953e874..a7aa35a29 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +774,25 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +781,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4858,7 +4865,7 @@ index 20953e874..a7aa35a29 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +823,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +830,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -4868,7 +4875,7 @@ index 20953e874..a7aa35a29 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1150,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1157,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -4883,7 +4890,7 @@ index 20953e874..a7aa35a29 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1239,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1246,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -4891,7 +4898,7 @@ index 20953e874..a7aa35a29 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1255,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1262,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4904,7 +4911,7 @@ index 20953e874..a7aa35a29 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1392,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1399,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -4920,7 +4927,7 @@ index 20953e874..a7aa35a29 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1417,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1424,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
@@ -4933,7 +4940,7 @@ index 20953e874..a7aa35a29 100644
              if (CanExecuteMacro())
              {
                  Macro macro = _world.Macros.FindMacro(up, Keyboard.Alt, Keyboard.Ctrl, Keyboard.Shift);
-@@ -1064,6 +1499,20 @@ namespace ClassicUO.Game.Scenes
+@@ -1064,6 +1506,20 @@ namespace ClassicUO.Game.Scenes
                          obj = SelectedObject.LastLeftDownObject as Entity;
                      }
  
@@ -4996,7 +5003,7 @@ index 83db84260..fa64bf888 100644
          }
  
 diff --git a/src/ClassicUO.Client/Game/World.cs b/src/ClassicUO.Client/Game/World.cs
-index 9d78640b2..19afa9ab0 100644
+index 9d78640b2..9a21a8831 100644
 --- a/src/ClassicUO.Client/Game/World.cs
 +++ b/src/ClassicUO.Client/Game/World.cs
 @@ -22,6 +22,9 @@ namespace ClassicUO.Game
@@ -5009,14 +5016,51 @@ index 9d78640b2..19afa9ab0 100644
          private readonly List<uint> _toRemove = new List<uint>();
          private uint _timeToDelete;
  
-@@ -304,6 +307,7 @@ namespace ClassicUO.Game
+@@ -108,6 +111,9 @@ namespace ClassicUO.Game
  
-                     if (do_delete && mob.Distance > ClientViewRange /*CheckToRemove(mob, ClientViewRange)*/)
+         public byte ClientViewRange { get; set; } = Constants.MAX_VIEW_RANGE;
+ 
++        /// <summary>MORDHUO: tiles past the view range before the client lets something go itself (see Update).</summary>
++        private const int MORDHUO_CULL_MARGIN = 4;
++
+         public bool SkillsRequested { get; set; }
+ 
+         public Season Season { get; private set; } = Season.Summer;
+@@ -293,6 +299,14 @@ namespace ClassicUO.Game
+ 
+                 bool do_delete = _timeToDelete < Time.Ticks;
+ 
++                // MORDHUO: the client predicts the player ahead of the server, so at the view's edge it counted
++                // 19 tiles where the server counted 18, let the mobile go, and the server, still counting it in
++                // range, sent only movement for it, which the client ignores for what it doesn't know: townsfolk
++                // and muggers walked up unseen (volto's "invisible NPCs"; the Captain mugged three times unseen,
++                // 2026-10-24; Logs/mordhuo-unseen.txt). The server removes what leaves its range (0x1D), so the
++                // client's own cull waits a few tiles more.
++                int cullRange = ClientViewRange + (MordhuoMovement.Active ? MORDHUO_CULL_MARGIN : 0);
++
+                 if (do_delete)
+                 {
+                     _timeToDelete = Time.Ticks + 50;
+@@ -302,8 +316,9 @@ namespace ClassicUO.Game
+                 {
+                     mob.Update();
+ 
+-                    if (do_delete && mob.Distance > ClientViewRange /*CheckToRemove(mob, ClientViewRange)*/)
++                    if (do_delete && mob.Distance > cullRange /*CheckToRemove(mob, ClientViewRange)*/)
                      {
-+                        MordhuoUnseen.NoteRemoved(mob, $"past the client's view range ({ClientViewRange})");
++                        MordhuoUnseen.NoteRemoved(mob, $"past the client's view range ({cullRange})");
                          RemoveMobile(mob);
                      }
  
+@@ -356,7 +371,7 @@ namespace ClassicUO.Game
+                 {
+                     item.Update();
+ 
+-                    if (do_delete && item.OnGround && item.Distance > ClientViewRange /*CheckToRemove(item, ClientViewRange)*/)
++                    if (do_delete && item.OnGround && item.Distance > cullRange /*CheckToRemove(item, ClientViewRange)*/)
+                     {
+                         if (item.IsMulti)
+                         {
 diff --git a/src/ClassicUO.Client/GameController.cs b/src/ClassicUO.Client/GameController.cs
 index 56ae72457..dca22dfad 100644
 --- a/src/ClassicUO.Client/GameController.cs
