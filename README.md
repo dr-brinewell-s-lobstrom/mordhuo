@@ -84,7 +84,8 @@ What MORDHUO changes from classic UO, beyond the combat above:
 - **World**: Felucca only, pre-T2A: no Lost Lands, Khaldun, champion spawns or later creatures;
   spawns curated from ModernUO's own (`[GenWorldPreT2A`)
 - **Practice arena**: Around the `[GenArena` chests and dummies. Striking a dummy is no crime; the
-  law is otherwise as anywhere. The dummies teach like any target
+  law is otherwise as anywhere. The dummies teach like any target, and can be knocked down but not
+  pushed about. A stable master behind the chests sells horses
 - **Razor**: Supported as a plugin: put it in the client's `Data\Plugins\Razor\`
 
 Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGainPerUse`,
@@ -195,6 +196,8 @@ health bar, so a click on the move still aims; pull health bars in peace mode.
   again lifts it)
 - **E**: Pick up the item under the cursor: on the ground (within 2 tiles) or in an open bag,
   chest or corpse
+  Over something in your own pack that can be worn, E puts it on instead, swapping out what's in the
+  slot (a two-handed weapon clears both hands).
 - **G**: Drop what's in your hand
 - **Enter**: Open and close the chat line, so typing doesn't move you
 

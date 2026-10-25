@@ -57,6 +57,7 @@ public static partial class Talkers
         CommandSystem.Register("GtuoStatus", AccessLevel.GameMaster, OnStatusCommand);
         EventSink.Speech += e => Safe(() => OnSpeech(e), "speech");
         EventSink.AggressiveAction += e => Safe(() => OnAggression(e), "attack");
+        Server.Mordhuo.Combat.MordhuoMagic.BeneficialCast = (caster, target, spell) => Safe(() => OnBeneficial(caster, target, spell), "spell");
         LoadAttachments();
         VoiceLink.Start(S.BrokerHost, S.BrokerPort);
         Timer.StartTimer(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100), Tick);
@@ -205,6 +206,24 @@ public static partial class Talkers
 
         return false;
     }
+
+    // A beneficial spell on a townsperson (Captain, 2026-10-24: "a spell cast on an NPC should be reacted to like
+    // other interesting events: while they already react to damage, buffs yield no response"): remembered, and
+    // answered as something done to them, the way a line said to them is, mood and all (a kindness can calm).
+    private static void OnBeneficial(Mobile caster, Mobile target, Server.Spells.Spell spell)
+    {
+        if (caster is not PlayerMobile { Alive: true } pm || !_talkers.TryGetValue(target, out var t) || Hush.Ignores(pm))
+        {
+            return;
+        }
+
+        var name = spell?.Name ?? "a spell";
+        AddMemory(t, $"{pm.Name} cast {name} on you.");
+        Hear(t, pm, $"({pm.Name} casts {name} on you)", "spell");
+    }
+
+    // A deed put to a townsperson as a line, in parentheses (OnBeneficial): answered, not recalled.
+    private static bool IsDeed(string line) => line is { Length: > 2 } && line[0] == '(' && line[^1] == ')';
 
     private static void Hear(Talker t, PlayerMobile pm, string text, string why)
     {
@@ -978,8 +997,10 @@ public static partial class Talkers
 
                     Remember(t, t.PlayerLine, $"action: {t.PendingAction}\nmood: {mood}\nsay: {speech}");
 
-                    // What she keeps from it, decided by its own small request after she has spoken (7.5).
-                    if (!t.Tainted && t.Partner != null)
+                    // What she keeps from it, decided by its own small request after she has spoken (7.5); not for a
+                    // deed done to her, "(Bruno casts Bless on you)", which the code remembered as it was (the model
+                    // had made it "Bruno said he cast a spell of Bless upon me").
+                    if (!t.Tainted && t.Partner != null && !IsDeed(t.PlayerLine))
                     {
                         var recall = ++_nextRequest;
                         _recalls[recall] = (t, t.PlayerLine, speech);

@@ -1753,10 +1753,70 @@ public static partial class Walkers
         );
     }
 
+    // Britain's training dummies, where they stand (refreshed every 10 s: they're few and seldom move).
+    private static readonly List<Point3D> _dummies = [];
+    private static long _nextDummyScan;
+
+    // Room kept around the training dummies (Captain, 2026-10-24: "NPCs should be avoidant of the training
+    // dummys, they get in the way too much"): a step into DummyClearTiles of one, or deeper in, is refused like a
+    // step into someone, so the walker waits, goes round or takes another errand. Out of the ring is allowed.
+    private static bool NearDummy(Mobile npc, Direction d)
+    {
+        var clear = D.DummyClearTiles;
+
+        if (clear <= 0)
+        {
+            return false;
+        }
+
+        var now = Core.TickCount;
+
+        if (now - _nextDummyScan >= 0)
+        {
+            _nextDummyScan = now + 10000;
+            _dummies.Clear();
+
+            foreach (var m in World.Mobiles.Values)
+            {
+                if (m is Server.Mordhuo.TrainingDummy { Deleted: false } && m.Map == Map.Felucca && Routes.Bounds.Contains(m.Location))
+                {
+                    _dummies.Add(m.Location);
+                }
+            }
+        }
+
+        if (_dummies.Count == 0)
+        {
+            return false;
+        }
+
+        int nx = npc.X, ny = npc.Y;
+        Movement.Movement.Offset(d, ref nx, ref ny);
+
+        foreach (var p in _dummies)
+        {
+            double ax = nx - p.X, ay = ny - p.Y;
+            var next = Math.Sqrt(ax * ax + ay * ay);
+
+            if (next <= clear)
+            {
+                double bx = npc.X - p.X, by = npc.Y - p.Y;
+
+                if (next < Math.Sqrt(bx * bx + by * by))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static bool Step(Mobile npc, Direction d)
     {
-        // Room kept around named players (ClearTiles): refused like a step into someone.
-        if (Hush.KeepsOut(npc, d))
+        // Room kept around named players (ClearTiles), and around the training dummies: refused like a step into
+        // someone.
+        if (Hush.KeepsOut(npc, d) || NearDummy(npc, d))
         {
             Stats.Blocked++;
             return false;
@@ -2662,6 +2722,9 @@ public sealed class DirectorSettings
     ///     made for filming). 0, as shipped: off.
     /// </summary>
     public double ClearTiles { get; set; } = 0;
+
+    /// <summary>Walkers keep this far from a training dummy (Walkers.NearDummy). 0: they don't.</summary>
+    public double DummyClearTiles { get; set; } = 2.5;
 
     /// <summary>The players HushTiles and ClearTiles are about, comma-separated. Empty: nobody.</summary>
     public string HushNames { get; set; } = "";

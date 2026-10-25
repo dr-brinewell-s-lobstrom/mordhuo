@@ -1,10 +1,10 @@
-From 9a12dbab962f1cd98a52a0841f42481bf3234db5 Mon Sep 17 00:00:00 2001
+From 775505c87d1b9842c7745382987bd8a34524f4ab Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 24 Oct 2026 07:37:09 -0700
+Date: Sat, 24 Oct 2026 18:25:17 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 151 commits on the mordhuo branch.
+Squashed from 155 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -42,6 +42,7 @@ Squashed from 151 commits on the mordhuo branch.
  .../UOContent/Items/Weapons/BaseWeapon.cs     |    32 +-
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |     3 +-
  .../Items/Weapons/Ranged/BaseRanged.cs        |    15 +
+ .../Server.Mordhuo.ArenaStableMaster.v0.json  |     4 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
  .../Server.Mordhuo.GmParryDummy.v0.json       |     4 +
  .../Server.Mordhuo.ParryDummy.v0.json         |     4 +
@@ -55,26 +56,28 @@ Squashed from 151 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    43 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
+ .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1236 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1244 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4460 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4466 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   354 +
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   360 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   813 +
  .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   182 +
- Projects/UOContent/Mordhuo/GenArenaCommand.cs |   179 +
+ Projects/UOContent/Mordhuo/GenArenaCommand.cs |   223 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
  Projects/UOContent/Mordhuo/LoadTest.cs        |   308 +
- Projects/UOContent/Mordhuo/MordhuoArena.cs    |   191 +
+ Projects/UOContent/Mordhuo/MordhuoArena.cs    |   194 +
+ Projects/UOContent/Mordhuo/MordhuoEquip.cs    |    85 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
  Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   537 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   546 +
  .../Mordhuo/Movement/MovementController.cs    |   553 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    71 +
  .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   219 +
@@ -85,14 +88,14 @@ Squashed from 151 commits on the mordhuo branch.
  Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
  Projects/UOContent/Spells/Base/MagerySpell.cs |    13 +-
- Projects/UOContent/Spells/Base/Spell.cs       |    22 +-
+ Projects/UOContent/Spells/Base/Spell.cs       |    23 +-
  Projects/UOContent/Spells/Base/SpellHelper.cs |     6 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 86 files changed, 88003 insertions(+), 59 deletions(-)
+ 89 files changed, 88326 insertions(+), 59 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -114,11 +117,13 @@ Squashed from 151 commits on the mordhuo branch.
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/WildLife.json
  create mode 100644 Distribution/Data/Spawns/mordhuo/felucca/Wrong.json
  create mode 100644 Projects/Server/Network/NetworkCounters.cs
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaStableMaster.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
+ create mode 100644 Projects/UOContent/Mordhuo/ArenaStableMaster.cs
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
@@ -133,6 +138,7 @@ Squashed from 151 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/Items/WarCarrot.cs
  create mode 100644 Projects/UOContent/Mordhuo/LoadTest.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
+ create mode 100644 Projects/UOContent/Mordhuo/MordhuoEquip.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoNetStats.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoRules.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoTelemetry.cs
@@ -76623,6 +76629,17 @@ index 4fd786809..37f89e1d8 100644
                      attacker.DisruptiveAction();
                      attacker.NetState.SendSwing(attacker.Serial, defender.Serial);
  
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ArenaStableMaster.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ArenaStableMaster.v0.json
+new file mode 100644
+index 000000000..73b61168d
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.ArenaStableMaster.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.ArenaStableMaster"
++}
+\ No newline at end of file
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
 new file mode 100644
 index 000000000..8cba306d7
@@ -77090,6 +77107,169 @@ index 27f270648..c7d4617f2 100644
  
              return true;
          }
+diff --git a/Projects/UOContent/Mordhuo/ArenaStableMaster.cs b/Projects/UOContent/Mordhuo/ArenaStableMaster.cs
+new file mode 100644
+index 000000000..064b271df
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/ArenaStableMaster.cs
+@@ -0,0 +1,157 @@
++using System.Collections.Generic;
++using ModernUO.Serialization;
++using Server.Logging;
++using Server.Mobiles;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     The arena's stable master (Captain, 2026-10-24: "add a standard horse vendor standing behind the line of
++///     genarena chests"): a stock animal trainer, horses and all, standing still a tile behind the middle of the
++///     supply chests' row, on the side away from the dummies. Kept by the arena's rebuild (MordhuoArena), so it
++///     appears wherever an arena stands, moves when [GenArena lays the chests elsewhere, and goes with them.
++/// </summary>
++[SerializationGenerator(0, false)]
++public partial class ArenaStableMaster : AnimalTrainer
++{
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(ArenaStableMaster));
++    private static readonly HashSet<ArenaStableMaster> _instances = [];
++
++    [Constructible]
++    public ArenaStableMaster()
++    {
++        CantWalk = true;
++        RangeHome = 0;
++        _instances.Add(this);
++    }
++
++    [AfterDeserialization]
++    private void AfterDeserialization()
++    {
++        _instances.Add(this);
++    }
++
++    public override void OnAfterDelete()
++    {
++        base.OnAfterDelete();
++        _instances.Remove(this);
++    }
++
++    private static bool Standing(Map map, int x, int y)
++    {
++        foreach (var sm in _instances)
++        {
++            if (!sm.Deleted && sm.Map == map && sm.X == x && sm.Y == y)
++            {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
++    /// <summary>One stable master behind each map's chest row, and none anywhere else.</summary>
++    public static void Keep()
++    {
++        var rows = new Dictionary<Map, List<Point3D>>();
++
++        foreach (var chest in ArenaSupplyChest.Instances)
++        {
++            if (!chest.Deleted && chest.Parent == null && chest.Map != null && chest.Map != Map.Internal)
++            {
++                if (!rows.TryGetValue(chest.Map, out var list))
++                {
++                    rows[chest.Map] = list = [];
++                }
++
++                list.Add(chest.Location);
++            }
++        }
++
++        var masters = new List<ArenaStableMaster>(_instances);
++
++        var wanted = new Dictionary<Map, (Point3D Spot, Point3D Face)>();
++
++        foreach (var (map, row) in rows)
++        {
++            if (row.Count < 2)
++            {
++                continue;
++            }
++
++            row.Sort((a, b) => a.X != b.X ? a.X.CompareTo(b.X) : a.Y.CompareTo(b.Y));
++            int dx = System.Math.Sign(row[^1].X - row[0].X), dy = System.Math.Sign(row[^1].Y - row[0].Y);
++            var middle = row[row.Count / 2];
++
++            // Behind: the side of the row away from the arena's own dummies (those near the row, not test dummies
++            // elsewhere on the map); then the other side, a tile further, and the row's ends: the first a body can
++            // stand on.
++            double fx = 0, fy = 0;
++            var dummies = 0;
++            var radius = System.Math.Max(1, Combat.MordhuoCombat.Config?.ArenaRadiusTiles ?? 10);
++
++            foreach (var d in TrainingDummy.Instances)
++            {
++                if (!d.Deleted && d.Map == map && d.InRange(middle, radius))
++                {
++                    fx += d.X;
++                    fy += d.Y;
++                    dummies++;
++                }
++            }
++
++            int px = -dy, py = dx;
++
++            if (dummies > 0 && (fx / dummies - middle.X) * px + (fy / dummies - middle.Y) * py > 0)
++            {
++                px = -px;
++                py = -py;
++            }
++
++            var candidates = new[]
++            {
++                (middle.X + px, middle.Y + py), (middle.X - px, middle.Y - py), (middle.X + 2 * px, middle.Y + 2 * py),
++                (middle.X - 2 * px, middle.Y - 2 * py), (row[^1].X + dx, row[^1].Y + dy), (row[0].X - dx, row[0].Y - dy)
++            };
++            var spot = Point3D.Zero;
++
++            foreach (var (x, y) in candidates)
++            {
++                // A stable master's own body makes its spot look taken.
++                if (Standing(map, x, y) || map.CanSpawnMobile(x, y, middle.Z))
++                {
++                    spot = new Point3D(x, y, middle.Z);
++                    break;
++                }
++            }
++
++            if (spot == Point3D.Zero)
++            {
++                continue;
++            }
++
++            wanted[map] = (spot, middle);
++        }
++
++        foreach (var sm in masters)
++        {
++            if (sm.Map == null || !wanted.TryGetValue(sm.Map, out var w) || sm.Location != w.Spot)
++            {
++                sm.Delete();
++            }
++            else
++            {
++                wanted.Remove(sm.Map);
++            }
++        }
++
++        foreach (var (map, w) in wanted)
++        {
++            var sm = new ArenaStableMaster();
++            sm.MoveToWorld(w.Spot, map);
++            sm.Home = w.Spot;
++            sm.Direction = sm.GetDirectionTo(w.Face);
++            logger.Information("The arena's stable master at {Spot} on {Map}", w.Spot, map);
++        }
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
 new file mode 100644
 index 000000000..a63e37487
@@ -77400,10 +77580,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..169345550
+index 000000000..6378bbd5f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1236 @@
+@@ -0,0 +1,1244 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -77529,6 +77709,14 @@ index 000000000..169345550
 +
 +    /// <summary>Also added: the weapon starts at the attacker's hand, not body centre. Without it every swing fell short.</summary>
 +    public int ArmReachCm { get; set; } = 60;
++
++    /// <summary>
++    ///     A rider's swing reaches this much further, arm and weapon alike: they hold the saddle and lean (Captain,
++    ///     2026-10-24: "it seems harder to hit someone standing right next to you when you're mounted vs on foot, I
++    ///     think the horse is reducing the usable space around the horse"). The weapon trail grows with it, from the
++    ///     same point. Not the couched lance, whose reach is its own.
++    /// </summary>
++    public double MountedReachFactor { get; set; } = 1.25;
 +
 +    /// <summary>
 +    ///     ReleaseSweep: the weapon moves through the release instead of hitting by animation frame. A
@@ -78886,10 +79074,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..05c6b6742
+index 000000000..7b8ac1562
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4460 @@
+@@ -0,0 +1,4466 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -79689,6 +79877,10 @@ index 000000000..05c6b6742
 +    // The couched point: whoever comes within the weapon's reach inside the cone ahead of the horse is
 +    // struck, once; a parry or held block stops it as it would a stab.
 +    // The couched point's reach, in tiles (CouchReachFactors: the carrot's is longer than it looks).
++    // A swing's reach from the attacker's centre, in cm: arm and weapon, further from the saddle (MountedReachFactor).
++    private static double ReachCm(Mobile m, CombatState s) =>
++        (Config.ArmReachCm + s.Timing.LengthCm) * (m?.Mount != null ? Config.MountedReachFactor : 1.0);
++
 +    private static double CouchReach(CombatState s) =>
 +        (Config.ArmReachCm + s.Timing.LengthCm + Config.BodyRadiusCm) / (double)Config.TileCm *
 +        (s.Weapon != null && Config.CouchReachFactors.TryGetValue(s.Weapon.GetType().Name, out var factor) ? factor : 1.0);
@@ -80522,7 +80714,7 @@ index 000000000..05c6b6742
 +        var dx = (dx0 - ax) / (double)Fixed.One;
 +        var dy = (dy0 - ay) / (double)Fixed.One;
 +        var distance = Math.Sqrt(dx * dx + dy * dy);
-+        var full = Config.ArmReachCm + a.Timing.LengthCm;
++        var full = ReachCm(attacker, a);
 +
 +        if (distance > (full + Config.BodyRadiusCm) / (double)Config.TileCm + 0.5)
 +        {
@@ -81120,7 +81312,7 @@ index 000000000..05c6b6742
 +        var frame = CurrentFrame(s, tick);
 +        var blade = Blade(s, tick);
 +        var share = blade.Extent;
-+        var full = Config.ArmReachCm + s.Timing.LengthCm;
++        var full = ReachCm(m, s);
 +        var reach = (full * share + Config.BodyRadiusCm) / Config.TileCm;
 +
 +        // An NPC stands on a tile centre and UO melee reaches the diagonal neighbours.
@@ -82086,7 +82278,9 @@ index 000000000..05c6b6742
 +        var sx = ux > diagonal ? 1 : ux < -diagonal ? -1 : 0;
 +        var sy = uy > diagonal ? 1 : uy < -diagonal ? -1 : 0;
 +
-+        if (sx == 0 && sy == 0 || m.Map == null)
++        // A training dummy falls where it stands: it is planted (Captain, 2026-10-24: "make them unmovable, but can
++        // still be knocked down").
++        if (sx == 0 && sy == 0 || m.Map == null || m is TrainingDummy)
 +        {
 +            return;
 +        }
@@ -82704,7 +82898,7 @@ index 000000000..05c6b6742
 +        MordhuoMovement.GetPosition(m, out var ax0, out var ay0);
 +        var ax = ax0 / (double)Fixed.One;
 +        var ay = ay0 / (double)Fixed.One;
-+        var reach = (Config.ArmReachCm + s.Timing.LengthCm) * blade.Extent / Config.TileCm;
++        var reach = ReachCm(m, s) * blade.Extent / Config.TileCm;
 +        var span = blade.Hi - blade.Lo;
 +        var samples = span > 1.2 ? 5 : span > 0.05 ? 3 : 1;
 +        var steps = Math.Max(1, (int)Math.Ceiling(reach / 0.35));
@@ -83726,10 +83920,10 @@ index 000000000..794d63680
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..cafcc2928
+index 000000000..b051ddf6d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,360 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -83755,6 +83949,12 @@ index 000000000..cafcc2928
 +/// </summary>
 +public static class MordhuoMagic
 +{
++    /// <summary>
++    ///     A beneficial spell landed on another (Spell.CheckBSequence: Bless, the heals, Cure, Resurrection...):
++    ///     caster, target, spell. For other content to notice it (GTUO's townsfolk); unset, nothing happens.
++    /// </summary>
++    public static Action<Mobile, Mobile, Server.Spells.Spell> BeneficialCast { get; set; }
++
 +    private static CombatConfig Config => MordhuoCombat.Config;
 +
 +    // How a spell shows on its target (from each spell's own code), to show at an empty tile instead.
@@ -85093,11 +85293,12 @@ index 000000000..56a4f8989
 +}
 diff --git a/Projects/UOContent/Mordhuo/GenArenaCommand.cs b/Projects/UOContent/Mordhuo/GenArenaCommand.cs
 new file mode 100644
-index 000000000..1b297d244
+index 000000000..c487c1d37
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/GenArenaCommand.cs
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,223 @@
 +using System;
++using System.IO;
 +using Server.Commands;
 +using Server.Logging;
 +using Server.Spells;
@@ -85110,15 +85311,96 @@ index 000000000..1b297d244
 +///     row, starting at a targeted spot, then asks for a second spot for the training dummies: a
 +///     still one there and a swinging one three tiles further along the row's direction (cancel
 +///     the target to skip them). Running it again removes the old chests and dummies first, so it
-+///     doubles as a rebuild.
++///     doubles as a rebuild. On a headless server, Configuration/Mordhuo/arena-dummies ("x y direction", e.g.
++///     "1485 1603 south") at startup lays the dummies as the second target would, saves, and is removed.
 +/// </summary>
 +public static class GenArenaCommand
 +{
 +    private static readonly ILogger logger = LogFactory.GetLogger(typeof(GenArenaCommand));
 +
++    private const int Spacing = 3;
++
++    private const string DummiesTriggerPath = "Configuration/Mordhuo/arena-dummies";
++
 +    public static void Configure()
 +    {
 +        CommandSystem.Register("GenArena", AccessLevel.Administrator, GenArena_OnCommand);
++    }
++
++    public static void Initialize()
++    {
++        var trigger = Path.Combine(Core.BaseDirectory, DummiesTriggerPath);
++
++        if (!File.Exists(trigger))
++        {
++            return;
++        }
++
++        Timer.StartTimer(
++            TimeSpan.FromSeconds(5),
++            () =>
++            {
++                var parts = File.ReadAllText(trigger).Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
++                File.Delete(trigger);
++
++                var (dx, dy) = parts.Length < 3 ? (0, 0) : Step(parts[2]);
++
++                if ((dx, dy) == (0, 0) || !int.TryParse(parts[0], out var x) || !int.TryParse(parts[1], out var y))
++                {
++                    logger.Warning("{Path}: expected \"x y north|south|east|west\"", DummiesTriggerPath);
++                    return;
++                }
++
++                var removed = PlaceDummies(Map.Felucca, new Point3D(x, y, Map.Felucca.GetAverageZ(x, y)), dx, dy, null);
++                logger.Information("Laid the arena training dummies at ({X}, {Y}) at startup, {Removed} old ones removed; saving", x, y, removed);
++                World.Save();
++            }
++        );
++    }
++
++    private static (int X, int Y) Step(string direction) =>
++        direction.ToLowerInvariant() switch
++        {
++            "north" => (0, -1),
++            "south" => (0, 1),
++            "east"  => (1, 0),
++            "west"  => (-1, 0),
++            _       => (0, 0)
++        };
++
++    /// <summary>
++    ///     Every MORDHUO training dummy removed, then a still, a swinging, a parry and a GM parry dummy laid
++    ///     Spacing tiles apart from p along (dx, dy), facing <paramref name="face" /> if given. Returns how many went.
++    /// </summary>
++    public static int PlaceDummies(Map map, Point3D p, int dx, int dy, Mobile face)
++    {
++        var existing = new TrainingDummy[TrainingDummy.Instances.Count];
++        var removed = 0;
++
++        foreach (var dummy in TrainingDummy.Instances)
++        {
++            existing[removed++] = dummy;
++        }
++
++        for (var i = 0; i < existing.Length; i++)
++        {
++            existing[i].Delete();
++        }
++
++        TrainingDummy[] laid = [new TrainingDummy(), new TrainingDummy(true), new ParryDummy(), new GmParryDummy()];
++
++        for (var i = 0; i < laid.Length; i++)
++        {
++            laid[i].MoveToWorld(new Point3D(p.X + i * Spacing * dx, p.Y + i * Spacing * dy, p.Z), map);
++
++            if (face != null)
++            {
++                laid[i].Direction = laid[i].GetDirectionTo(face);
++            }
++        }
++
++        MordhuoArena.Refresh();
++        return removed;
 +    }
 +
 +    [Usage("GenArena <north|south|east|west>")]
@@ -85127,14 +85409,7 @@ index 000000000..1b297d244
 +    {
 +        var direction = e.Length > 0 ? e.GetString(0).ToLowerInvariant() : "east";
 +
-+        (int X, int Y) step = direction switch
-+        {
-+            "north" => (0, -1),
-+            "south" => (0, 1),
-+            "east"  => (1, 0),
-+            "west"  => (-1, 0),
-+            _       => (0, 0)
-+        };
++        var step = Step(direction);
 +
 +        if (step == (0, 0))
 +        {
@@ -85208,8 +85483,6 @@ index 000000000..1b297d244
 +
 +    private class DummyTarget : Target
 +    {
-+        private const int Spacing = 3;
-+
 +        private readonly int _dx;
 +        private readonly int _dy;
 +
@@ -85229,37 +85502,8 @@ index 000000000..1b297d244
 +
 +            SpellHelper.GetSurfaceTop(ref p);
 +
-+            var existing = new TrainingDummy[TrainingDummy.Instances.Count];
-+            var removed = 0;
-+
-+            foreach (var dummy in TrainingDummy.Instances)
-+            {
-+                existing[removed++] = dummy;
-+            }
-+
-+            for (var i = 0; i < existing.Length; i++)
-+            {
-+                existing[i].Delete();
-+            }
-+
-+            var still = new TrainingDummy();
-+            still.MoveToWorld(new Point3D(p.X, p.Y, p.Z), from.Map);
-+            still.Direction = still.GetDirectionTo(from);
-+
-+            var swinging = new TrainingDummy(true);
-+            swinging.MoveToWorld(new Point3D(p.X + Spacing * _dx, p.Y + Spacing * _dy, p.Z), from.Map);
-+            swinging.Direction = swinging.GetDirectionTo(from);
-+
-+            var parrying = new ParryDummy();
-+            parrying.MoveToWorld(new Point3D(p.X + 2 * Spacing * _dx, p.Y + 2 * Spacing * _dy, p.Z), from.Map);
-+            parrying.Direction = parrying.GetDirectionTo(from);
-+
-+            var gm = new GmParryDummy();
-+            gm.MoveToWorld(new Point3D(p.X + 3 * Spacing * _dx, p.Y + 3 * Spacing * _dy, p.Z), from.Map);
-+            gm.Direction = gm.GetDirectionTo(from);
-+
++            var removed = PlaceDummies(from.Map, new Point3D(p), _dx, _dy, from);
 +            from.SendMessage($"Placed a still, a swinging, a parry and a GM parry training dummy; removed {removed} old ones.");
-+            MordhuoArena.Refresh();
 +            logger.Information(
 +                "{Mobile} placed the arena training dummies at ({X}, {Y}, {Z}) on {Map}",
 +                from,
@@ -85853,10 +86097,10 @@ index 000000000..1d5c7fd8e
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoArena.cs b/Projects/UOContent/Mordhuo/MordhuoArena.cs
 new file mode 100644
-index 000000000..2f7a722f7
+index 000000000..6b3917c2d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoArena.cs
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,194 @@
 +using System;
 +using System.Collections.Generic;
 +using Server.Logging;
@@ -85899,6 +86143,9 @@ index 000000000..2f7a722f7
 +    private static void Rebuild()
 +    {
 +        _pending = false;
++
++        // The stable master follows the chests, whether or not the arena's area changed.
++        ArenaStableMaster.Keep();
 +        var radius = Math.Max(1, MordhuoCombat.Config?.ArenaRadiusTiles ?? 10);
 +        var boxes = new List<(Map Map, int X1, int Y1, int X2, int Y2)>();
 +
@@ -86047,6 +86294,97 @@ index 000000000..2f7a722f7
 +
 +    // Silent on entry and exit (Captain, 2026-10-12).
 +    public Rectangle2D Bounds { get; }
++}
+diff --git a/Projects/UOContent/Mordhuo/MordhuoEquip.cs b/Projects/UOContent/Mordhuo/MordhuoEquip.cs
+new file mode 100644
+index 000000000..2ff777769
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/MordhuoEquip.cs
+@@ -0,0 +1,85 @@
++using System.Collections.Generic;
++using Server.Items;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     E on an item in one's own pack (Protocol.Equip; Captain, 2026-10-24: "E key on items in pack should equip them
++///     if able, swapping for current if something in slot already"). The item is put on; what held its layer goes
++///     into the pack where it lay, and so does what holds the hands it needs (a two-handed weapon clears a one-handed
++///     weapon and a shield; a one-handed weapon or a shield clears a two-handed weapon). If it can't be worn (strength,
++///     a layer it conflicts with), everything goes back as it was. Paced like a lift (Mobile.ActionDelay).
++/// </summary>
++public static class MordhuoEquip
++{
++    public static void OnEquip(Mobile m, uint serial)
++    {
++        if (m is not { Deleted: false, Alive: true } || m.Backpack is not { } pack || Core.TickCount - m.NextActionTime < 0)
++        {
++            return;
++        }
++
++        if (World.FindItem((Serial)serial) is not { Deleted: false, Movable: true } item || !item.IsChildOf(pack) ||
++            item is Container || item.Layer is Layer.Invalid or Layer.Backpack or Layer.Bank or Layer.Mount or Layer.Hair or
++                Layer.FacialHair)
++        {
++            return;
++        }
++
++        m.NextActionTime = Core.TickCount + Mobile.ActionDelay;
++
++        var parent = item.Parent as Container ?? pack;
++        var at = item.Location;
++        var off = new List<Item>();
++
++        foreach (var worn in m.Items)
++        {
++            if (worn != item && Conflicts(item, worn))
++            {
++                off.Add(worn);
++            }
++        }
++
++        foreach (var worn in off)
++        {
++            m.RemoveItem(worn);
++            pack.DropItem(worn);
++        }
++
++        if (!m.EquipItem(item))
++        {
++            foreach (var worn in off)
++            {
++                m.EquipItem(worn);
++            }
++
++            return;
++        }
++
++        // What came off goes where the new piece lay, in the same bag.
++        foreach (var worn in off)
++        {
++            if (parent != pack)
++            {
++                parent.DropItem(worn);
++            }
++
++            worn.Location = at;
++        }
++
++        m.PlaySound(0x57);
++    }
++
++    private static bool Conflicts(Item item, Item worn)
++    {
++        if (worn.Layer == item.Layer)
++        {
++            return true;
++        }
++
++        var twoHandedWeapon = item is BaseWeapon && item.Layer == Layer.TwoHanded;
++        var wornTwoHandedWeapon = worn is BaseWeapon && worn.Layer == Layer.TwoHanded;
++
++        return twoHandedWeapon && worn.Layer == Layer.OneHanded || item.Layer == Layer.OneHanded && wornTwoHandedWeapon;
++    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoNetStats.cs b/Projects/UOContent/Mordhuo/MordhuoNetStats.cs
 new file mode 100644
@@ -86945,10 +87283,10 @@ index 000000000..60094bd31
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..ddfcdc8cf
+index 000000000..cbffb7f7a
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,537 @@
+@@ -0,0 +1,546 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -87235,6 +87573,15 @@ index 000000000..ddfcdc8cf
 +            case Protocol.Shove:
 +                {
 +                    Combat.MordhuoCombat.OnShove(from);
++                    break;
++                }
++            case Protocol.Equip:
++                {
++                    if (reader.Remaining >= 4)
++                    {
++                        MordhuoEquip.OnEquip(from, reader.ReadUInt32());
++                    }
++
 +                    break;
 +                }
 +            case Protocol.AttackParry:
@@ -89026,7 +89373,7 @@ index 71572968e..16c386518 100644
                  target.CheckSkill(SkillName.MagicResist, 0.0, target.Skills.MagicResist.Cap);
              }
 diff --git a/Projects/UOContent/Spells/Base/Spell.cs b/Projects/UOContent/Spells/Base/Spell.cs
-index d3f666530..c4d52d954 100644
+index d3f666530..9b00a9b60 100644
 --- a/Projects/UOContent/Spells/Base/Spell.cs
 +++ b/Projects/UOContent/Spells/Base/Spell.cs
 @@ -65,7 +65,14 @@ public Spell(Mobile caster, Item scroll, SpellInfo info)
@@ -89072,6 +89419,14 @@ index d3f666530..c4d52d954 100644
              var mana = ScaleMana(GetMana());
  
              if (Caster.Deleted || !Caster.Alive || Caster.Spell != this || State != SpellState.Sequencing)
+@@ -851,6 +869,7 @@ public bool CheckBSequence(Mobile target, bool allowDead = false)
+                 if (Caster != target)
+                 {
+                     Titles.AwardKarma(Caster, target.Karma / 5, true);
++                    Mordhuo.Combat.MordhuoMagic.BeneficialCast?.Invoke(Caster, target, this);
+                 }
+ 
+                 return true;
 diff --git a/Projects/UOContent/Spells/Base/SpellHelper.cs b/Projects/UOContent/Spells/Base/SpellHelper.cs
 index 537c56f1d..2dab541c8 100644
 --- a/Projects/UOContent/Spells/Base/SpellHelper.cs

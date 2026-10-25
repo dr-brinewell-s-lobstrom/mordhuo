@@ -99,6 +99,7 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `RemarkGapMs` | 1500 | Least gap between such remarks, town-wide |
 | `MaxChats` | 3 | Townsfolk chats at once: each line is a model call, so this throttles the GPU |
 | `HushTiles` | 0 | Filming: townsfolk this close to a `HushNames` player stay quiet and ignore them. 0: off |
+| `DummyClearTiles` | 2.5 | Townsfolk keep this far from a training dummy (a step into the ring is refused). 0: they don't |
 | `ClearTiles` | 0 | Filming: townsfolk keep this far from a `HushNames` player. 0: off. `HushNames` (comma-separated) is set in `director.json` |
 | `StatsCsv` | off | GTUO's costs every second to `Logs/gtuo-*.csv` |
 | `CrowdLog` | off | The crowd tuning's record: a snapshot a second and a line per crowd decision to `Logs/gtuo-crowd-*.jsonl` (numbers and serials, never words) |
@@ -403,8 +404,15 @@ times, late ticks, CPU, garbage collection.
 ### `[GenArena <north|south|east|west>`
 
 **Administrator.** Places the practice arena's supply chests in a row from a targeted spot (the direction
-is which way the row runs), then two training dummies at a second targeted spot. Replaces any already
-placed.
+is which way the row runs), then the four training dummies at a second targeted spot (still, swinging,
+parry, GM parry, 3 tiles apart the same way). Replaces any already placed. A stable master (a stock
+animal trainer) appears a tile behind the middle of the chest row, away from the dummies, and follows
+the chests. Ours: chests from (1480, 1613) south, dummies from (1485, 1603) south, down the middle of
+the street.
+
+Without anyone in game: put `x y direction` (e.g. `1485 1603 south`) in
+`Configuration/Mordhuo/arena-dummies`; at startup the dummies are laid there, the world saved, and the
+file removed.
 
 ```
 [GenArena east

@@ -1,10 +1,10 @@
-From 709c55a222fc9e033b75108e18c9af6ca763d67b Mon Sep 17 00:00:00 2001
+From ee7b469a701c82bfdd72df283d5006daac2519cd Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 24 Oct 2026 11:38:11 -0700
+Date: Sat, 24 Oct 2026 18:04:50 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 90 commits on the mordhuo branch.
+Squashed from 91 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -22,7 +22,7 @@ Squashed from 90 commits on the mordhuo branch.
  .../Game/Managers/MordhuoCamera.cs            | 167 ++++
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
  .../Game/Managers/MordhuoMountRear.cs         |  65 ++
- .../Game/Managers/MordhuoMovement.cs          | 814 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 826 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 ++++
  .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
  .../Game/Managers/MordhuoProjectiles.cs       | 557 ++++++++++++
@@ -32,7 +32,7 @@ Squashed from 90 commits on the mordhuo branch.
  .../Game/Managers/UIManager.cs                |   7 +
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 458 +++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 468 +++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  .../Game/UI/Gumps/WorldViewportGump.cs        |   9 +
  src/ClassicUO.Client/Game/World.cs            |  19 +-
@@ -45,7 +45,7 @@ Squashed from 90 commits on the mordhuo branch.
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 39 files changed, 4580 insertions(+), 46 deletions(-)
+ 39 files changed, 4602 insertions(+), 46 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -1708,10 +1708,10 @@ index 000000000..672f32a03
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..4b54c948a
+index 000000000..b0cb1dabf
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,814 @@
+@@ -0,0 +1,826 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -2155,6 +2155,18 @@ index 000000000..4b54c948a
 +        public static void SendCouch() => SendEmpty(Protocol.Couch);
 +
 +        public static void SendShove() => SendEmpty(Protocol.Shove);
++
++        // E on an item in one's own pack: the server puts it on, swapping out what's in its slot.
++        public static void SendEquip(uint serial)
++        {
++            var writer = new StackDataWriter(8);
++            writer.WriteUInt8(Protocol.PacketId);
++            writer.WriteUInt16BE(8);
++            writer.WriteUInt8(Protocol.Equip);
++            writer.WriteUInt32BE(serial);
++            NetClient.Socket.Send(writer.BufferWritten);
++            writer.Dispose();
++        }
 +
 +        public static void SendShieldKey(bool down)
 +        {
@@ -4430,10 +4442,10 @@ index 0f6fe42c7..8efc128a0 100644
              if (!UIManager.IsMouseOverWorld)
              {
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..c22a9ddfd 100644
+index 20953e874..a22109e4d 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,382 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,392 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -4493,6 +4505,10 @@ index 20953e874..c22a9ddfd 100644
 +        private const uint MORDHUO_PICKUP_INTERVAL_MS = 500;
 +        private uint _mordhuoLastPickup;
 +        private bool _mordhuoPickupPending;
++
++        private bool MordhuoCanEquip(Item item) =>
++            !item.IsDestroyed && !item.OnGround && item.RootContainer == _world.Player.Serial &&
++            !_world.Mobiles.Contains(item.Container) && item.ItemData.IsWearable;
 +
 +        private bool MordhuoCanPickUp(Item item)
 +        {
@@ -4671,6 +4687,12 @@ index 20953e874..c22a9ddfd 100644
 +                    _mordhuoLastPickup = Time.Ticks;
 +                    GameActions.GrabItem(_world, hovered.Serial, hovered.Amount);
 +                }
++                // In one's own pack and wearable: put on, swapping out what's in its slot (the server decides).
++                else if (SelectedObject.Object is Item own && MordhuoCanEquip(own))
++                {
++                    _mordhuoLastPickup = Time.Ticks;
++                    MordhuoMovement.SendEquip(own.Serial);
++                }
 +            }
 +
 +            _mordhuoPickupWasDown = e;
@@ -4816,7 +4838,7 @@ index 20953e874..c22a9ddfd 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +713,22 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +723,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -4839,7 +4861,7 @@ index 20953e874..c22a9ddfd 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +781,25 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +791,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4865,7 +4887,7 @@ index 20953e874..c22a9ddfd 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +830,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +840,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -4875,7 +4897,7 @@ index 20953e874..c22a9ddfd 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1157,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1167,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -4890,7 +4912,7 @@ index 20953e874..c22a9ddfd 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1246,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1256,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -4898,7 +4920,7 @@ index 20953e874..c22a9ddfd 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1262,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1272,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4911,7 +4933,7 @@ index 20953e874..c22a9ddfd 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1399,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1409,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -4927,7 +4949,7 @@ index 20953e874..c22a9ddfd 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1424,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1434,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
@@ -4940,7 +4962,7 @@ index 20953e874..c22a9ddfd 100644
              if (CanExecuteMacro())
              {
                  Macro macro = _world.Macros.FindMacro(up, Keyboard.Alt, Keyboard.Ctrl, Keyboard.Shift);
-@@ -1064,6 +1506,20 @@ namespace ClassicUO.Game.Scenes
+@@ -1064,6 +1516,20 @@ namespace ClassicUO.Game.Scenes
                          obj = SelectedObject.LastLeftDownObject as Entity;
                      }
  

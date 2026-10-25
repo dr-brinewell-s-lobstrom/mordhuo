@@ -64,6 +64,12 @@ public static class Protocol
     /// </summary>
     public const byte Shove = 0x09;
 
+    /// <summary>
+    ///     Client → server: u32 item serial (E on an item in one's own pack). Equips it, what held its slot (or
+    ///     the hands it needs) going into the pack where it lay. Added within protocol 6: an older server ignores it.
+    /// </summary>
+    public const byte Equip = 0x0A;
+
     public const byte AttackStrike = 0;
     public const byte AttackStab = 1;
     public const byte AttackOverhead = 2;
