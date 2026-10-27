@@ -20,10 +20,17 @@ public static class MovementSim
         var riding = input.Mounted && p.MountTurnStillMs > 0;
         var crashed = false;
 
+        // In the air since an earlier tick: nothing steers, nothing slows it, and it passes over bodies.
+        var airborne = s.Airborne;
+
         if (riding)
         {
             crashed = s.CrashTicks > 0;
-            Ride(ref s, ref steer, p);
+
+            if (!airborne)
+            {
+                Ride(ref s, ref steer, p);
+            }
         }
         else
         {
@@ -31,26 +38,38 @@ public static class MovementSim
             s.CrashTicks = 0;
         }
 
-        var dodgeStarted = UpdateDodge(ref s, steer, p);
+        // A jump asked of a mount standing still rears it instead (Captain, 2026-10-27): the crash's rear, stopped
+        // and turning only, with no stamina spent on a jump.
+        var reared = false;
+
+        if (riding && !airborne && !crashed && input.Jump && p.MountCrashTicks > 0 && s.JumpCooldown == 0 &&
+            Fixed.Length(s.VX, s.VY) < p.MinFacingSpeed)
+        {
+            s.CrashTicks = p.MountCrashTicks;
+            crashed = true;
+            reared = true;
+        }
+
+        var jumpStarted = !airborne && !reared && StartJump(ref s, input, p, crashed);
 
         if (crashed)
         {
             s.VX = 0;
             s.VY = 0;
         }
-        else if (!dodgeStarted && s.DodgeTicks == 0 || p.DodgeTicks == 0)
+        else if (!airborne)
         {
             UpdateVelocity(ref s, steer, p);
-        }
-        else
-        {
-            DodgeVelocity(ref s, p);
         }
 
         var speed = Fixed.Length(s.VX, s.VY);
         var intendedX = s.VX;
         var intendedY = s.VY;
-        CollideBodies(ref s, bodies, p);
+
+        if (!airborne)
+        {
+            CollideBodies(ref s, bodies, p);
+        }
         var meetX = s.VX;
         var meetY = s.VY;
         var result = Integrate(ref s, provider);
@@ -80,7 +99,13 @@ public static class MovementSim
             UpdateFacing(ref s, steer, p);
         }
 
-        result.DodgeStarted = dodgeStarted;
+        if (s.JumpTicks > 0 && --s.JumpTicks == 0)
+        {
+            s.JumpCooldown = p.JumpCooldownTicks;
+        }
+
+        result.JumpStarted = jumpStarted;
+        result.MountCrashStarted |= reared;
         return result;
     }
 
@@ -182,40 +207,27 @@ public static class MovementSim
         }
     }
 
-    // A dodge starts on request when none is running or cooling down, along the input direction.
-    private static bool UpdateDodge(ref MovementState s, in MovementInput input, in TickParams p)
+    // A jump takes off on request from the ground, once the last one's cooldown has run, standing or
+    // moving, on foot or mounted (not a mount stopped by a crash). The take-off tick still steers and
+    // meets bodies; the ticks after it are in the air (Step).
+    private static bool StartJump(ref MovementState s, in MovementInput input, in TickParams p, bool crashed)
     {
-        if (!input.Dodge || input.Mounted || !input.HasDirection || s.DodgeTicks > 0 || s.DodgeCooldown > 0 ||
-            p.DodgeTicks == 0)
+        var length = input.Mounted ? p.MountJumpTicks : p.JumpTicks;
+
+        if (!input.Jump || crashed || s.JumpCooldown > 0 || length == 0)
         {
-            // The cooldown counts the ticks after the dodge during which none may start.
-            if (s.DodgeCooldown > 0)
+            // The cooldown counts the ticks after landing during which no jump may start.
+            if (s.JumpCooldown > 0)
             {
-                s.DodgeCooldown--;
+                s.JumpCooldown--;
             }
 
             return false;
         }
 
-        s.DodgeTicks = p.DodgeTicks;
-        s.DodgeDirX = input.DirX;
-        s.DodgeDirY = input.DirY;
+        s.JumpTicks = length;
+        s.JumpLength = length;
         return true;
-    }
-
-    // During a dodge the input doesn't steer: speed bursts out and falls evenly to a stop, then the
-    // cooldown runs. Walls and bodies still stop it.
-    private static void DodgeVelocity(ref MovementState s, in TickParams p)
-    {
-        var elapsed = p.DodgeTicks - s.DodgeTicks;
-        var speed = Math.Max(0, p.DodgeStartSpeed - p.DodgeDecel * elapsed);
-        s.VX = s.DodgeDirX * speed / Fixed.DirUnit;
-        s.VY = s.DodgeDirY * speed / Fixed.DirUnit;
-
-        if (--s.DodgeTicks == 0)
-        {
-            s.DodgeCooldown = p.DodgeCooldownTicks;
-        }
     }
 
     private static void UpdateVelocity(ref MovementState s, in MovementInput input, in TickParams p)

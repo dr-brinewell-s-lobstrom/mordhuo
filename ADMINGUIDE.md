@@ -376,7 +376,8 @@ damage, parries, glances...) without a restart.
 
 ### `[MovementReload`
 
-**Administrator.** Reloads `Configuration/Mordhuo/movement.json` (speeds, acceleration, the gallop's skid...)
+**Administrator.** Reloads `Configuration/Mordhuo/movement.json` (speeds, acceleration, the gallop's skid,
+the jump: `JumpMs` 500 in the air on foot, `MountJumpMs` 560 mounted, `JumpCooldownMs` 150, `JumpStaminaCost` 12...)
 and sends the new values to every client using the movement model. A mount crashes and rears only at
 `MountCrashShare` (980 ‰ of the walk-to-gallop span: 9.9 of 10 tiles/s, all but full gallop) and, with
 `MountCrashOnImpact` 1, only into a wall met less than `MountCrashAngleDegrees` (10) off perpendicular; at
@@ -460,4 +461,5 @@ and their characters. The same happens at startup if `Configuration/Mordhuo/purg
 | `GTUO/llama/logs/<shard>-<date>.log` (voice host) | **Townsfolk, read back without logging in**: one line per thing a townsperson heard, said or did and why (the `[GtuoTrace` notes), with each model answer as the model gave it. `<shard>` is the broker's `--label`: by default `local` for game port 2597, `droplet` for 2598 (a forward to a remote server). Kept 30 days |
 | `GTUO/llama/logs/<shard>-<date>.jsonl` (voice host) | Every model call whole: what the model was told (scene, situation, memories, history, the line; each persona's card once a file) and its raw answer, with timings. For tuning prompts |
 | `Distribution/GTUO/spread.txt` | Holds a number; splits the online load-test bots into that many groups across Britain |
+| `mordhuo-death.txt` (beside a player's `mordhuo.exe`) | **What a death or resurrection cost the client's frame rate**: every frame over 50 ms from 3 s before to 4 s after the player's own death or resurrection, with its update, draw and packet time and the slowest packet. Ask a player who reports lag on dying for it. The client command `-deadworld normal` keeps the living world for the dead for that session (a test switch; `-deadworld dead` is UO's Desolation) |
 | `Logs/mordhuo-unseen.txt` (beside a player's `mordhuo.exe`) | **Mobiles the server talks about that the client hasn't got**: a weapon trail or movement update for an unknown mobile within 16 tiles, with how far it was and when and why the client last let it go (the server removed it, or it passed the client's view range), or that it never had it this session. Empty or absent if nothing went missing. Ask a player who saw an invisible attacker for it |

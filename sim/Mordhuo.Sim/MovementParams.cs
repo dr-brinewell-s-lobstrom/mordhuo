@@ -60,21 +60,24 @@ public sealed class MovementParams
     public int BodyRadius { get; set; } = 360;
 
     /// <summary>
-    ///     Dodge (Space with a direction key): how far, in milli-tiles, over how long, then the wait
-    ///     before the next. Mordhau DodgeDuration 0.375 s, DodgeCooldown 0.15 s; 1 tile (Captain).
-    ///     It bursts out at twice its average speed and slows evenly to a stop.
+    ///     Jump (Space, on foot or mounted; Captain, 2026-10-27, in place of the dodge): the time in the
+    ///     air on foot and mounted, then the wait before the next. In the air the body keeps the momentum
+    ///     it took off with, unsteered, and meets no other body, so it passes over whoever stands in the
+    ///     way; walls still stop it, and blows, arrows and spells reach it as on the ground. How high it is
+    ///     drawn is the client's: half the height of the body's sprite, or of the mount's. A higher jump
+    ///     takes longer, as under one gravity: a person 57 px, a horse 72 (sqrt(72/57) = 1.12).
     /// </summary>
-    public int DodgeDistance { get; set; } = 1000;
+    public int JumpMs { get; set; } = 500;
 
-    public int DodgeMs { get; set; } = 375;
+    public int MountJumpMs { get; set; } = 560;
 
-    public int DodgeCooldownMs { get; set; } = 150;
+    public int JumpCooldownMs { get; set; } = 150;
 
     /// <summary>
-    ///     Stamina a dodge costs. Mordhau's is compiled into the game (not in its data); 10, its jump
-    ///     cost, stands in until measured. Sent to clients so they predict only dodges they can pay.
+    ///     Stamina a jump costs: 12, checked against Mordhau by the Captain (2026-10-27; BP_MordhauCharacter's
+    ///     JumpStaminaCost reads 10). Sent to clients so they predict only jumps they can pay.
     /// </summary>
-    public int DodgeStaminaCost { get; set; } = 10;
+    public int JumpStaminaCost { get; set; } = 12;
 
     /// <summary>
     ///     Mounted speed and acceleration, per mille of on foot. UO: a mount halves the time per tile
@@ -140,9 +143,14 @@ public sealed class MovementParams
     [
         WalkSpeed, RunSpeed, WalkAccel, RunAccel, BrakingDecel, Friction, TurnFriction,
         FacingHysteresisDegrees, MinFacingSpeed, BackpedalModifier, SprintConeDegrees, SwingMoveModifier,
-        BodyRadius, DodgeDistance, DodgeMs, DodgeCooldownMs, DodgeStaminaCost, MountSpeedModifier, MountSprintMs,
+        BodyRadius,
+
+        // The retired dodge's four places, sent as 0 so a client from before the jump dodges no more.
+        0, 0, 0, 0,
+        MountSpeedModifier, MountSprintMs,
         MountTurnStillMs, MountTurnGallopMs, MountCrashMs, MountCrashShare, MountCouchTurnFactor,
-        MountBrakingDecel, MountFriction, MountCrashOnImpact, MountCrashAngleDegrees
+        MountBrakingDecel, MountFriction, MountCrashOnImpact, MountCrashAngleDegrees,
+        JumpMs, MountJumpMs, JumpCooldownMs, JumpStaminaCost
     ];
 
     public static MovementParams FromArray(int[] v) =>
@@ -162,11 +170,7 @@ public sealed class MovementParams
             SwingMoveModifier = v[11],
             BodyRadius = v[12],
 
-            // Values a peer from before the dodge doesn't send keep their defaults.
-            DodgeDistance = v.Length > 13 ? v[13] : 1000,
-            DodgeMs = v.Length > 14 ? v[14] : 375,
-            DodgeCooldownMs = v.Length > 15 ? v[15] : 150,
-            DodgeStaminaCost = v.Length > 16 ? v[16] : 10,
+            // v[13..16] held the retired dodge.
             MountSpeedModifier = v.Length > 17 ? v[17] : 2000,
 
             // A server from before the curve ramps a mount as on foot.
@@ -188,10 +192,16 @@ public sealed class MovementParams
 
             // A server from before the angle judged the speed into the wall against MountCrashShare,
             // which at 900 and a full gallop is about 18 degrees.
-            MountCrashAngleDegrees = v.Length > 27 ? v[27] : 18
+            MountCrashAngleDegrees = v.Length > 27 ? v[27] : 18,
+
+            // A server from before the jump has none.
+            JumpMs = v.Length > 28 ? v[28] : 0,
+            MountJumpMs = v.Length > 29 ? v[29] : 0,
+            JumpCooldownMs = v.Length > 30 ? v[30] : 0,
+            JumpStaminaCost = v.Length > 31 ? v[31] : 12
         };
 
-    public const int ArrayLength = 28;
+    public const int ArrayLength = 32;
 }
 
 /// <summary>MovementParams converted once to per-tick fixed-point values.</summary>
@@ -210,10 +220,9 @@ public readonly struct TickParams
     public readonly long SprintCos;     // cosine of the sprint cone, scaled by Fixed.DirUnit
     public readonly long SwingSpeed;
     public readonly long BodyDistance; // centre to centre, two radii
-    public readonly int DodgeTicks;
-    public readonly int DodgeCooldownTicks;
-    public readonly long DodgeStartSpeed; // first tick's speed; it falls by DodgeDecel each tick after
-    public readonly long DodgeDecel;
+    public readonly int JumpTicks; // in the air, on foot (0: no jumping)
+    public readonly int MountJumpTicks;
+    public readonly int JumpCooldownTicks;
     public readonly long MountModifier; // per mille
 
     // The mounted walk-to-gallop curve: the acceleration at its steepest, per tick², and the share of it
@@ -261,11 +270,10 @@ public readonly struct TickParams
         SwingSpeed = WalkSpeed * p.SwingMoveModifier / 1000;
         BodyDistance = 2L * p.BodyRadius * Fixed.One / 1000;
 
-        // Speeds v, v - d, ..., v - (n-1)d with d = v/n sum to v(n+1)/2: solve v for the distance.
-        DodgeTicks = (int)Math.Max(0, (p.DodgeMs * t + 500) / 1000);
-        DodgeCooldownTicks = (int)Math.Max(0, (p.DodgeCooldownMs * t + 500) / 1000);
-        DodgeStartSpeed = DodgeTicks > 0 ? 2L * p.DodgeDistance * Fixed.One / (1000L * (DodgeTicks + 1)) : 0;
-        DodgeDecel = DodgeTicks > 0 ? DodgeStartSpeed / DodgeTicks : 0;
+        // A tick of air is a byte on the wire (Snapshot): at most 255.
+        JumpTicks = (int)Math.Clamp((p.JumpMs * t + 500) / 1000, 0, 255);
+        MountJumpTicks = (int)Math.Clamp((p.MountJumpMs * t + 500) / 1000, 0, 255);
+        JumpCooldownTicks = (int)Math.Clamp((p.JumpCooldownMs * t + 500) / 1000, 0, 255);
 
         // Acceleration at a share u of the way from walk to gallop is the peak times
         // max(floor, 4u(1-u)). Covering the whole span at that rate takes span/peak times the integral

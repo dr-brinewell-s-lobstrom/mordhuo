@@ -67,7 +67,10 @@ What MORDHUO changes from classic UO, beyond the combat above:
   perpendicular) stops the horse dead and it rears, rider and all; at more of a slant, or any slower,
   the horse glances off and runs on along it.
   Fight from the saddle with UO's mounted animations: strikes only (a stab or overhead becomes a
-  strike), parries included; no dodging while mounted
+  strike), parries included. A moving horse jumps higher than you do on foot; Space on a horse
+  standing still makes it rear. A horse is yours while you ride it and for **15 seconds** after you
+  get off (or fall off, or die); then it stands where you left it, no longer one of your followers,
+  and anyone may get on it: the first to do so owns it. Wild horses still wander and need taming
 - **Lance**: The one weapon from after T2A (Age of Shadows), allowed for jousting: it only couches,
   never swings, and on foot you can only walk with it. In the arena's polearm chest
 - **Carrots**: Every vendor sells a carrot to fight with (Mordhau's): a skinning knife's damage, a
@@ -78,6 +81,7 @@ What MORDHUO changes from classic UO, beyond the combat above:
   murderer. Innocent players, and other people's pets and summons, are still spared. Paralysis holds
   townsfolk as it does monsters
 - **Ghosts** pass through everyone
+- **Spells in town**: every spell may be cast in town, Summon Daemon and fields included
 - **Aiming**: Arrows and bolts fly along the cursor at the moment they leave the bow. Instant spells
   (Lightning, Harm, Explosion...) clicked on a character always land; Magic Arrow, Fireball and
   Energy Bolt fly and can be dodged. Targeting yourself always hits yourself
@@ -90,7 +94,7 @@ What MORDHUO changes from classic UO, beyond the combat above:
 
 Running your own shard: these are settings in `modernuo.json` (`mordhuo.skillGainPerUse`,
 `mordhuo.statCap`, `mordhuo.resetSkillsOnDeath`, `mordhuo.resetStatsOnDeath`,
-`mordhuo.guardsEnabled`, `mordhuo.manaRegenMultiplier`, `mordhuo.newbieStartingItems`,
+`mordhuo.guardsEnabled`, `mordhuo.townSpells`, `mordhuo.manaRegenMultiplier`, `mordhuo.newbieStartingItems`,
 `mordhuo.groundDecayMinutes`), read at startup.
 
 It's a set of patches on top of [ModernUO](https://github.com/modernuo/ModernUO) (server) and
@@ -190,7 +194,9 @@ health bar, so a click on the move still aims; pull health bars in peace mode.
   quick **fist block** that stops punches. With a buckler, R throws it; with a weapon and no shield,
   R throws the weapon, landing where the cursor is (within range: 8 tiles for light items, 4 for
   heavy ones)
-- **Space + W/A/S/D**: Dodge: a quick 1-tile slide in that direction, for stamina
+- **Space**: Jump, on foot or mounted, for 12 stamina: half a second in the air on the speed you took
+  off with, over anyone standing in the way (a running jump carries about 2.5 tiles). Blows, arrows
+  and spells still reach you in the air. On a horse standing still, Space makes it rear
 - **F**: On foot, war or peace mode: shove the person in front of you toward the cursor; they go
   down. Mounted, at a gallop, with a spear, halberd, lance or other couching weapon: couch it (F
   again lifts it)

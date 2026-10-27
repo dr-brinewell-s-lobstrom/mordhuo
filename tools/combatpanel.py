@@ -207,7 +207,7 @@ class Panel:
                  "shieldup": (lambda: "FIST BLOCK" if e.get("fist") else "BLOCK UP", "#5f9fdf"),
                  "shielddown": (lambda: "BLOCK DOWN", "#3f5f7f"),
                  "wall": (lambda: "STRUCK WALL", "#a08060"),
-                 "dodge": (lambda: "DODGE", "#40d0ff"),
+                 "jump": (lambda: "JUMP", "#40d0ff"),
                  "disarm": (lambda: "DISARMED", "#ff4040"), "stun": (lambda: "STUN", "#ff40ff"),
                  "throwstart": (lambda: "THROW", "#c08040"), "drop": (lambda: "DROP", "#a0a0a0"),
                  "draw": (lambda: "DRAW", "#c0a060"), "shoot": (lambda: "LOOSE", "#e0c080"),
@@ -251,7 +251,7 @@ class Panel:
             "block": lambda: f"{b} BLOCKED {a} with {'fists' if e.get('fist') else 'a shield'}: bounced off, "
                              f"frame {e['frame']}, {e['relms']} ms into release",
             "wall": lambda: f"{a}'s blade struck an obstacle (frame {e['frame']}) and recoiled",
-            "dodge": lambda: f"{a} dodges",
+            "jump": lambda: f"{a} jumps",
             "disarm": lambda: f"{a} is DISARMED ({e['item']}): hit with no stamina",
             "stun": lambda: f"{a} STUNS {b} for {e['ms']} ms: a punch with no stamina left",
             "throwstart": lambda: f"{a} winds up a throw ({e['item']})",
@@ -317,7 +317,7 @@ class Panel:
         c.create_text(290, 32, text="L strike (hold: charge)   wheel up stab / down overhead   Q feint   right tap: parry   "
                                     "other attack during windup: morph",
                       fill="#707070", anchor="nw", font=("Consolas", 9))
-        c.create_text(290, 48, text="R hold: block (shield, or fists when empty-handed) / throw   Space + WASD: dodge   "
+        c.create_text(290, 48, text="R hold: block (shield, or fists when empty-handed) / throw   Space: jump   "
                                     "E pick up   G drop",
                       fill="#707070", anchor="nw", font=("Consolas", 9))
         c.create_text(290, 48, text="WASD move (facing held on cursor)   Shift sprint   Ctrl crouch   R held block / throw   "

@@ -1,10 +1,10 @@
-From 775505c87d1b9842c7745382987bd8a34524f4ab Mon Sep 17 00:00:00 2001
+From 710459d09c23e5d332b8eca12af6c9d4da4b9530 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 24 Oct 2026 18:25:17 -0700
+Date: Tue, 27 Oct 2026 13:25:52 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 155 commits on the mordhuo branch.
+Squashed from 157 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -53,14 +53,15 @@ Squashed from 155 commits on the mordhuo branch.
  Projects/UOContent/Misc/RegenRates.cs         |     6 +
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
  Projects/UOContent/Mobiles/AI/ArcherAI.cs     |    39 +-
- Projects/UOContent/Mobiles/BaseCreature.cs    |     6 +
- Projects/UOContent/Mobiles/PlayerMobile.cs    |    43 +-
+ .../Mobiles/Animals/Mounts/BaseMount.cs       |    15 +-
+ Projects/UOContent/Mobiles/BaseCreature.cs    |    12 +
+ Projects/UOContent/Mobiles/PlayerMobile.cs    |    46 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1244 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4466 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4468 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   360 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   813 +
@@ -72,30 +73,31 @@ Squashed from 155 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/LoadTest.cs        |   308 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   194 +
  Projects/UOContent/Mordhuo/MordhuoEquip.cs    |    85 +
+ Projects/UOContent/Mordhuo/MordhuoMounts.cs   |    86 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   232 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   241 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   546 +
- .../Mordhuo/Movement/MovementController.cs    |   553 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   549 +
+ .../Mordhuo/Movement/MovementController.cs    |   575 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    71 +
  .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   219 +
  .../Mordhuo/Movement/ObserverSync.cs          |   202 +
  Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   212 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
- Projects/UOContent/Regions/GuardedRegion.cs   |     4 +-
+ Projects/UOContent/Regions/GuardedRegion.cs   |     7 +-
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
  Projects/UOContent/Spells/Base/MagerySpell.cs |    13 +-
  Projects/UOContent/Spells/Base/Spell.cs       |    23 +-
- Projects/UOContent/Spells/Base/SpellHelper.cs |     6 +-
+ Projects/UOContent/Spells/Base/SpellHelper.cs |     9 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 89 files changed, 88326 insertions(+), 59 deletions(-)
+ 91 files changed, 88473 insertions(+), 64 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -139,6 +141,7 @@ Squashed from 155 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/LoadTest.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoEquip.cs
+ create mode 100644 Projects/UOContent/Mordhuo/MordhuoMounts.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoNetStats.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoRules.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoTelemetry.cs
@@ -76861,8 +76864,56 @@ index 803587ceb..7ee1dd3c9 100644
      public override bool DoActionGuard()
      {
          if (AcquireFocusMob(Mobile.RangePerception, Mobile.FightMode, false, false, true))
+diff --git a/Projects/UOContent/Mobiles/Animals/Mounts/BaseMount.cs b/Projects/UOContent/Mobiles/Animals/Mounts/BaseMount.cs
+index f4b516447..45d87453f 100644
+--- a/Projects/UOContent/Mobiles/Animals/Mounts/BaseMount.cs
++++ b/Projects/UOContent/Mobiles/Animals/Mounts/BaseMount.cs
+@@ -130,6 +130,11 @@ public Mobile Rider
+             if (value == null)
+             {
+                 StaminaSystem.OnDismount(this);
++                Mordhuo.MordhuoMounts.OnDismounted(this);
++            }
++            else
++            {
++                Mordhuo.MordhuoMounts.OnMounted(this);
+             }
+ 
+             this.MarkDirty();
+@@ -179,7 +184,10 @@ private void AfterDeserialize()
+         if (InternalItem == null)
+         {
+             Delete();
++            return;
+         }
++
++        Mordhuo.MordhuoMounts.OnLoaded(this);
+     }
+ 
+     public virtual void OnDisallowedRider(Mobile m)
+@@ -238,7 +246,10 @@ public override void OnDoubleClick(Mobile from)
+ 
+         if (from.InRange(this, 1))
+         {
+-            var canAccess = from.AccessLevel >= AccessLevel.GameMaster
++            // MORDHUO: a mount its last rider let go is anyone's; getting on makes it yours (MordhuoMounts).
++            var released = Mordhuo.MordhuoMounts.IsReleased(this);
++            var canAccess = released
++                            || from.AccessLevel >= AccessLevel.GameMaster
+                             || GetMaster() == from;
+ 
+             if (canAccess)
+@@ -248,7 +259,7 @@ public override void OnDoubleClick(Mobile from)
+                     // This mount is too ill to ride.
+                     PrivateOverheadMessage(MessageType.Regular, 0x3B2, 1049692, from.NetState);
+                 }
+-                else
++                else if (!released || SetControlMaster(from))
+                 {
+                     Rider = from;
+                 }
 diff --git a/Projects/UOContent/Mobiles/BaseCreature.cs b/Projects/UOContent/Mobiles/BaseCreature.cs
-index f0210d4f6..41b1a4303 100644
+index f0210d4f6..d6f3cd57c 100644
 --- a/Projects/UOContent/Mobiles/BaseCreature.cs
 +++ b/Projects/UOContent/Mobiles/BaseCreature.cs
 @@ -1845,6 +1845,12 @@ public virtual double GetControlChance(Mobile m, bool useBaseSkill = false)
@@ -76878,8 +76929,21 @@ index f0210d4f6..41b1a4303 100644
              var oldHits = Hits;
  
              // Blood oath reflects the original damage the attacker dealt, before other modifiers.
+@@ -3777,6 +3783,12 @@ public bool SetControlMaster(Mobile m)
+ 
+                 Home = Point3D.Zero;
+ 
++                // MORDHUO: a mount left standing let go walks again for its new owner.
++                if (this is BaseMount mount)
++                {
++                    Mordhuo.MordhuoMounts.OnOwned(mount);
++                }
++
+                 Master = m;
+                 Controlled = true;
+                 ControlTarget = null;
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index a138371ba..760fa2734 100644
+index a138371ba..21192e663 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
 @@ -573,6 +573,33 @@ public override int HitsMax
@@ -76926,20 +76990,22 @@ index a138371ba..760fa2734 100644
              set
              {
                  SetFlag(PlayerFlag.Young, value);
-@@ -2304,8 +2332,12 @@ m is BaseCreature creature && !creature.Controlled
+@@ -2304,8 +2332,13 @@ m is BaseCreature creature && !creature.Controlled
                  (pm.DuelContext == null || pm.DuelPlayer == null || !pm.DuelContext.Started || pm.DuelContext.Finished ||
                   pm.DuelPlayer.Eliminated) || base.OnMoveOver(m);
  
 +        // MORDHUO: two MORDHUO-moved bodies may share a tile; their circles keep them apart (Mordhuo/Movement).
-+        // A gliding NPC's body is a circle too, drawn and met off its tile.
++        // A gliding NPC's body is a circle too, drawn and met off its tile. A player in the air (a jump)
++        // passes over anyone, tile-moved NPCs and monsters included.
          public override bool CheckShove(Mobile shoved) =>
-             IgnoreMobiles || shoved.IgnoreMobiles ||
+-            IgnoreMobiles || shoved.IgnoreMobiles ||
++            IgnoreMobiles || shoved.IgnoreMobiles || Mordhuo.MordhuoMovement.IsAirborne(this) ||
 +            Mordhuo.MordhuoMovement.IsActive(this) &&
 +            (Mordhuo.MordhuoMovement.IsActive(shoved) || Mordhuo.MordhuoMovement.IsGliding(shoved)) ||
              TransformationSpellHelper.UnderTransformation(shoved, typeof(WraithFormSpell)) ||
              base.CheckShove(shoved);
  
-@@ -2372,6 +2404,9 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
+@@ -2372,6 +2405,9 @@ public override void OnDamage(int amount, Mobile from, bool willKill)
  
              StaminaSystem.FatigueOnDamage(this, amount);
  
@@ -76949,7 +77015,7 @@ index a138371ba..760fa2734 100644
              ReceivedHonorContext?.OnTargetDamaged(from, amount);
              SentHonorContext?.OnSourceDamaged(from, amount);
  
-@@ -2693,6 +2728,12 @@ private static void SendToStaffMessage(PlayerMobile from, string text)
+@@ -2693,6 +2729,12 @@ private static void SendToStaffMessage(PlayerMobile from, string text)
  
          public override void Damage(int amount, Mobile from = null, bool informMount = true, bool ignoreEvilOmen = false)
          {
@@ -77580,7 +77646,7 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..6378bbd5f
+index 000000000..43c0fe66f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 @@ -0,0 +1,1244 @@
@@ -78257,7 +78323,7 @@ index 000000000..6378bbd5f
 +    public double DisarmSpeedTilesPerSecond { get; set; } = 1.0;
 +
 +    /// <summary>
-+    ///     After being disarmed, no attack, parry, block, throw or dodge for this long (Mordhau's fumble
++    ///     After being disarmed, no attack, parry, block, throw or jump for this long (Mordhau's fumble
 +    ///     on a disarm: no instant answer with fists or a sidearm). Captain, 2026-10-13.
 +    /// </summary>
 +    public int DisarmLockoutMs { get; set; } = 800;
@@ -78516,10 +78582,10 @@ index 000000000..6378bbd5f
 +
 +    public int TrampleDamageMax { get; set; } = 10;
 +
-+    /// <summary>The one trampled is knocked down (KnockdownLieMs), and can't attack, parry, block, throw or dodge this long, from the impact.</summary>
++    /// <summary>The one trampled is knocked down (KnockdownLieMs), and can't attack, parry, block, throw or jump this long, from the impact.</summary>
 +    public int TrampleLockoutMs { get; set; } = 1300;
 +
-+    /// <summary>The trampled body's push away from the mount: 600 cm/s slides about half a tile (half a dodge).</summary>
++    /// <summary>The trampled body's push away from the mount: 600 cm/s slides about half a tile.</summary>
 +    public int TrampleKnockbackCmPerSecond { get; set; } = 600;
 +
 +    /// <summary>
@@ -79074,10 +79140,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..7b8ac1562
+index 000000000..c5d02d327
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4466 @@
+@@ -0,0 +1,4468 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -80415,7 +80481,7 @@ index 000000000..7b8ac1562
 +                    input.DirX = 0;
 +                    input.DirY = 0;
 +                    input.Run = false;
-+                    input.Dodge = false;
++                    input.Jump = false;
 +
 +                    // Knocked down, no turning either, from the fall until standing: with no aim and no
 +                    // steering the sim leaves facing alone. The client holds it through the rise too.
@@ -80442,13 +80508,15 @@ index 000000000..7b8ac1562
 +    }
 +
 +    /// <summary>
-+    ///     A dodge (Space with a direction key, war mode) may start when nothing is under way that it
-+    ///     would cut short: not mid-attack, parry, block, throw, feint or flinch. It costs
-+    ///     DodgeStaminaCost (movement.json, so clients know it).
++    ///     A jump (Space, war or peace mode, on foot or mounted) may take off when nothing is under way
++    ///     that it would cut short: not mid-attack, parry, block, throw, feint or flinch, nor stunned,
++    ///     down, frozen or just disarmed. It costs JumpStaminaCost (movement.json, so clients know it),
++    ///     the rider's when mounted. In the air it changes nothing a blow, arrow or spell checks.
 +    /// </summary>
-+    public static bool CanDodge(Mobile m)
++    public static bool CanJump(Mobile m)
 +    {
-+        if (!CanAct(m) || m.Stam < Cost(MordhuoMovement.Params.DodgeStaminaCost))
++        if (!IsRealtime(m) || !m.Alive || m.Frozen || m.Paralyzed || Disarmed(m) || IsDown(m) ||
++            m.Stam < Cost(MordhuoMovement.Params.JumpStaminaCost))
 +        {
 +            return false;
 +        }
@@ -80477,13 +80545,13 @@ index 000000000..7b8ac1562
 +        }
 +    }
 +
-+    public static void OnDodge(Mobile m)
++    public static void OnJump(Mobile m)
 +    {
-+        SpendStamina(m, Math.Min(m.Stam, Cost(MordhuoMovement.Params.DodgeStaminaCost)));
++        SpendStamina(m, Math.Min(m.Stam, Cost(MordhuoMovement.Params.JumpStaminaCost)));
 +
 +        if (MordhuoTelemetry.Active)
 +        {
-+            MordhuoTelemetry.Begin("dodge", MordhuoMovement.CurrentTick, m, null);
++            MordhuoTelemetry.Begin("jump", MordhuoMovement.CurrentTick, m, null);
 +            MordhuoTelemetry.End();
 +        }
 +    }
@@ -82837,7 +82905,7 @@ index 000000000..7b8ac1562
 +        (m.Spell is not Spell spell || !spell.IsCasting) &&
 +        !(_states.TryGetValue(m, out var st) && st.Phase == Phase.Stunned) && !Disarmed(m);
 +
-+    // No attack, parry, block, throw or dodge until ms from now (the later of any lockouts).
++    // No attack, parry, block, throw or jump until ms from now (the later of any lockouts).
 +    private static void LockOut(Mobile m, uint tick, int ms)
 +    {
 +        if (ms <= 0)
@@ -86386,6 +86454,98 @@ index 000000000..2ff777769
 +        return twoHandedWeapon && worn.Layer == Layer.OneHanded || item.Layer == Layer.OneHanded && wornTwoHandedWeapon;
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/MordhuoMounts.cs b/Projects/UOContent/Mordhuo/MordhuoMounts.cs
+new file mode 100644
+index 000000000..f1c18e423
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/MordhuoMounts.cs
+@@ -0,0 +1,86 @@
++using System;
++using System.Collections.Generic;
++using Server.Mobiles;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     Mount ownership (Captain, 2026-10-27; MORDHUO.md 4.37). A player owns a mount while riding it and for
++///     <see cref="OwnershipAfterDismount" /> after getting off, by any way off: dismounting, dying, being
++///     unhorsed. Then it is let go: it no longer counts against the owner's followers, it stands where it was
++///     left however long it waits (CantWalk, which is also how a let-go mount is known, through a restart),
++///     and anyone may get on it; whoever does first owns it, and the next one finds it gone. Wild horses are
++///     untouched: never owned, they wander and must be tamed as ever. A mount let go and never ridden again
++///     still goes in three days, as ModernUO's abandoned pets do.
++/// </summary>
++public static class MordhuoMounts
++{
++    public static readonly TimeSpan OwnershipAfterDismount = TimeSpan.FromSeconds(15);
++
++    // The dismount each mount's release waits on; a later dismount or a ride in between cancels it.
++    private static readonly Dictionary<BaseMount, long> _dismounted = [];
++
++    /// <summary>Let go by its last rider: anyone's to ride.</summary>
++    public static bool IsReleased(BaseMount mount) =>
++        !mount.Deleted && !mount.Controlled && !mount.Summoned && mount.CantWalk;
++
++    /// <summary>The rider got off (BaseMount.Rider): the owner keeps it OwnershipAfterDismount longer.</summary>
++    public static void OnDismounted(BaseMount mount)
++    {
++        if (mount.ControlMaster is not PlayerMobile)
++        {
++            return;
++        }
++
++        var stamp = Core.TickCount;
++        _dismounted[mount] = stamp;
++        Timer.StartTimer(OwnershipAfterDismount, () => Release(mount, stamp));
++    }
++
++    public static void OnMounted(BaseMount mount) => _dismounted.Remove(mount);
++
++    /// <summary>A new owner (BaseCreature.SetControlMaster): a mount that stood let go walks again.</summary>
++    public static void OnOwned(BaseMount mount)
++    {
++        _dismounted.Remove(mount);
++
++        if (IsReleased(mount))
++        {
++            mount.CantWalk = false;
++        }
++    }
++
++    /// <summary>
++    ///     After a world load: a mount left standing owned, from before this rule or a release a restart cut
++    ///     short, is let go in the same 15 seconds. Stabled ones keep their owner.
++    /// </summary>
++    public static void OnLoaded(BaseMount mount)
++    {
++        if (mount.Rider == null && !mount.IsStabled && mount.Map != null && mount.Map != Map.Internal)
++        {
++            OnDismounted(mount);
++        }
++    }
++
++    private static void Release(BaseMount mount, long stamp)
++    {
++        if (!_dismounted.TryGetValue(mount, out var current) || current != stamp)
++        {
++            return;
++        }
++
++        _dismounted.Remove(mount);
++
++        if (mount.Deleted || !mount.Alive || mount.Rider != null || mount.IsStabled ||
++            mount.Map == null || mount.Map == Map.Internal || mount.ControlMaster is not PlayerMobile)
++        {
++            return;
++        }
++
++        mount.SetControlMaster(null);
++        mount.CantWalk = true;
++        mount.Combatant = null;
++        mount.Warmode = false;
++        mount.BeginDeleteTimer();
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoNetStats.cs b/Projects/UOContent/Mordhuo/MordhuoNetStats.cs
 new file mode 100644
 index 000000000..6628d7683
@@ -86801,10 +86961,10 @@ index 000000000..6628d7683
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..771f1d2e7
+index 000000000..0986cef85
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,241 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -86851,6 +87011,13 @@ index 000000000..771f1d2e7
 +    public static bool GuardsEnabled { get; private set; }
 +
 +    /// <summary>
++    ///     Any spell may be cast in town (Captain, 2026-10-27: "allow summon daemon (any spell) in town"): the towns'
++    ///     refusals (a spell's own "not in town", and fields, summons and area spells aimed at a town spot) are lifted.
++    ///     False restores UO's.
++    /// </summary>
++    public static bool TownSpells { get; private set; }
++
++    /// <summary>
 +    /// A player's mana regenerates this many times faster, after UO's own scaling (Int, Meditation,
 +    /// armor, active meditation) (Captain, 2026-10-11). Creatures keep UO's rate.
 +    /// </summary>
@@ -86870,6 +87037,7 @@ index 000000000..771f1d2e7
 +        ResetSkillsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetSkillsOnDeath", true);
 +        ResetStatsOnDeath = ServerConfiguration.GetOrUpdateSetting("mordhuo.resetStatsOnDeath", true);
 +        GuardsEnabled = ServerConfiguration.GetOrUpdateSetting("mordhuo.guardsEnabled", false);
++        TownSpells = ServerConfiguration.GetOrUpdateSetting("mordhuo.townSpells", true);
 +        ManaRegenMultiplier = ServerConfiguration.GetOrUpdateSetting("mordhuo.manaRegenMultiplier", 3.0);
 +        GroundDecayMinutes = ServerConfiguration.GetOrUpdateSetting("mordhuo.groundDecayMinutes", 20.0);
 +
@@ -86884,12 +87052,13 @@ index 000000000..771f1d2e7
 +        Items.BankBox.SendDeleteOnClose = true;
 +
 +        logger.Information(
-+            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, stats reset on death {StatReset}, guards {Guards}, mana regen x{Mana}, ground items decay after {Decay} min",
++            "MORDHUO rules: skill gain {Gain} per use, stat cap {StatCap}, skills reset on death {Reset}, stats reset on death {StatReset}, guards {Guards}, town spells {TownSpells}, mana regen x{Mana}, ground items decay after {Decay} min",
 +            SkillGainPerUse,
 +            StatCap,
 +            ResetSkillsOnDeath,
 +            ResetStatsOnDeath,
 +            GuardsEnabled ? "on" : "off",
++            TownSpells ? "all" : "UO's",
 +            ManaRegenMultiplier,
 +            Item.DefaultDecayTime.TotalMinutes
 +        );
@@ -87283,10 +87452,10 @@ index 000000000..60094bd31
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..cbffb7f7a
+index 000000000..9965aaa6d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,546 @@
+@@ -0,0 +1,549 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -87373,6 +87542,9 @@ index 000000000..cbffb7f7a
 +        (_controllers.ContainsKey(subject) || _glides.ContainsKey(subject));
 +
 +    public static bool IsActive(Mobile m) => m != null && _controllers.ContainsKey(m);
++
++    /// <summary>A MORDHUO player in the air (a jump): no body meets it, nor does it meet any, so it passes over and under.</summary>
++    public static bool IsAirborne(Mobile m) => m != null && _controllers.TryGetValue(m, out var c) && c.State.Airborne;
 +
 +    /// <summary>An NPC with a MORDHUO body (NpcGlide): drawn and met where it glides, still moved and fighting as UO's.</summary>
 +    public static bool IsGliding(Mobile m) => m != null && _glides.ContainsKey(m);
@@ -87608,7 +87780,7 @@ index 000000000..cbffb7f7a
 +                        .WithAim(aimX, aimY, (flags & Protocol.FlagFaceAim) != 0);
 +                    input.Crouch = (flags & Protocol.FlagCrouch) != 0;
 +                    input.Attacking = (flags & Protocol.FlagAttacking) != 0;
-+                    input.Dodge = (flags & Protocol.FlagDodge) != 0;
++                    input.Jump = (flags & Protocol.FlagJump) != 0;
 +                    input.AimBody = (flags & Protocol.FlagAimBody) != 0;
 +                    input.AimDistance = reader.Remaining >= 2 ? reader.ReadUInt16() : (ushort)0;
 +                    input.HasAimZ = reader.Remaining >= 1;
@@ -87835,10 +88007,10 @@ index 000000000..cbffb7f7a
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..953cbef10
+index 000000000..1c719e0f4
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,553 @@
+@@ -0,0 +1,575 @@
 +using System;
 +using System.Buffers;
 +using System.Buffers.Binary;
@@ -87981,20 +88153,20 @@ index 000000000..953cbef10
 +        for (var i = 0; i < steps; i++)
 +        {
 +            // Starved: keep applying the last input; the client's reconciliation absorbs the tick. A
-+            // dodge is a one-tick request, so a repeated input never dodges again.
++            // jump is a one-tick request, so a repeated input never jumps again.
 +            var input = _lastInput;
 +
 +            if (_inputs.TryDequeue(out var next))
 +            {
 +                input = next.Input;
 +                _lastInput = input;
-+                _lastInput.Dodge = false;
++                _lastInput.Jump = false;
 +                _ackSeq = next.Seq;
 +            }
 +
-+            if (input.Dodge && !Combat.MordhuoCombat.CanDodge(_mobile))
++            if (input.Jump && !Combat.MordhuoCombat.CanJump(_mobile))
 +            {
-+                input.Dodge = false;
++                input.Jump = false;
 +            }
 +
 +            // Whether the rider is mounted is the server's to say, never the client's.
@@ -88081,7 +88253,7 @@ index 000000000..953cbef10
 +            input.DirX = 0;
 +            input.DirY = 0;
 +            input.Run = false;
-+            input.Dodge = false;
++            input.Jump = false;
 +        }
 +        else if (overweight > 0 && m.Stam <= Misc.StaminaSystem.GetStamLoss(m, overweight, true) ||
 +                 m.Stam <= 0 && Misc.StaminaSystem.CannotRunWhenFatigued)
@@ -88097,9 +88269,10 @@ index 000000000..953cbef10
 +        IntendedVX = result.IntendedVX;
 +        IntendedVY = result.IntendedVY;
 +
-+        if (result.DodgeStarted)
++        if (result.JumpStarted)
 +        {
-+            Combat.MordhuoCombat.OnDodge(_mobile);
++            Combat.MordhuoCombat.OnJump(_mobile);
++            SendJump();
 +        }
 +
 +        if (result.MountCrashStarted)
@@ -88184,7 +88357,8 @@ index 000000000..953cbef10
 +
 +        foreach (var other in m.Map.GetMobilesInRange(m.Location, BodyRange))
 +        {
-+            if (other == m || !other.Alive || other.Hidden || Combat.MordhuoCombat.IsLying(other))
++            if (other == m || !other.Alive || other.Hidden || Combat.MordhuoCombat.IsLying(other) ||
++                MordhuoMovement.IsAirborne(other))
 +            {
 +                continue;
 +            }
@@ -88282,6 +88456,25 @@ index 000000000..953cbef10
 +        ns.Send(writer.Span);
 +    }
 +
++    // Observers draw the jump from its take-off tick (Protocol.Jump); the jumper has it in its snapshots.
++    private void SendJump()
++    {
++        if (_mobile.Map == null || _mobile.Map == Map.Internal)
++        {
++            return;
++        }
++
++        const int length = 3 + 1 + 4 + 4 + 1;
++        var writer = new SpanWriter(stackalloc byte[length]);
++        writer.Write(Protocol.PacketId);
++        writer.Write((ushort)length);
++        writer.Write(Protocol.Jump);
++        writer.Write(_mobile.Serial.Value);
++        writer.Write(MordhuoMovement.CurrentTick);
++        writer.Write((byte)_state.JumpLength);
++        MordhuoNetStats.OnObserverSends(MordhuoMovement.SendToObservers(_mobile, writer.Span));
++    }
++
 +    private void SendSnapshots(uint tick)
 +    {
 +        const int length = 3 + 1 + 4 + 1 + 2 + 4 + 8 + 8 + 1 + 4 + 4 + 1 + 1 + 1 + 2 + 2 + 2 + 1 + 1;
@@ -88369,11 +88562,12 @@ index 000000000..953cbef10
 +        writer.Write((int)_state.VY);
 +        writer.Write((byte)_state.Facing);
 +
-+        // Appended: the dodge in progress, so the owner's prediction replays it exactly.
-+        writer.Write((byte)_state.DodgeTicks);
-+        writer.Write((byte)_state.DodgeCooldown);
-+        writer.Write(_state.DodgeDirX);
-+        writer.Write(_state.DodgeDirY);
++        // Appended: the jump in progress, so the owner's prediction replays it exactly (the retired
++        // dodge's six bytes: ticks left, cooldown, then its direction's place, now the jump's length).
++        writer.Write((byte)_state.JumpTicks);
++        writer.Write((byte)_state.JumpCooldown);
++        writer.Write((short)_state.JumpLength);
++        writer.Write((short)0);
 +
 +        // Appended: a ridden mount's heading and crash, for the same exact replay.
 +        writer.Write((ushort)_state.Heading);
@@ -89256,10 +89450,20 @@ index 380be80d6..30acf0c29 100644
          int seq = reader.ReadByte();
          var key = reader.ReadUInt32(); // FastWalkStack key - not used (not on EA servers)
 diff --git a/Projects/UOContent/Regions/GuardedRegion.cs b/Projects/UOContent/Regions/GuardedRegion.cs
-index 3d9e883f2..bea14fee4 100644
+index 3d9e883f2..71f8fc2a0 100644
 --- a/Projects/UOContent/Regions/GuardedRegion.cs
 +++ b/Projects/UOContent/Regions/GuardedRegion.cs
-@@ -336,7 +336,9 @@ public void CallGuards(Point3D p)
+@@ -139,7 +139,8 @@ public virtual bool CheckVendorAccess(BaseVendor vendor, Mobile from) =>
+ 
+     public override bool OnBeginSpellCast(Mobile m, ISpell s)
+     {
+-        if (!IsDisabled() && !s.OnCastInTown(this))
++        // MORDHUO: any spell in town while mordhuo.townSpells is on.
++        if (!Mordhuo.MordhuoRules.TownSpells && !IsDisabled() && !s.OnCastInTown(this))
+         {
+             m.SendLocalizedMessage(500946); // You cannot cast this in town!
+             return false;
+@@ -336,7 +337,9 @@ public void CallGuards(Point3D p)
  
      public bool IsGuardCandidate(Mobile m)
      {
@@ -89428,7 +89632,7 @@ index d3f666530..9b00a9b60 100644
  
                  return true;
 diff --git a/Projects/UOContent/Spells/Base/SpellHelper.cs b/Projects/UOContent/Spells/Base/SpellHelper.cs
-index 537c56f1d..2dab541c8 100644
+index 537c56f1d..d092e9383 100644
 --- a/Projects/UOContent/Spells/Base/SpellHelper.cs
 +++ b/Projects/UOContent/Spells/Base/SpellHelper.cs
 @@ -465,7 +465,11 @@ public static bool ValidIndirectTarget(Mobile from, Mobile to)
@@ -89444,6 +89648,16 @@ index 537c56f1d..2dab541c8 100644
                     Notoriety.Compute(from, to) != Notoriety.Innocent || from.Murderer;
          }
  
+@@ -838,7 +842,8 @@ public static bool CheckTown(IPoint3D ip, Mobile caster) =>
+ 
+         public static bool CheckTown(Point3D loc, Mobile caster)
+         {
+-            if (IsTown(loc, caster))
++            // MORDHUO: any spell in town while mordhuo.townSpells is on.
++            if (!Mordhuo.MordhuoRules.TownSpells && IsTown(loc, caster))
+             {
+                 caster.SendLocalizedMessage(500946); // You cannot cast this in town!
+                 return false;
 diff --git a/Projects/UOContent/Spells/First/MagicArrow.cs b/Projects/UOContent/Spells/First/MagicArrow.cs
 index ad22a5d10..cd7dc8069 100644
 --- a/Projects/UOContent/Spells/First/MagicArrow.cs

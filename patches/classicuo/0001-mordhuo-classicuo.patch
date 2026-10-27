@@ -1,10 +1,10 @@
-From ee7b469a701c82bfdd72df283d5006daac2519cd Mon Sep 17 00:00:00 2001
+From fba1570d8c9e5680f5805b60b3a90f2df2afd566 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sat, 24 Oct 2026 18:04:50 -0700
+Date: Tue, 27 Oct 2026 13:34:03 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 91 commits on the mordhuo branch.
+Squashed from 97 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -12,44 +12,49 @@ Squashed from 91 commits on the mordhuo branch.
  src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
  src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
  src/ClassicUO.Client/Game/GameActions.cs      |   7 +-
- .../Game/GameObjects/Mobile.cs                | 505 +++++++++++
+ .../Game/GameObjects/Mobile.cs                | 521 +++++++++++
  .../Game/GameObjects/MobileAnimation.cs       |   8 +
  .../Game/GameObjects/MordhuoCarrot.cs         | 106 +++
  .../Game/GameObjects/MordhuoCarrotHold.cs     | 190 ++++
  .../Game/GameObjects/PlayerMobile.cs          |  32 +-
  .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
- .../Game/GameObjects/Views/MobileView.cs      |  76 +-
+ .../Game/GameObjects/Views/MobileView.cs      |  86 +-
+ .../Game/Managers/CommandManager.cs           |   2 +
  .../Game/Managers/MordhuoCamera.cs            | 167 ++++
+ .../Game/Managers/MordhuoDeathWatch.cs        | 233 +++++
  .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
+ .../Game/Managers/MordhuoJumps.cs             | 207 +++++
  .../Game/Managers/MordhuoMountRear.cs         |  65 ++
- .../Game/Managers/MordhuoMovement.cs          | 826 ++++++++++++++++++
+ .../Game/Managers/MordhuoMovement.cs          | 875 ++++++++++++++++++
  .../Game/Managers/MordhuoPerf.cs              | 176 ++++
- .../Game/Managers/MordhuoPluginData.cs        | 152 ++++
- .../Game/Managers/MordhuoProjectiles.cs       | 557 ++++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 398 +++++++++
+ .../Game/Managers/MordhuoPluginData.cs        | 152 +++
+ .../Game/Managers/MordhuoProjectiles.cs       | 557 +++++++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    | 398 ++++++++
  .../Game/Managers/MordhuoUnseen.cs            | 125 +++
  .../Game/Managers/MordhuoZones.cs             | 310 +++++++
  .../Game/Managers/UIManager.cs                |   7 +
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 468 +++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 458 ++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  .../Game/UI/Gumps/WorldViewportGump.cs        |   9 +
  src/ClassicUO.Client/Game/World.cs            |  19 +-
- src/ClassicUO.Client/GameController.cs        |  14 +-
+ src/ClassicUO.Client/GameController.cs        |  19 +-
  src/ClassicUO.Client/Main.cs                  |  83 +-
  src/ClassicUO.Client/Network/NetClient.cs     |   2 +-
- .../Network/PacketHandlers.cs                 |  53 +-
+ .../Network/PacketHandlers.cs                 |  74 +-
  src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
  .../Network/Socket/TcpSocketWrapper.cs        |   2 +
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 39 files changed, 4602 insertions(+), 46 deletions(-)
+ 42 files changed, 5123 insertions(+), 58 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoDeathWatch.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPerf.cs
@@ -212,7 +217,7 @@ index 988fc4a27..baa300bd0 100644
                  Client.Game.UO.GameCursor.ItemHold.Enabled = false;
                  Client.Game.UO.GameCursor.ItemHold.Dropped = true;
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
-index f6dda530d..ccf065c44 100644
+index f6dda530d..2b86d0d3c 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Mobile.cs
 @@ -200,6 +200,82 @@ namespace ClassicUO.Game.GameObjects
@@ -298,7 +303,7 @@ index f6dda530d..ccf065c44 100644
          public long LastStepSoundTime;
          public NotorietyFlag NotorietyFlag;
          public RaceType Race;
-@@ -262,6 +338,398 @@ namespace ClassicUO.Game.GameObjects
+@@ -262,6 +338,414 @@ namespace ClassicUO.Game.GameObjects
              ProcessAnimation(true);
          }
  
@@ -321,6 +326,22 @@ index f6dda530d..ccf065c44 100644
 +                    ? Math.Min(MORDHUO_CROUCH_FRAMES, _mordhuoCrouch + step)
 +                    : Math.Max(0f, _mordhuoCrouch - step);
 +            }
++        }
++
++        // MORDHUO: the mobile left behind to play a death fall (PacketHandlers.DisplayDeath) keeps nothing of
++        // MORDHUO's: no one updates it again, and a frame held for a skid, a crouch or an action pose would hold
++        // the fall where it was forever, since the stand-in goes only when its fall runs out of frames (seen on
++        // the droplet, 2026-10-27: a body frozen half-fallen beside its ghost, for anyone killed mid-skid).
++        public void ClearMordhuoForDeath()
++        {
++            MordhuoAnimSpeed = 0f;
++            MordhuoAnimReverse = false;
++            MordhuoAnimSliding = false;
++            _mordhuoCrouch = 0f;
++            _mordhuoFallMs = 0;
++            _mordhuoMountGroup = 0xFF;
++            PlayMordhuoAction(0xFF, 0, 0, 0, false);
++            MordhuoPoseGroup = 0xFF;
 +        }
 +
 +        // MORDHUO: the server's Action packet. Plays first..last of a group evenly over the duration
@@ -697,7 +718,7 @@ index f6dda530d..ccf065c44 100644
          public void ClearSteps()
          {
              Steps.Clear();
-@@ -520,6 +988,13 @@ namespace ClassicUO.Game.GameObjects
+@@ -520,6 +1004,13 @@ namespace ClassicUO.Game.GameObjects
  
          private bool NoIterateAnimIndex()
          {
@@ -711,7 +732,7 @@ index f6dda530d..ccf065c44 100644
              return !ExecuteAnimation
                  || (LastStepTime > Time.Ticks - Constants.WALKING_DELAY && Steps.Count == 0);
          }
-@@ -572,6 +1047,16 @@ namespace ClassicUO.Game.GameObjects
+@@ -572,6 +1063,16 @@ namespace ClassicUO.Game.GameObjects
          {
              ProcessSteps(out var dir, evalutate);
              ProcessFootstepsSound();
@@ -728,7 +749,7 @@ index f6dda530d..ccf065c44 100644
  
              if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
              {
-@@ -587,6 +1072,15 @@ namespace ClassicUO.Game.GameObjects
+@@ -587,6 +1088,15 @@ namespace ClassicUO.Game.GameObjects
              animations.GetAnimDirection(ref dir, ref mirror);
              int currentDelay = Constants.CHARACTER_ANIMATION_DELAY;
  
@@ -744,7 +765,7 @@ index f6dda530d..ccf065c44 100644
              if (id < animations.MaxAnimationCount && dir < 5)
              {
                  var frames = animations.GetAnimationFrames(
-@@ -605,6 +1099,11 @@ namespace ClassicUO.Game.GameObjects
+@@ -605,6 +1115,11 @@ namespace ClassicUO.Game.GameObjects
                          AnimIndex
                          + (AnimationFromServer && !_isAnimationForwardDirection ? -1 : 1);
  
@@ -756,7 +777,7 @@ index f6dda530d..ccf065c44 100644
                      if (AnimationFromServer)
                      {
                          currentDelay += currentDelay * (_animationInterval + 1);
-@@ -677,6 +1176,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -677,6 +1192,12 @@ namespace ClassicUO.Game.GameObjects
                      }
  
                      AnimIndex = (byte)(frameIndex % frames.Length);
@@ -1193,7 +1214,7 @@ index 4b3508540..c3026fc02 100644
  
              if (ProfileManager.CurrentProfile.NoColorObjectsOutOfRange && Distance > World.ClientViewRange)
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
-index 3fe3530f7..b6afdae2e 100644
+index 3fe3530f7..d3eecfbd4 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
 @@ -3,6 +3,7 @@
@@ -1217,7 +1238,7 @@ index 3fe3530f7..b6afdae2e 100644
              bool charSitting = false;
              ushort overridedHue = 0;
  
-@@ -149,8 +156,12 @@ namespace ClassicUO.Game.GameObjects
+@@ -149,8 +156,22 @@ namespace ClassicUO.Game.GameObjects
              }
  
              ProcessSteps(out byte dir);
@@ -1227,10 +1248,20 @@ index 3fe3530f7..b6afdae2e 100644
 +            // MORDHUO: dropping from the saddle, or a hop.
 +            drawY -= MordhuoFallOffset();
 +
++            // MORDHUO: a jump: raised over a shadow left on the ground (UO's own skewed shadow would rise with it).
++            int jump = MordhuoJumps.Offset(this);
++
++            if (jump > 0)
++            {
++                hasShadow = false;
++                MordhuoJumps.DrawShadow(batcher, this, drawX, drawY, depth);
++                drawY -= jump;
++            }
++
              Client.Game.UO.Animations.GetAnimDirection(ref dir, ref IsFlipped);
  
              ushort graphic = GetGraphicForAnimation();
-@@ -175,6 +186,38 @@ namespace ClassicUO.Game.GameObjects
+@@ -175,6 +196,38 @@ namespace ClassicUO.Game.GameObjects
                          mountOffsetY = mountInfo.OffsetY;
                      }
  
@@ -1269,7 +1300,7 @@ index 3fe3530f7..b6afdae2e 100644
                      if (hasShadow)
                      {
                          DrawInternal(
-@@ -200,7 +243,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -200,7 +253,7 @@ namespace ClassicUO.Game.GameObjects
                              charSitting
                          );
  
@@ -1278,7 +1309,7 @@ index 3fe3530f7..b6afdae2e 100644
  
                          DrawInternal(
                              batcher,
-@@ -210,7 +253,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -210,7 +263,7 @@ namespace ClassicUO.Game.GameObjects
                              drawY,
                              hueVec,
                              IsFlipped,
@@ -1287,7 +1318,7 @@ index 3fe3530f7..b6afdae2e 100644
                              true,
                              mountGraphic,
                              animGroupMount,
-@@ -227,7 +270,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -227,7 +280,7 @@ namespace ClassicUO.Game.GameObjects
                      }
                      else
                      {
@@ -1296,7 +1327,7 @@ index 3fe3530f7..b6afdae2e 100644
                      }
  
                      DrawInternal(
-@@ -238,7 +281,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -238,7 +291,7 @@ namespace ClassicUO.Game.GameObjects
                          drawY,
                          hueVec,
                          IsFlipped,
@@ -1305,7 +1336,7 @@ index 3fe3530f7..b6afdae2e 100644
                          false,
                          mountGraphic,
                          animGroupMount,
-@@ -254,6 +297,22 @@ namespace ClassicUO.Game.GameObjects
+@@ -254,6 +307,22 @@ namespace ClassicUO.Game.GameObjects
                      );
  
                      drawY += mountOffsetY;
@@ -1328,7 +1359,7 @@ index 3fe3530f7..b6afdae2e 100644
                  }
              }
              else
-@@ -377,6 +436,14 @@ namespace ClassicUO.Game.GameObjects
+@@ -377,6 +446,14 @@ namespace ClassicUO.Game.GameObjects
                              continue;
                          }
  
@@ -1343,7 +1374,7 @@ index 3fe3530f7..b6afdae2e 100644
                          if (item.ItemData.AnimID != 0)
                          {
                              graphic = item.ItemData.AnimID;
-@@ -996,6 +1063,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -996,6 +1073,7 @@ namespace ClassicUO.Game.GameObjects
              var animations = Client.Game.UO.Animations;
  
              ProcessSteps(out byte dir);
@@ -1351,6 +1382,19 @@ index 3fe3530f7..b6afdae2e 100644
              bool isFlipped = IsFlipped;
              animations.GetAnimDirection(ref dir, ref isFlipped);
  
+diff --git a/src/ClassicUO.Client/Game/Managers/CommandManager.cs b/src/ClassicUO.Client/Game/Managers/CommandManager.cs
+index e1730446f..1fcb4b67c 100644
+--- a/src/ClassicUO.Client/Game/Managers/CommandManager.cs
++++ b/src/ClassicUO.Client/Game/Managers/CommandManager.cs
+@@ -22,6 +22,8 @@ namespace ClassicUO.Game.Managers
+ 
+         public void Initialize()
+         {
++            MordhuoDeathWatch.Register(_world);
++
+             Register
+             (
+                 "info",
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs b/src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
 new file mode 100644
 index 000000000..e411ef75c
@@ -1524,6 +1568,245 @@ index 000000000..e411ef75c
 +        }
 +    }
 +}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoDeathWatch.cs b/src/ClassicUO.Client/Game/Managers/MordhuoDeathWatch.cs
+new file mode 100644
+index 000000000..e8d70cf86
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoDeathWatch.cs
+@@ -0,0 +1,233 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO: what a death costs the frame rate (Captain, 2026-10-27: a ~2 s lag on one's own death; the server
++// shows none, MORDHUO.md 4.38). Every frame is recorded in a ring (the gap since the last, the time spent
++// updating and drawing, the slowest packet handled in it); when the player turns dead or alive, 5 s later the
++// slow frames from 3 s before to 4 s after (or to a logout, if sooner) go to mordhuo-death.txt beside the exe, with the packets that took
++// the most time in all, and a line to the journal.
++//
++// "-deadworld normal" keeps the living world for the dead (no Desolation season swap) for this session, a test
++// switch; "-deadworld dead", UO's way, is the default.
++
++using System;
++using System.Diagnostics;
++using System.IO;
++using System.Linq;
++using System.Text;
++using ClassicUO.Game.Data;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoDeathWatch
++    {
++        private const double BeforeMs = 3000;
++        private const double AfterMs = 4000;
++
++        // A login's first seconds change the body as it loads (a false death or resurrection): not watched.
++        private const double SettleMs = 5000;
++        private const double SlowFrameMs = 50;
++        private const int RingSize = 2048;
++
++        /// <summary>The dead see the living world: no Desolation season swap on death or back on resurrection.</summary>
++        public static bool KeepWorld;
++
++        private struct Frame
++        {
++            public long End;
++            public double Gap, Update, Draw, Packets, SlowestPacket;
++            public byte SlowestId;
++        }
++
++        private static readonly Frame[] _ring = new Frame[RingSize];
++        private static int _next;
++        private static long _lastFrame, _updateStart, _drawStart;
++        private static double _update, _draw, _packets, _slowestPacket;
++        private static byte _slowestId;
++
++        // Packet time by id while a death is being watched (from BeforeMs ahead is lost: only the frames keep it).
++        private static readonly double[] _byId = new double[256];
++        private static readonly int[] _countById = new int[256];
++
++        private static bool _known, _wasDead;
++        private static long _event, _knownSince;
++        private static World _world;
++        private static string _what;
++
++        public static void Register(World world)
++        {
++            world.CommandManager.Register(
++                "deadworld",
++                s =>
++                {
++                    if (s.Length > 1 && (s[1] == "normal" || s[1] == "dead"))
++                    {
++                        KeepWorld = s[1] == "normal";
++                    }
++
++                    GameActions.Print(world, KeepWorld
++                        ? "MORDHUO: the dead see the living world (-deadworld dead for UO's Desolation)."
++                        : "MORDHUO: the dead see UO's Desolation (-deadworld normal for the living world).");
++                }
++            );
++        }
++
++        /// <summary>The player died or was resurrected (the 0x78 path): the Desolation swap, unless KeepWorld.</summary>
++        public static void SwapSeason(World world, bool dead)
++        {
++            if (dead && !KeepWorld)
++            {
++                world.ChangeSeason(Season.Desolation, 42);
++            }
++            else if (!dead && world.Season == Season.Desolation)
++            {
++                world.ChangeSeason(world.OldSeason, world.OldMusicIndex);
++            }
++        }
++
++        public static void UpdateStart() => _updateStart = Stopwatch.GetTimestamp();
++
++        public static void UpdateEnd() => _update += Stopwatch.GetElapsedTime(_updateStart).TotalMilliseconds;
++
++        public static void DrawStart() => _drawStart = Stopwatch.GetTimestamp();
++
++        public static void DrawEnd() => _draw += Stopwatch.GetElapsedTime(_drawStart).TotalMilliseconds;
++
++        /// <summary>A packet's handler ran this long (PacketHandlers.AnalyzePacket).</summary>
++        public static void OnPacket(byte id, long started)
++        {
++            double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
++            _packets += ms;
++
++            if (ms > _slowestPacket)
++            {
++                _slowestPacket = ms;
++                _slowestId = id;
++            }
++
++            if (_event != 0)
++            {
++                _byId[id] += ms;
++                _countById[id]++;
++            }
++        }
++
++        /// <summary>Each drawn frame (GameController.Draw).</summary>
++        public static void OnFrame(World world)
++        {
++            long now = Stopwatch.GetTimestamp();
++
++            if (_lastFrame != 0)
++            {
++                _ring[_next] = new Frame
++                {
++                    End = now,
++                    Gap = Stopwatch.GetElapsedTime(_lastFrame, now).TotalMilliseconds,
++                    Update = _update,
++                    Draw = _draw,
++                    Packets = _packets,
++                    SlowestPacket = _slowestPacket,
++                    SlowestId = _slowestId
++                };
++                _next = (_next + 1) % RingSize;
++            }
++
++            _lastFrame = now;
++            _update = _draw = _packets = _slowestPacket = 0;
++            _slowestId = 0;
++
++            var player = world?.Player;
++
++            if (player == null || player.IsDestroyed)
++            {
++                // Logged out before the window ran out: what there is, now.
++                if (_event != 0)
++                {
++                    Report(null, now);
++                    _event = 0;
++                }
++
++                _known = false;
++                return;
++            }
++
++            bool dead = player.IsDead;
++
++            if (!_known)
++            {
++                _knownSince = now;
++            }
++
++            if (_known && dead != _wasDead && _event == 0 &&
++                Stopwatch.GetElapsedTime(_knownSince, now).TotalMilliseconds >= SettleMs)
++            {
++                _event = now;
++                _what = dead ? (KeepWorld ? "death (living world)" : "death (Desolation)") : "resurrection";
++                _world = world;
++                Array.Clear(_byId);
++                Array.Clear(_countById);
++            }
++
++            _known = true;
++            _wasDead = dead;
++
++            if (_event != 0 && Stopwatch.GetElapsedTime(_event, now).TotalMilliseconds >= AfterMs)
++            {
++                Report(world, now);
++                _event = 0;
++            }
++        }
++
++        // world null: logged out, nothing to print to.
++        private static void Report(World world, long now)
++        {
++            double after = Stopwatch.GetElapsedTime(_event, now).TotalMilliseconds;
++            var text = new StringBuilder();
++            text.AppendLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {_what} (season {_world?.Season}): frames over {SlowFrameMs:F0} ms, from {BeforeMs / 1000:F0} s before to {after / 1000:F1} s after{(world == null ? " (logged out)" : "")}");
++            text.AppendLine("  at(ms)     gap  update    draw packets  slowest packet");
++
++            int slow = 0;
++            double worst = 0, lost = 0;
++
++            for (int i = 0; i < RingSize; i++)
++            {
++                Frame f = _ring[(_next + i) % RingSize];
++
++                if (f.End == 0)
++                {
++                    continue;
++                }
++
++                double at = (f.End - _event) * 1000.0 / Stopwatch.Frequency;
++
++                if (at < -BeforeMs || at > AfterMs || f.Gap <= SlowFrameMs)
++                {
++                    continue;
++                }
++
++                slow++;
++                worst = Math.Max(worst, f.Gap);
++                lost += f.Gap;
++                text.AppendLine($"  {at,6:F0} {f.Gap,7:F0} {f.Update,7:F0} {f.Draw,7:F0} {f.Packets,7:F0}  0x{f.SlowestId:X2} {f.SlowestPacket:F0} ms");
++            }
++
++            text.AppendLine("  packets after it, most time first: " + string.Join(", ",
++                Enumerable.Range(0, 256).Where(i => _countById[i] > 0).OrderByDescending(i => _byId[i]).Take(8)
++                    .Select(i => $"0x{i:X2} {_countById[i]}x {_byId[i]:F0} ms")));
++
++            try
++            {
++                File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "mordhuo-death.txt"), text.ToString());
++            }
++            catch (IOException)
++            {
++            }
++
++            if (world?.Player == null)
++            {
++                return;
++            }
++
++            GameActions.Print(world, $"MORDHUO: {_what}: {slow} slow frames, worst {worst:F0} ms, {lost:F0} ms in all (mordhuo-death.txt)", 0x44);
++        }
++    }
++}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
 new file mode 100644
 index 000000000..d020a75c9
@@ -1635,6 +1918,219 @@ index 000000000..d020a75c9
 +        private static string B(bool value) => value ? "true" : "false";
 +    }
 +}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs b/src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs
+new file mode 100644
+index 000000000..97849f3da
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs
+@@ -0,0 +1,207 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO jumps (Space; MORDHUO.md 4.37). The shared sim keeps the player's own jump in its state; other
++// players' take-offs arrive as Protocol.Jump and are drawn along their render tick, so the hop matches
++// where they are drawn. A jumping body is drawn raised on a parabola to half its sprite's height, or half
++// its mount's (a horse is taller than a person, so it jumps higher), over a shadow left on the ground.
++
++using System;
++using System.Collections.Generic;
++using ClassicUO.Game.Data;
++using ClassicUO.Game.GameObjects;
++using ClassicUO.IO;
++using ClassicUO.Renderer;
++using Microsoft.Xna.Framework;
++using Mordhuo.Sim;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoJumps
++    {
++        // Share of the sprite's height reached at the top of the jump (Captain, 2026-10-27).
++        private const float HeightShare = 0.5f;
++
++        // Heights above the feet, side view, when a sprite's frames aren't loaded yet (tools/animdump height).
++        private const int PersonFallbackPx = 57;
++        private const int MountFallbackPx = 72;
++
++        // The ridden sprite's standing group (23 walk, 24 gallop, 25 stand), measured from the side.
++        private const byte MountStandGroup = 25;
++        private const byte PeopleStandGroup = 4;
++        private const byte SideDirection = 2;
++
++        // The shadow is the footprint straight below, the sun overhead: a person's round, a mount's long
++        // along its facing (tiles, half-axes). UO's ground projection keeps a circle round on screen.
++        private const float PersonShadowRadius = 0.3f;
++        private const float MountShadowLength = 0.8f;
++        private const float MountShadowWidth = 0.3f;
++        // Strong enough to read against any ground (Captain, 2026-10-27: 0.45 / 0.1 looked about a third).
++        private const float ShadowCentreAlpha = 0.8f;
++        private const float ShadowEdgeAlpha = 0.5f;
++        private const int ShadowSegments = 20;
++        private const float HalfTilePixels = 22f;
++
++        private struct Remote
++        {
++            public uint StartTick;
++            public int Length;
++            public uint Received;
++        }
++
++        private static readonly Dictionary<uint, Remote> _remotes = new Dictionary<uint, Remote>();
++        private static readonly Dictionary<uint, int> _heights = new Dictionary<uint, int>();
++
++        private static double TickMs => 1000.0 / Fixed.TicksPerSecond;
++
++        public static void Reset() => _remotes.Clear();
++
++        public static void OnJump(ref StackDataReader p)
++        {
++            uint serial = p.ReadUInt32BE();
++            uint startTick = p.ReadUInt32BE();
++            int length = p.ReadUInt8();
++
++            if (length > 0)
++            {
++                _remotes[serial] = new Remote { StartTick = startTick, Length = length, Received = Time.Ticks };
++            }
++        }
++
++        /// <summary>How far through a jump the mobile is drawn, 0 to 1 (0: on the ground).</summary>
++        public static float Progress(Mobile m)
++        {
++            if (m.World.Player != null && m.Serial == m.World.Player.Serial)
++            {
++                return MordhuoMovement.JumpProgress();
++            }
++
++            if (!_remotes.TryGetValue(m.Serial, out Remote jump))
++            {
++                return 0f;
++            }
++
++            // At the take-off tick the jumper has had one tick of air (Protocol.Jump).
++            double elapsed = MordhuoRemoteMovement.TryGetRenderTick(m.Serial, out double tick)
++                ? tick - jump.StartTick + 1
++                : (Time.Ticks - jump.Received) / TickMs + 1;
++            double progress = elapsed / jump.Length;
++
++            if (progress >= 1 || Time.Ticks - jump.Received > jump.Length * TickMs + 2000)
++            {
++                if (progress >= 1)
++                {
++                    _remotes.Remove(m.Serial);
++                }
++
++                return 0f;
++            }
++
++            return progress <= 0 ? 0f : (float)progress;
++        }
++
++        /// <summary>In the air as drawn: the body meets no one, as on the server.</summary>
++        public static bool IsAirborne(Mobile m)
++        {
++            float progress = Progress(m);
++            return progress > 0f && progress < 1f;
++        }
++
++        /// <summary>Pixels above the ground the mobile is drawn at this moment.</summary>
++        public static int Offset(Mobile m)
++        {
++            float t = Progress(m);
++
++            if (t <= 0f || t >= 1f)
++            {
++                return 0;
++            }
++
++            return (int)MathF.Round(PeakPx(m) * 4f * t * (1f - t));
++        }
++
++        private static float PeakPx(Mobile m)
++        {
++            Item mount = m.FindItemByLayer(Layer.Mount);
++
++            if (m.IsHuman && mount != null)
++            {
++                return HeightShare * SpriteHeight(mount.GetGraphicForAnimation(), MountStandGroup, MountFallbackPx);
++            }
++
++            ushort body = m.GetGraphicForAnimation();
++            byte group = m.IsHuman ? PeopleStandGroup : Mobile.GetGroupForAnimation(m, body);
++            return HeightShare * SpriteHeight(body, group, PersonFallbackPx);
++        }
++
++        // The tallest frame's top above the feet, from the side; cached once the frames have loaded.
++        private static int SpriteHeight(ushort graphic, byte group, int fallback)
++        {
++            uint key = (uint)graphic << 8 | group;
++
++            if (_heights.TryGetValue(key, out int cached))
++            {
++                return cached;
++            }
++
++            if (graphic == 0xFFFF || graphic >= Client.Game.UO.Animations.MaxAnimationCount)
++            {
++                return fallback;
++            }
++
++            int top = 0;
++
++            foreach (ref readonly SpriteInfo frame in Client.Game.UO.Animations.GetAnimationFrames(graphic, group, SideDirection, out _, out _, false, false))
++            {
++                if (frame.Texture != null)
++                {
++                    top = Math.Max(top, frame.UV.Height + frame.Center.Y);
++                }
++            }
++
++            if (top <= 0)
++            {
++                return fallback;
++            }
++
++            _heights[key] = top;
++            return top;
++        }
++
++        /// <summary>The ground shadow under a jumping mobile, centred on its feet as drawn on the ground.</summary>
++        public static void DrawShadow(UltimaBatcher2D batcher, Mobile m, float footX, float footY, float depth)
++        {
++            bool mounted = m.IsHuman && m.FindItemByLayer(Layer.Mount) != null;
++            float along = mounted ? MountShadowLength : PersonShadowRadius;
++            float across = mounted ? MountShadowWidth : PersonShadowRadius;
++
++            int dir = (int)m.Direction & 7;
++            float fx = Direction8.Dx(dir);
++            float fy = Direction8.Dy(dir);
++            float len = MathF.Sqrt(fx * fx + fy * fy);
++            fx /= len;
++            fy /= len;
++
++            var texture = SolidColorTextureCache.GetTexture(Color.Black);
++            Vector3 centreHue = ShaderHueTranslator.GetHueVector(0, false, ShadowCentreAlpha);
++            Vector3 edgeHue = ShaderHueTranslator.GetHueVector(0, false, ShadowEdgeAlpha);
++            var centre = new Vector2(footX, footY);
++            Vector2 prev = ShadowPoint(footX, footY, fx, fy, along, across, 0f);
++
++            for (int i = 1; i <= ShadowSegments; i++)
++            {
++                Vector2 next = ShadowPoint(footX, footY, fx, fy, along, across, i * MathF.Tau / ShadowSegments);
++                batcher.DrawTriangle(texture, centre, prev, next, centreHue, edgeHue, edgeHue, depth);
++                prev = next;
++            }
++        }
++
++        // A point of the footprint, in tiles on the ground, projected: a tile step along x is 22 px across
++        // and 22 down, along y 22 back and 22 down.
++        private static Vector2 ShadowPoint(float cx, float cy, float fx, float fy, float along, float across, float angle)
++        {
++            float wx = along * MathF.Cos(angle) * fx - across * MathF.Sin(angle) * fy;
++            float wy = along * MathF.Cos(angle) * fy + across * MathF.Sin(angle) * fx;
++            return new Vector2(cx + (wx - wy) * HalfTilePixels, cy + (wx + wy) * HalfTilePixels);
++        }
++    }
++}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
 new file mode 100644
 index 000000000..672f32a03
@@ -1708,10 +2204,10 @@ index 000000000..672f32a03
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..b0cb1dabf
+index 000000000..fa11fd52e
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,826 @@
+@@ -0,0 +1,875 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -1788,6 +2284,7 @@ index 000000000..b0cb1dabf
 +            MordhuoRemoteMovement.Reset();
 +            MordhuoProjectiles.Reset();
 +            MordhuoZones.Reset();
++            MordhuoJumps.Reset();
 +        }
 +
 +        public static void SendHello()
@@ -1828,6 +2325,9 @@ index 000000000..b0cb1dabf
 +                    break;
 +                case Protocol.Zones:
 +                    MordhuoZones.OnZones(ref p);
++                    break;
++                case Protocol.Jump:
++                    MordhuoJumps.OnJump(ref p);
 +                    break;
 +            }
 +        }
@@ -1879,6 +2379,7 @@ index 000000000..b0cb1dabf
 +                world.Player.Walker.Reset();
 +                EnableChatToggle();
 +                KeepFullRateWhenInactive();
++                NoDeathScreen();
 +                Active = true;
 +            }
 +
@@ -1939,6 +2440,21 @@ index 000000000..b0cb1dabf
 +            }
 +        }
 +
++        // ClassicUO's death screen stops drawing the world for 1.5 s ("You are dead." over the last picture), and
++        // with MORDHUO's frequent deaths that read as a freeze on every one (Captain, 2026-10-27: "death lag is ~2
++        // seconds"; the frames kept coming, MordhuoDeathWatch, only the world wasn't drawn). The ghost, the death
++        // music and the black and white effect say it.
++        private static void NoDeathScreen()
++        {
++            var profile = ProfileManager.CurrentProfile;
++
++            if (profile != null && profile.EnableDeathScreen)
++            {
++                profile.EnableDeathScreen = false;
++                Log.Info("MORDHUO: death screen off, so the world goes on being drawn as you die");
++            }
++        }
++
 +        private static void OnSnapshot(World world, ref StackDataReader p)
 +        {
 +            uint serial = p.ReadUInt32BE();
@@ -1962,13 +2478,13 @@ index 000000000..b0cb1dabf
 +                Facing = p.ReadUInt8()
 +            };
 +
-+            // Appended by servers with the dodge: the dodge in progress, replayed exactly.
++            // Appended (the retired dodge's six bytes): the jump in progress, replayed exactly.
 +            if (p.Remaining >= 6)
 +            {
-+                authoritative.DodgeTicks = p.ReadUInt8();
-+                authoritative.DodgeCooldown = p.ReadUInt8();
-+                authoritative.DodgeDirX = p.ReadInt16BE();
-+                authoritative.DodgeDirY = p.ReadInt16BE();
++                authoritative.JumpTicks = p.ReadUInt8();
++                authoritative.JumpCooldown = p.ReadUInt8();
++                authoritative.JumpLength = p.ReadInt16BE();
++                p.Skip(2);
 +            }
 +
 +            // Appended by servers with ridden mounts: the heading and a crash in progress.
@@ -2189,8 +2705,11 @@ index 000000000..b0cb1dabf
 +            writer.Dispose();
 +        }
 +
-+        // A dodge asked for between ticks, sent with the next one.
-+        private static bool _dodgePending;
++        // A jump asked for between ticks, sent with the next one.
++        private static bool _jumpPending;
++
++        // How far the last Present was between the previous tick and this one (the jump is drawn there too).
++        private static double _alpha;
 +
 +        // The aim under the player's current action, as the server holds it (Protocol.AimFree etc.).
 +        private static byte _aimMode;
@@ -2260,7 +2779,7 @@ index 000000000..b0cb1dabf
 +                input.DirX = 0;
 +                input.DirY = 0;
 +                input.Run = false;
-+                input.Dodge = false;
++                input.Jump = false;
 +            }
 +
 +            // Knocked down: no turning to the cursor either, from the fall until standing, as the
@@ -2282,12 +2801,13 @@ index 000000000..b0cb1dabf
 +                input.FaceAim = false;
 +            }
 +
-+            // A dodge is asked for on one tick: hold the request until the next tick runs. Predict only
-+            // what the server will allow: the stamina, and nothing under way (it slows).
-+            if (input.Dodge)
++            // A jump is asked for on one tick: hold the request until the next tick runs. Predict only
++            // what the server will allow: the stamina, alive and standing, and nothing under way (it slows).
++            if (input.Jump)
 +            {
-+                _dodgePending = world.Player.Stamina >= _rawParams.DodgeStaminaCost && !world.Player.MordhuoActionSlows;
-+                input.Dodge = false;
++                _jumpPending = world.Player.Stamina >= _rawParams.JumpStaminaCost && !world.Player.IsDead &&
++                               !world.Player.MordhuoActionSlows && !world.Player.MordhuoActionRoots && !_downedHold;
++                input.Jump = false;
 +            }
 +
 +            // Riding scales speed as the server does; it decides from its own record of the mount.
@@ -2318,7 +2838,7 @@ index 000000000..b0cb1dabf
 +                    input.DirX = 0;
 +                    input.DirY = 0;
 +                    input.Run = false;
-+                    input.Dodge = false;
++                    input.Jump = false;
 +                }
 +                else if (overweight > 0 && stamina <= stepLoss * 2 || stamina <= 0)
 +                {
@@ -2336,10 +2856,10 @@ index 000000000..b0cb1dabf
 +                var tickInput = input;
 +                ShapeAim(world, ref tickInput);
 +
-+                if (_dodgePending)
++                if (_jumpPending)
 +                {
-+                    tickInput.Dodge = true;
-+                    _dodgePending = false;
++                    tickInput.Jump = true;
++                    _jumpPending = false;
 +                }
 +
 +                _history[_seq % HistorySize] = tickInput;
@@ -2396,9 +2916,9 @@ index 000000000..b0cb1dabf
 +                flags |= Protocol.FlagAttacking;
 +            }
 +
-+            if (input.Dodge)
++            if (input.Jump)
 +            {
-+                flags |= Protocol.FlagDodge;
++                flags |= Protocol.FlagJump;
 +            }
 +
 +            if (input.AimBody)
@@ -2440,7 +2960,7 @@ index 000000000..b0cb1dabf
 +            foreach (Mobile m in world.Mobiles.Values)
 +            {
 +                if (m == player || m.IsDestroyed || m.IsDead || m.IsHidden || m.MordhuoActionDowned ||
-+                    Math.Abs(m.X - player.X) > 2 || Math.Abs(m.Y - player.Y) > 2)
++                    Math.Abs(m.X - player.X) > 2 || Math.Abs(m.Y - player.Y) > 2 || MordhuoJumps.IsAirborne(m))
 +                {
 +                    continue;
 +                }
@@ -2460,10 +2980,35 @@ index 000000000..b0cb1dabf
 +            }
 +        }
 +
++        /// <summary>
++        ///     How far through a jump the player is drawn, 0 to 1 (0: on the ground), between the last two ticks
++        ///     as the position is: a take-off rises from 0, a landing comes down to 1.
++        /// </summary>
++        public static float JumpProgress()
++        {
++            if (!Active)
++            {
++                return 0f;
++            }
++
++            bool before = _previous.Airborne;
++            bool after = _state.Airborne;
++
++            if (!before && !after)
++            {
++                return 0f;
++            }
++
++            double from = before ? (_previous.JumpLength - _previous.JumpTicks) / (double)_previous.JumpLength : 0;
++            double to = after ? (_state.JumpLength - _state.JumpTicks) / (double)_state.JumpLength : 1;
++            return (float)(from + (to - from) * _alpha);
++        }
++
 +        // Draw the player between the last two ticks so 60+ fps rendering stays smooth at a 30 Hz simulation.
 +        private static void Present(World world, double alpha)
 +        {
 +            PlayerMobile player = world.Player;
++            _alpha = alpha;
 +
 +            long x = _previous.X + (long)((_state.X - _previous.X) * alpha);
 +            long y = _previous.Y + (long)((_state.Y - _previous.Y) * alpha);
@@ -4442,10 +4987,10 @@ index 0f6fe42c7..8efc128a0 100644
              if (!UIManager.IsMouseOverWorld)
              {
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..a22109e4d 100644
+index 20953e874..39384ca5d 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,392 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,382 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -4466,7 +5011,7 @@ index 20953e874..a22109e4d 100644
 +            _mordhuoShieldWasDown,
 +            _mordhuoPickupWasDown,
 +            _mordhuoDropWasDown,
-+            _mordhuoDodgeWasDown,
++            _mordhuoJumpWasDown,
 +            _mordhuoCouchWasDown;
 +        private uint _mordhuoRightDownTime;
 +
@@ -4729,11 +5274,11 @@ index 20953e874..a22109e4d 100644
 +
 +            _mordhuoDropWasDown = g;
 +
-+            // Space with a direction key dodges that way (war mode), on the press.
++            // Space jumps, on the press, war or peace mode, on foot or mounted (the server decides).
 +            bool space = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_SPACE);
 +            MordhuoInputFeed.Space = MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_SPACE);
-+            bool dodge = space && !_mordhuoDodgeWasDown && (w || a || s || d) && MordhuoCombatInput();
-+            _mordhuoDodgeWasDown = space;
++            bool jump = space && !_mordhuoJumpWasDown;
++            _mordhuoJumpWasDown = space;
 +
 +            // Screen space, y down. Keys and mouse each add a unit vector.
 +            double mx = (d ? 1 : 0) - (a ? 1 : 0);
@@ -4746,9 +5291,6 @@ index 20953e874..a22109e4d 100644
 +                mx /= klen;
 +                my /= klen;
 +            }
-+
-+            double kx = mx;
-+            double ky = my;
 +
 +            if (mouseMove)
 +            {
@@ -4805,14 +5347,7 @@ index 20953e874..a22109e4d 100644
 +            input.HasAimZ = true;
 +            input.Crouch = MordhuoMovement.CrouchHeld;
 +
-+            // A dodge goes where the keys point, whatever the mouse adds.
-+            if (dodge && keyMove)
-+            {
-+                var keysOnly = Mordhuo.Sim.MovementInput.FromVector((long)((kx + ky) * 4096), (long)((ky - kx) * 4096), run);
-+                input.DirX = keysOnly.DirX;
-+                input.DirY = keysOnly.DirY;
-+                input.Dodge = true;
-+            }
++            input.Jump = jump;
 +
 +            input.AimDistance = (ushort)Math.Min(ushort.MaxValue, Math.Sqrt(aimTilesX * aimTilesX + aimTilesY * aimTilesY) * 256);
 +            return input;
@@ -4838,7 +5373,7 @@ index 20953e874..a22109e4d 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +723,22 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +713,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -4861,7 +5396,7 @@ index 20953e874..a22109e4d 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +791,25 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +781,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4887,7 +5422,7 @@ index 20953e874..a22109e4d 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +840,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +830,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -4897,7 +5432,7 @@ index 20953e874..a22109e4d 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1167,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1157,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -4912,7 +5447,7 @@ index 20953e874..a22109e4d 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1256,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1246,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -4920,7 +5455,7 @@ index 20953e874..a22109e4d 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1272,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1262,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -4933,7 +5468,7 @@ index 20953e874..a22109e4d 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1409,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1399,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -4949,7 +5484,7 @@ index 20953e874..a22109e4d 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1434,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1424,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
@@ -4962,7 +5497,7 @@ index 20953e874..a22109e4d 100644
              if (CanExecuteMacro())
              {
                  Macro macro = _world.Macros.FindMacro(up, Keyboard.Alt, Keyboard.Ctrl, Keyboard.Shift);
-@@ -1064,6 +1516,20 @@ namespace ClassicUO.Game.Scenes
+@@ -1064,6 +1506,20 @@ namespace ClassicUO.Game.Scenes
                          obj = SelectedObject.LastLeftDownObject as Entity;
                      }
  
@@ -5084,35 +5619,38 @@ index 9d78640b2..9a21a8831 100644
                          if (item.IsMulti)
                          {
 diff --git a/src/ClassicUO.Client/GameController.cs b/src/ClassicUO.Client/GameController.cs
-index 56ae72457..dca22dfad 100644
+index 56ae72457..f9d80e73c 100644
 --- a/src/ClassicUO.Client/GameController.cs
 +++ b/src/ClassicUO.Client/GameController.cs
-@@ -385,6 +385,8 @@ namespace ClassicUO
+@@ -385,6 +385,9 @@ namespace ClassicUO
                  Profiler.ExitContext(Profiler.ProfilerContext.OUT_OF_CONTEXT);
              }
  
 +            MordhuoPerf.UpdateStart();
++            MordhuoDeathWatch.UpdateStart();
 +
              Time.Ticks = (uint)gameTime.TotalGameTime.TotalMilliseconds;
              Time.Delta = (float)gameTime.ElapsedGameTime.TotalSeconds;
  
-@@ -406,6 +408,7 @@ namespace ClassicUO
+@@ -406,6 +409,8 @@ namespace ClassicUO
              }
  
              UIManager.Update();
 +            MordhuoPerf.UpdateEnd();
++            MordhuoDeathWatch.UpdateEnd();
  
              _totalElapsed += gameTime.ElapsedGameTime.TotalMilliseconds;
              _currentFpsTime += gameTime.ElapsedGameTime.TotalMilliseconds;
-@@ -479,6 +482,7 @@ namespace ClassicUO
+@@ -479,6 +484,8 @@ namespace ClassicUO
              }
  
              Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME);
 +            MordhuoPerf.DrawStart();
++            MordhuoDeathWatch.DrawStart();
  
              _totalFrames++;
  
-@@ -516,15 +520,19 @@ namespace ClassicUO
+@@ -516,15 +523,21 @@ namespace ClassicUO
  
              UIManager.Draw(_uoSpriteBatch);
  
@@ -5132,6 +5670,8 @@ index 56ae72457..dca22dfad 100644
  
              Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME);
 +            MordhuoPerf.DrawEnd();
++            MordhuoDeathWatch.DrawEnd();
++            MordhuoDeathWatch.OnFrame(UO.World);
              Profiler.EnterContext(Profiler.ProfilerContext.OUT_OF_CONTEXT);
  
              Plugin.ProcessDrawCmdList(GraphicsDevice);
@@ -5270,10 +5810,20 @@ index c77cdfb9d..7d4241aab 100644
          private readonly byte[] _sendingBuffer = new byte[4096];
          private readonly Huffman _huffman = new Huffman();
 diff --git a/src/ClassicUO.Client/Network/PacketHandlers.cs b/src/ClassicUO.Client/Network/PacketHandlers.cs
-index aa27630c8..db3c7da32 100644
+index aa27630c8..24c50f045 100644
 --- a/src/ClassicUO.Client/Network/PacketHandlers.cs
 +++ b/src/ClassicUO.Client/Network/PacketHandlers.cs
-@@ -294,6 +294,7 @@ namespace ClassicUO.Network
+@@ -143,7 +143,9 @@ namespace ClassicUO.Network
+                 var buffer = new StackDataReader(data);
+                 buffer.Seek(offset);
+ 
++                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                 bufferReader(world, ref buffer);
++                Game.Managers.MordhuoDeathWatch.OnPacket(data[0], started);
+             }
+         }
+ 
+@@ -294,6 +296,7 @@ namespace ClassicUO.Network
              Handler.Add(0xE6, RemoveWaypoint);
              Handler.Add(0xF0, KrriosClientSpecial);
              Handler.Add(0xF1, FreeshardListR);
@@ -5281,7 +5831,7 @@ index aa27630c8..db3c7da32 100644
              Handler.Add(0xF3, UpdateItemSA);
              Handler.Add(0xF5, DisplayMap);
              Handler.Add(0xF6, BoatMoving);
-@@ -1033,6 +1034,11 @@ namespace ClassicUO.Network
+@@ -1033,6 +1036,11 @@ namespace ClassicUO.Network
                  return;
              }
  
@@ -5293,7 +5843,7 @@ index aa27630c8..db3c7da32 100644
              bool updateAbilities = false;
  
              if (entity is Item it)
-@@ -1177,7 +1183,8 @@ namespace ClassicUO.Network
+@@ -1177,7 +1185,8 @@ namespace ClassicUO.Network
  
          private static void DenyWalk(World world, ref StackDataReader p)
          {
@@ -5303,7 +5853,7 @@ index aa27630c8..db3c7da32 100644
              {
                  return;
              }
-@@ -1197,7 +1204,8 @@ namespace ClassicUO.Network
+@@ -1197,7 +1206,8 @@ namespace ClassicUO.Network
  
          private static void ConfirmWalk(World world, ref StackDataReader p)
          {
@@ -5313,7 +5863,7 @@ index aa27630c8..db3c7da32 100644
              {
                  return;
              }
-@@ -2239,6 +2247,10 @@ namespace ClassicUO.Network
+@@ -2239,6 +2249,10 @@ namespace ClassicUO.Network
                  var scene = new GameScene(world);
                  Client.Game.SetScene(scene);
  
@@ -5324,7 +5874,40 @@ index aa27630c8..db3c7da32 100644
                  //GameActions.OpenPaperdoll(world.Player);
                  GameActions.RequestMobileStatus(world, world.Player);
                  NetClient.Socket.Send_OpenChat("");
-@@ -6324,7 +6336,8 @@ namespace ClassicUO.Network
+@@ -2933,18 +2947,11 @@ namespace ClassicUO.Network
+             {
+                 if (oldDead != world.Player.IsDead)
+                 {
+-                    if (world.Player.IsDead)
+-                    {
+-                        // NOTE: This packet causes some weird issue on sphere servers.
+-                        //       When the character dies, this packet trigger a "reset" and
+-                        //       somehow it messes up the packet reading server side
+-                        //NetClient.Socket.Send_DeathScreen();
+-                        world.ChangeSeason(Game.Managers.Season.Desolation, 42);
+-                    }
+-                    else
+-                    {
+-                        world.ChangeSeason(world.OldSeason, world.OldMusicIndex);
+-                    }
++                    // NOTE: Send_DeathScreen causes some weird issue on sphere servers.
++                    //       When the character dies, this packet trigger a "reset" and
++                    //       somehow it messes up the packet reading server side
++                    // MORDHUO: the season swap, optional and timed (MordhuoDeathWatch).
++                    Game.Managers.MordhuoDeathWatch.SwapSeason(world, world.Player.IsDead);
+                 }
+ 
+                 UIManager.GetGump<PaperDollGump>(serial)?.RequestUpdateContents();
+@@ -3722,6 +3729,8 @@ namespace ClassicUO.Network
+                 owner.Serial = serial;
+             }
+ 
++            owner.ClearMordhuoForDeath();
++
+             if (SerialHelper.IsValid(corpseSerial))
+             {
+                 world.CorpseManager.Add(corpseSerial, serial, owner.Direction, running != 0);
+@@ -6324,7 +6333,8 @@ namespace ClassicUO.Network
              {
                  graphic += graphic_inc;
  
@@ -5334,7 +5917,7 @@ index aa27630c8..db3c7da32 100644
                  {
                      Direction cleaned_dir = direction & Direction.Up;
                      bool isrun = (direction & Direction.Running) != 0;
-@@ -6415,6 +6428,9 @@ namespace ClassicUO.Network
+@@ -6415,6 +6425,9 @@ namespace ClassicUO.Network
              }
          }
  
@@ -5344,7 +5927,7 @@ index aa27630c8..db3c7da32 100644
          private static void UpdatePlayer(
              World world,
              uint serial,
-@@ -6431,6 +6447,37 @@ namespace ClassicUO.Network
+@@ -6431,6 +6444,37 @@ namespace ClassicUO.Network
          {
              if (serial == world.Player)
              {

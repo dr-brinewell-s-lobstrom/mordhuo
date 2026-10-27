@@ -14,15 +14,16 @@ public struct MovementState
     /// <summary>UO direction 0-7 the sprite faces.</summary>
     public int Facing;
 
-    /// <summary>Ticks of dodge still to run (0: not dodging), then ticks before another may start.</summary>
-    public int DodgeTicks;
+    /// <summary>Ticks of a jump still in the air (0: on the ground), then ticks before another may start.</summary>
+    public int JumpTicks;
 
-    public int DodgeCooldown;
+    public int JumpCooldown;
 
-    /// <summary>The dodge's direction, tile space, length Fixed.DirUnit.</summary>
-    public short DodgeDirX;
+    /// <summary>The air time of the jump under way, in ticks (on foot and mounted differ): how far through it is.</summary>
+    public int JumpLength;
 
-    public short DodgeDirY;
+    /// <summary>In the air: no steering, no friction, and no other body is met.</summary>
+    public bool Airborne => JumpTicks > 0;
 
     /// <summary>A ridden mount's heading (binary angle, Fixed.FullTurn), valid while HasHeading.</summary>
     public int Heading;
@@ -84,11 +85,11 @@ public struct MovementInput
     /// <summary>An attack is winding up or releasing: speed is capped at a share of walk speed, no sprint.</summary>
     public bool Attacking;
 
-    /// <summary>Start a dodge this tick, along DirX/DirY (ignored without a direction, mid-dodge or in cooldown).</summary>
-    public bool Dodge;
+    /// <summary>Take off this tick (ignored in the air, in the cooldown, or a mount stopped by a crash).</summary>
+    public bool Jump;
 
     /// <summary>
-    ///     Riding: speeds and acceleration scale by the mount modifier, and no dodge. Not sent: each
+    ///     Riding: speeds and acceleration scale by the mount modifier, and a jump is the mount's. Not sent: each
     ///     host sets it from the mobile's own mount (the server never takes the client's word).
     /// </summary>
     public bool Mounted;
@@ -165,8 +166,8 @@ public struct StepResult
 
     public bool Blocked;
 
-    /// <summary>A dodge started this tick (the host charges its stamina).</summary>
-    public bool DodgeStarted;
+    /// <summary>A jump took off this tick (the host charges its stamina and tells observers).</summary>
+    public bool JumpStarted;
 
     /// <summary>A mount ran into something at a gallop this tick (the host rears it and makes it neigh).</summary>
     public bool MountCrashStarted;

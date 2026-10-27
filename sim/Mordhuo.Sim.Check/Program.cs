@@ -35,13 +35,15 @@ Check("an overlap is eased apart at a nudge, not sprung", OverlapNudge());
 Check("two bodies standing on one point come apart", SamePointSeparates());
 Check("moving, facing ignores the aim", FacingMovingIgnoresAim());
 Check("face-aim holds facing while backpedalling", FacingAimWhileBackpedal());
-Report("dodge from rest", DodgeReport());
-Check("a dodge covers its distance, then stops", DodgeDistance());
-Check("no second dodge until the cooldown ends", DodgeCooldown());
-Check("a wall stops a dodge at the tile edge", DodgeWall());
+Report("jump on foot / mounted", JumpReport());
+Check("a jump from a run passes over a body standing in the way", JumpOverBody());
+Check("in the air nothing steers or slows: the take-off's velocity is kept to the landing", JumpKeepsMomentum());
+Check("no second jump until the landing's cooldown ends", JumpCooldown());
+Check("a wall still stops a jump at the tile edge", JumpWall());
 Report("mounted walk / run", $"{MountedTop(false):F2} / {MountedTop(true):F2} tiles/s");
 Check("mounted: walk 5 and run 10 tiles/s (UO: 200 and 100 ms a tile)", MountedSpeeds());
-Check("mounted: no dodge", MountedNoDodge());
+Check("mounted: a jump stays in the air MountJumpTicks", MountedJump());
+Check("mounted: a jump asked standing still rears instead", MountedStandingJumpRears());
 Check("turn cap: 180 degrees at 250/s takes 0.72 s", Math.Abs(TurnCapTicks(250) / (double)Fixed.TicksPerSecond - 0.72) < 0.02);
 Report("mounted walk to gallop (5 to 9.9 tiles/s)", MountedSprintReport());
 Check("mounted: walk to gallop takes about 2 s", Math.Abs(MountedSprintSeconds() - 2.0) < 0.15);
@@ -397,33 +399,100 @@ void Check(string name, bool ok)
     }
 }
 
-// From rest, one tick asks for a dodge east; no input after. Returns the distance covered.
-long DodgeEast(IStepProvider provider, out MovementState end, out int startedCount, int ticks)
+// Running east at a body two tiles ahead, a jump asked for when it is a tile away. Returns how far east
+// the mover got and whether it ever stood inside the body.
+long JumpAtBody(bool jump, out bool overlapped)
 {
     var s = MovementState.AtTile(100, 100, 0, 2);
     var start = s.X;
-    startedCount = 0;
+    BodyCircle[] other = [new BodyCircle { X = Fixed.TileCenter(102), Y = Fixed.TileCenter(100) }];
+    overlapped = false;
 
-    for (var i = 0; i < ticks; i++)
+    for (var i = 0; i < T(60); i++)
     {
-        var input = i == 0 ? MovementInput.FromVector(1, 0, false) : default;
-        input.Dodge = i == 0;
-
-        if (MovementSim.Step(ref s, input, p, provider).DodgeStarted)
-        {
-            startedCount++;
-        }
+        var input = MovementInput.FromVector(1, 0, true);
+        input.Jump = jump && other[0].X - s.X <= Fixed.One && !s.Airborne;
+        MovementSim.Step(ref s, input, p, open, other);
+        overlapped |= Fixed.Length(s.X - other[0].X, s.Y - other[0].Y) < p.BodyDistance / 2;
     }
 
-    end = s;
     return s.X - start;
 }
 
-string DodgeReport()
+string JumpReport() =>
+    $"{p.JumpTicks / (double)Fixed.TicksPerSecond:F3} s / {p.MountJumpTicks / (double)Fixed.TicksPerSecond:F3} s in the air, " +
+    $"cooldown {p.JumpCooldownTicks / (double)Fixed.TicksPerSecond:F2} s";
+
+bool JumpOverBody()
 {
-    var distance = DodgeEast(open, out _, out _, p.DodgeTicks);
-    return $"{Tiles(distance):F2} tiles in {p.DodgeTicks / (double)Fixed.TicksPerSecond:F3} s, " +
-           $"peak {TilesPerSecond(p.DodgeStartSpeed):F2} tiles/s, cooldown {p.DodgeCooldownTicks / (double)Fixed.TicksPerSecond:F2} s";
+    var blocked = JumpAtBody(false, out _);
+    var jumped = JumpAtBody(true, out var overlapped);
+    return overlapped && Tiles(jumped) > Tiles(blocked) + 1.0;
+}
+
+bool JumpKeepsMomentum()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+
+    // Up to a run, then a jump with the stick let go and pulled back: neither may change the speed.
+    for (var i = 0; i < T(45); i++)
+    {
+        MovementSim.Step(ref s, MovementInput.FromVector(1, 0, true), p, open);
+    }
+
+    var ask = MovementInput.FromVector(1, 0, true);
+    ask.Jump = true;
+    MovementSim.Step(ref s, ask, p, open);
+    var takeoff = s.VX;
+
+    while (s.Airborne)
+    {
+        MovementSim.Step(ref s, MovementInput.FromVector(-1, 0, false), p, open);
+
+        if (s.Airborne && s.VX != takeoff)
+        {
+            return false;
+        }
+    }
+
+    // Back on the ground, the pull back brakes it at once.
+    MovementSim.Step(ref s, MovementInput.FromVector(-1, 0, false), p, open);
+    return takeoff > 0 && s.VX < takeoff;
+}
+
+bool JumpCooldown()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var ask = default(MovementInput);
+    ask.Jump = true;
+    var starts = 0;
+
+    // Asking every tick: one jump, then nothing until it has landed and the cooldown has run out.
+    for (var i = 0; i < p.JumpTicks + p.JumpCooldownTicks; i++)
+    {
+        if (MovementSim.Step(ref s, ask, p, open).JumpStarted)
+        {
+            starts++;
+        }
+    }
+
+    var again = MovementSim.Step(ref s, ask, p, open).JumpStarted;
+    return starts == 1 && again;
+}
+
+bool JumpWall()
+{
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var wall = new WallAtX(101);
+
+    for (var i = 0; i < T(30); i++)
+    {
+        var input = MovementInput.FromVector(1, 0, true);
+        input.Jump = i == 10;
+        MovementSim.Step(ref s, input, p, wall);
+    }
+
+    return s.TileX == 100 && s.X == ((long)101 << Fixed.Shift) - 1;
 }
 
 double MountedTop(bool run)
@@ -709,45 +778,30 @@ bool MountedShortCrash()
     return false;
 }
 
-bool MountedNoDodge()
+bool MountedJump()
 {
     var s = MovementState.AtTile(100, 100, 0, 2);
     var ask = MovementInput.FromVector(1, 0, false);
-    ask.Dodge = true;
     ask.Mounted = true;
-    return !MovementSim.Step(ref s, ask, p, open).DodgeStarted;
-}
 
-bool DodgeDistance()
-{
-    var distance = DodgeEast(open, out var end, out var started, p.DodgeTicks + 30);
-    return started == 1 && Math.Abs(Tiles(distance) - 1.0) < 0.05 && end.VX == 0 && end.DodgeTicks == 0;
-}
-
-bool DodgeCooldown()
-{
-    var s = MovementState.AtTile(100, 100, 0, 2);
-    var ask = MovementInput.FromVector(1, 0, false);
-    ask.Dodge = true;
-    var starts = 0;
-
-    // Asking every tick: one dodge, then nothing until the cooldown has run out.
-    for (var i = 0; i < p.DodgeTicks + p.DodgeCooldownTicks; i++)
+    for (var i = 0; i < T(10); i++)
     {
-        if (MovementSim.Step(ref s, ask, p, open).DodgeStarted)
-        {
-            starts++;
-        }
+        MovementSim.Step(ref s, ask, p, open);
     }
 
-    var again = MovementSim.Step(ref s, ask, p, open).DodgeStarted;
-    return starts == 1 && again;
+    ask.Jump = true;
+    var started = MovementSim.Step(ref s, ask, p, open).JumpStarted;
+    return started && s.JumpLength == p.MountJumpTicks && p.MountJumpTicks > p.JumpTicks;
 }
 
-bool DodgeWall()
+bool MountedStandingJumpRears()
 {
-    DodgeEast(new WallAtX(101), out var end, out _, p.DodgeTicks + 10);
-    return end.TileX == 100 && end.X == ((long)101 << Fixed.Shift) - 1 && end.VX == 0;
+    var s = MovementState.AtTile(100, 100, 0, 2);
+    var ask = MovementInput.FromVector(1, 0, false);
+    ask.Jump = true;
+    ask.Mounted = true;
+    var r = MovementSim.Step(ref s, ask, p, open);
+    return r.MountCrashStarted && !r.JumpStarted && !s.Airborne && s.CrashTicks > 0 && s.VX == 0;
 }
 
 // Aimed shots (Ballistics, MORDHUO.md 4.29) against Britain's west bank's south face as the map has it:

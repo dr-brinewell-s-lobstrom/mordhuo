@@ -16,7 +16,7 @@ public static class Protocol
 
     /// <summary>
     ///     Client → server: [u16 seq][i16 dirX][i16 dirY][u8 flags: bit0 run, bit1 face aim, bit2 crouch,
-    ///     bit3 attacking]
+    ///     bit3 attacking, bit4 jump, bit5 aim on a body]
     ///     [i16 aimX][i16 aimY][u16 aim distance, 1/256 tile][i8 aim z: the world Z of the aim point, a
     ///     body's feet or the surface under the cursor]. One per client tick. The distance and the aim z
     ///     are later additions: a server reads each only when present.
@@ -151,6 +151,14 @@ public static class Protocol
     /// </summary>
     public const byte Zones = 0x87;
 
+    /// <summary>
+    ///     Server → client, to the other MORDHUO players who can see the jumper, when a jump takes off:
+    ///     [u32 serial][u32 server tick of the take-off][u8 ticks in the air]. Its progress at a tick T is
+    ///     (T - take-off + 1) / air ticks, as the jumper's own state counts it; the client draws the height.
+    ///     The jumper's own client has it from its snapshots. Added within protocol 6: an older client ignores it.
+    /// </summary>
+    public const byte Jump = 0x88;
+
     public const int ZoneEntryLength = 4 + 4 + 4 + 1 + 2 + 2 + 2 + 2 + 2 + 1 + 1;
 
     /// <summary>The blade can hit on this tick (an overhead outside its hitting span is drawn but not live).</summary>
@@ -199,7 +207,9 @@ public static class Protocol
     /// <summary>
     ///     Server → client: [u32 serial][u8 flags: bit0 teleport, bit1 moving (has movement input),
     ///     bit2 crouch][u16 ack seq][u32 server tick]
-    ///     [i64 x][i64 y][i8 z][i32 vx][i32 vy][u8 facing]. Ack seq is the last input applied
+    ///     [i64 x][i64 y][i8 z][i32 vx][i32 vy][u8 facing], then appended [u8 jump ticks left][u8 jump
+    ///     cooldown][i16 jump length, ticks][i16 0] (the retired dodge's place)[u16 heading][u8 has heading]
+    ///     [u8 crash ticks]. Ack seq is the last input applied
     ///     (owner only; 0 for other mobiles). Since protocol 6 the owner's own; other mobiles come in
     ///     ObserverBatch, unless the server runs without batches.
     /// </summary>
@@ -233,7 +243,8 @@ public static class Protocol
     public const byte FlagFaceAim = 0x02;
     public const byte FlagCrouch = 0x04;
     public const byte FlagAttacking = 0x08;
-    public const byte FlagDodge = 0x10;
+    /// <summary>Take off (Space). The retired dodge's bit: a client from before the jump asked for a dodge with it.</summary>
+    public const byte FlagJump = 0x10;
 
     /// <summary>The aim points at a body (the mobile under the cursor), not the ground: shots go for centre mass.</summary>
     public const byte FlagAimBody = 0x20;
