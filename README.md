@@ -283,8 +283,16 @@ with GTUO on, walk into town.
   an item or two from your pack (never what you wear, nor anything in a bag), and run;
   witnesses chase them. Half carry a weapon of their trade; what they carry is lootable. Every spell
   works on them, fields and paralysis included.
+- **The Chronicle.** Every player carries The Britain Chronicle, and the criers by the two banks hand it out
+  and cry its headlines. What happens in town is printed the moment it happens, if anyone saw it: murders,
+  riots, a lord struck down, a daemon summoned, a tax set, folded into running stories. Townsfolk read it
+  edition by edition, eight a day, and pass it on in their chats, so word goes round over an hour or two,
+  reaches some and not others, and is told as hearsay they may doubt. A murder heard of costs the murderer a
+  little in everyone's eyes; one who saw it holds it until you die. Killing someone who set on you is
+  self-defence, never murder.
 - **Thrones.** Hold Lord British's throne room for a minute and set a tax on all vendor trade, paid
-  to your bank; Lord Blackthorn's takes a cut of every mugging. The town talks of whoever holds them.
+  to your bank; Lord Blackthorn's takes a cut of every mugging. The town talks of whoever holds them,
+  and each townsperson feels the tax by their trade: a merchant resents a high one, a beggar hardly notices.
 
 **Voices** are optional. Without them, townsfolk answer from their scripted lines. With them, a
 small model answers every conversation live, in under a second on a mid-range GPU:
