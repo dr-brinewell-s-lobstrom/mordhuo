@@ -17,9 +17,9 @@ namespace Server.Gtuo;
 /// </summary>
 public static partial class Walkers
 {
-    private static bool ByCulprit(string kind) => kind is "murder" or "horror" or "beast" or "prank" or "tax";
+    private static bool ByCulprit(string kind) => kind is "murder" or "horror" or "beast" or "prank" or "tax" or "cut";
 
-    private static bool Foldable(string kind) => kind is "murder" or "killed" or "death" or "horror" or "beast" or "prank" or "tax";
+    private static bool Foldable(string kind) => kind is "murder" or "killed" or "death" or "horror" or "beast" or "prank" or "tax" or "cut";
 
     // The story this event belongs to, if one is running.
     private static ChronicleEntry StoryFor(string kind, Mobile about, Point3D? at)
@@ -133,13 +133,16 @@ public static partial class Walkers
         var span = StorySpan(e);
         var who = e.Culprit;
         var names = MemberNames(e.Members);
+        var killers = Killers(e);
+        var oneKiller = e.Members.Select(m => m.By).Distinct().Count() == 1 && !string.IsNullOrEmpty(e.Members[0].By) ? e.Members[0].By : null;
 
         return e.Kind switch
         {
-            "killed" when n >= 3 => $"A riot{place}{span}: {n} dead, {names}.",
-            "killed" => $"{names} were killed in a brawl{place}.",
-            "death" when n >= 3 => $"A battle{place}{span}: {names} struck down.",
-            "death" => $"{names} were struck down{place}.",
+            "killed" when n >= 3 => $"A riot{place}{span}: {n} dead, {names}{killers}.",
+            "killed" when oneKiller != null => $"{names} were killed by {oneKiller}{place}.",
+            "killed" => $"{names} were killed in a brawl{place}{killers}.",
+            "death" when n >= 3 => $"A battle{place}{span}: {names} struck down{killers}.",
+            "death" => $"{names} were struck down{place}{killers}.",
             "murder" when n >= 3 => $"A string of murders{place}{span}: {who} has killed {names}.",
             "murder" => $"{who} murdered {names}{place}.",
             "horror" => $"{who} has summoned {(n >= 3 ? "one monster after another" : "monsters")} in the street{place}{span}, {n} times now: {names}.",
@@ -147,8 +150,25 @@ public static partial class Walkers
             "prank" when n >= 3 => $"That loon {who} keeps setting {e.Detail ?? "beasts"} on folk{place}: {names}.",
             "prank" => $"{who} set {e.Detail ?? "a beast"} on {names}{place}.",
             "tax" => $"{who} has changed the tax {n} times{span}; it now stands at {e.Members[^1].Name}.",
+            "cut" => $"{who} has changed the muggers' cut {n} times{span}; it now stands at {e.Members[^1].Name}.",
             _ => e.Text
         };
+    }
+
+    // The players among a story's killers, by how many each killed ("; Test killed 3 of them"): a riot or a brawl
+    // doesn't hide who was in it (Captain's session, 2026-10-28: "Kalare and Aydee were killed in a brawl", both by him).
+    private static string Killers(ChronicleEntry e)
+    {
+        var players = e.Members.Where(m => m.ByPlayer && !string.IsNullOrEmpty(m.By)).GroupBy(m => m.By)
+            .Select(g => (Name: g.Key, Count: g.Count())).OrderByDescending(g => g.Count).ToList();
+
+        if (players.Count == 0)
+        {
+            return "";
+        }
+
+        var told = players.Take(3).Select(p => $"{p.Name} killed {(p.Count == 1 ? "one" : p.Count.ToString())} of them");
+        return "; " + string.Join(", ", told);
     }
 
     // An event added to its story: members, witnesses, weight and regard grow with it, and the headline is written again.
@@ -179,6 +199,11 @@ public static partial class Walkers
 public sealed class ChronicleMember
 {
     public string Name { get; set; }
+
+    /// <summary>Who did it, for deaths: the killer's name (a player's, ByPlayer), or a beast's as its master's.</summary>
+    public string By { get; set; }
+
+    public bool ByPlayer { get; set; }
     public DateTime When { get; set; }
     public int X { get; set; }
     public int Y { get; set; }

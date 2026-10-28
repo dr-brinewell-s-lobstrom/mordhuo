@@ -445,25 +445,33 @@ class Panel:
             br = BODY_RADIUS * scale
             colour = COLOURS.get(s.get("phase"), "#c0c0c0")
 
-            # A couch's damage cone on the mount's heading: slices shaded by their share of the damage
-            # (full on the centre line, couchEdge at the edge), outlined once lowered, filled when held.
+            # A couch's corridor on the mount's heading, out to its reach, couchHalfWidth either side: strips shaded
+            # by their share of the damage (full on the centre line, couchEdge at the edge), outlined once lowered,
+            # filled when held.
             if "couchx" in s:
                 reach = s.get("couchReach", s["reachFull"]) * scale
-                hx, hy = vector(s["couchx"], s["couchy"], 1)
-                heading = math.degrees(math.atan2(-hy, hx))
-                cone = s["couchCone"]
-                slices = 9
+                fx, fy = vector(s["couchx"], s["couchy"], 1)
+                fn = math.hypot(fx, fy) or 1
+                fx, fy = fx / fn, fy / fn
+                sx, sy = -fy, fx  # the screen view is the world turned 45 degrees and scaled evenly
+                half = s.get("couchHalfWidth", 0.55) * scale
+                strips = 9
                 held = s.get("phase") == "Couched"
 
-                for i in range(slices):
-                    off = abs((i + 0.5) / slices * 2 - 1)  # 0 on the centre line, 1 at the edge
+                for i in range(strips):
+                    a0 = (i / strips * 2 - 1) * half
+                    a1 = ((i + 1) / strips * 2 - 1) * half
+                    off = abs((i + 0.5) / strips * 2 - 1)  # 0 on the centre line, 1 at the edge
                     share = 1 - (1 - s["couchEdge"]) * off
                     level = int(60 + 150 * share) if held else int(40 + 60 * share)
-                    c.create_arc(x - reach, y - reach, x + reach, y + reach, start=heading - cone / 2 + i * cone / slices,
-                                 extent=cone / slices, fill=f"#{level:02x}{level // 3:02x}10", outline="")
+                    pts = [x + sx * a0, y + sy * a0, x + sx * a1, y + sy * a1,
+                           x + sx * a1 + fx * reach, y + sy * a1 + fy * reach, x + sx * a0 + fx * reach, y + sy * a0 + fy * reach]
+                    c.create_polygon(*pts, fill=f"#{level:02x}{level // 3:02x}10", outline="")
 
-                c.create_arc(x - reach, y - reach, x + reach, y + reach, start=heading - cone / 2, extent=cone,
-                             style="arc", outline="#e0b050" if held else "#806030")
+                c.create_polygon(x - sx * half, y - sy * half, x + sx * half, y + sy * half,
+                                 x + sx * half + fx * reach, y + sy * half + fy * reach,
+                                 x - sx * half + fx * reach, y - sy * half + fy * reach,
+                                 fill="", outline="#e0b050" if held else "#806030")
                 tip = vector(s["couchx"], s["couchy"], reach + 10)
                 c.create_text(x + tip[0], y + tip[1],
                               text=f"{s['couchCentre']} / {s['couchEdgeDmg']}\n{s['couchSpeed']:.0%}",

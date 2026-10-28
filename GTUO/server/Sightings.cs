@@ -103,14 +103,16 @@ public static partial class Walkers
 
         var place = PlaceNear(at.Location, 8) is { } near ? " " + near : "";
 
-        if (killer is PlayerMobile pm && !victim.Criminal && !Muggers.IsMugger(victim))
+        // Killed by the one it attacked is self-defence (Fights' rule), a killing, not a murder.
+        if (killer is PlayerMobile pm && !victim.Criminal && !Muggers.IsMugger(victim) && !Started(victim, pm))
         {
-            Chronicle("murder", $"{pm.Name} murdered {victim.Name}{place}.", pm, 2, -D.ChronicleMurderRegard, at, subject: victim.Name);
+            Chronicle("murder", $"{pm.Name} murdered {victim.Name}{place}.", pm, 2, -D.ChronicleMurderRegard, at, subject: victim.Name, by: pm);
         }
         else
         {
             var by = killer is null || killer.Deleted ? "" : $" by {(MasterOf(killer) is { } m ? $"{m.Name}'s {Bare(KindOf(killer))}" : killer.Name)}";
-            Chronicle("killed", $"{victim.Name} was killed{by} in the street{place}.", null, 1, 0, at, subject: victim.Name);
+            Chronicle("killed", $"{victim.Name} was killed{by} in the street{place}.", null, 1, 0, at, subject: victim.Name,
+                by: killer is { Deleted: false } ? killer : null);
         }
     }
 
@@ -123,7 +125,8 @@ public static partial class Walkers
         Chronicle("death", ruler
                 ? $"{(pm.Female ? "Lady" : "Lord")} {pm.Name}, ruler of Britain, was struck down{by} in the street{place}."
                 : $"{pm.Name} was struck down{by} in the street{place}.",
-            pm, ruler ? 2 : 1, 0, pm, subject: ruler ? $"{(pm.Female ? "Lady" : "Lord")} {pm.Name}" : pm.Name);
+            pm, ruler ? 2 : 1, 0, pm, subject: ruler ? $"{(pm.Female ? "Lady" : "Lord")} {pm.Name}" : pm.Name,
+            by: pm.LastKiller is { Deleted: false } lk && lk != pm ? lk : null);
     }
 
     // ------------------------------------------------------------------ ghosts

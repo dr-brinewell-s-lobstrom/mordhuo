@@ -11,7 +11,10 @@ namespace Server.Gtuo;
 ///     The Chronicle (Ruling 37, GTUO.md 9.3): a newspaper nobody reads whole. What happens in town worth telling is
 ///     entered as it happens, written from the event, never from what the model said: murders, deaths, a summoned
 ///     horror, a beast set on someone, a cow set on another, thrones taken, taxes set. Those who saw it know it already
-///     (their memories). From one day/night cycle on (ChronicleDelayMinutes, a UO day being two hours), each townsperson
+///     (their memories). Players read it at once, in the paper and from the criers; townsfolk take it in edition by
+///     edition, ChronicleEditionsPerDay (8) a UO day (ChronicleDayMinutes, two hours: every 15 minutes), so word goes
+///     round the town over an hour or two, not all at once (Captain, 2026-10-28: "avoiding the appearance that
+///     everyone knows everything instantly like telepathy"). At each edition each townsperson
 ///     out takes in each entry once, at a chance by their curiosity (1 to 5) and the entry's weight, and what they take
 ///     in is put to the model as hearsay ("You heard yesterday that..."), so they can doubt it; a murder heard of lowers
 ///     what they think of the murderer a little. Townsfolk stopped for a chat pass on one piece of news now and then.
@@ -79,7 +82,7 @@ public static partial class Walkers
     ///     that fits a story already running is folded into it (Editor.cs).
     /// </summary>
     internal static void Chronicle(string kind, string text, Mobile about, int weight, int regard, IEntity at, bool proclaimed = false,
-        string subject = null, string detail = null)
+        string subject = null, string detail = null, Mobile by = null)
     {
         if (!D.ChronicleEnabled || string.IsNullOrEmpty(text))
         {
@@ -106,10 +109,15 @@ public static partial class Walkers
 
         if (!proclaimed && witnesses.Count == 0)
         {
+            logger.Information("GTUO: chronicle: not entered, nobody saw it: {Text}", text);
             return;
         }
 
-        var member = new ChronicleMember { Name = subject, When = Core.Now, X = where?.X ?? 0, Y = where?.Y ?? 0 };
+        var member = new ChronicleMember
+        {
+            Name = subject, When = Core.Now, X = where?.X ?? 0, Y = where?.Y ?? 0, By = ByName(by),
+            ByPlayer = by is PlayerMobile || MasterOf(by) != null
+        };
 
         if (StoryFor(kind, about, where) is { } story)
         {
@@ -134,6 +142,10 @@ public static partial class Walkers
         _chronicleDirty = true;
         logger.Information("GTUO: chronicle ({Kind}, weight {Weight}): {Text} ({Witnesses} saw it)", kind, weight, text, e.Witnesses.Count);
     }
+
+    // A killer as the Chronicle names them: a beast by its master ("Bruno's dragon").
+    private static string ByName(Mobile by) =>
+        by == null || by.Deleted ? null : MasterOf(by) is { } m ? $"{m.Name}'s {Bare(KindOf(by))}" : by.Name;
 
     /// <summary>A witness paid off by the doer (Influence): struck from what the doer did, so they don't spread it.</summary>
     internal static void ChronicleSilence(string personId, PlayerMobile payer)
@@ -204,10 +216,9 @@ public static partial class Walkers
             return;
         }
 
-        var delay = TimeSpan.FromMinutes(D.ChronicleDelayMinutes);
-
-        // A day of Britannia, as the Chronicle counts its chances: the delay, a day/night cycle as shipped.
-        var day = TimeSpan.FromMinutes(Math.Max(1, D.ChronicleDelayMinutes));
+        // An edition: a UO day's share (ChronicleEditionsPerDay of ChronicleDayMinutes), 15 minutes as shipped.
+        var perDay = Math.Max(1, D.ChronicleEditionsPerDay);
+        var edition = TimeSpan.FromMinutes(Math.Max(1, D.ChronicleDayMinutes) / (double)perDay);
 
         foreach (var w in _walkers)
         {
@@ -231,41 +242,42 @@ public static partial class Walkers
 
             foreach (var e in entries)
             {
-                if (e.Hushed || at - e.When < delay || s.News?.Contains(e.Id) == true)
+                if (e.Hushed || s.News?.Contains(e.Id) == true)
                 {
                     continue;
                 }
 
-                // A chance each day the entry has been news and they haven't looked (Captain, 2026-10-27: "NPCs whom
-                // haven't spawned in an hour or a day would accumulate a variety of gossip from other NPCs during that
-                // time off"): one back after three days has had three days' chances. A witness never looks (MaxValue).
-                var from = s.Looked != null && s.Looked.TryGetValue(e.Id, out var last) ? last : e.When + delay - day;
-                var days = from == DateTime.MaxValue ? 0 : (int)((at - from).Ticks / day.Ticks);
+                // A chance at each edition since the entry was written and they last looked (Captain, 2026-10-27:
+                // "NPCs whom haven't spawned in an hour or a day would accumulate a variety of gossip from other NPCs
+                // during that time off"): one back after a day has had its eight editions' chances. The first comes
+                // at the first edition after it. A witness never looks (MaxValue).
+                var from = s.Looked != null && s.Looked.TryGetValue(e.Id, out var last) ? last : e.When;
+                var editions = from == DateTime.MaxValue ? 0 : (int)((at - from).Ticks / edition.Ticks);
 
-                if (days < 1)
+                if (editions < 1)
                 {
                     continue;
                 }
 
-                (s.Looked ??= [])[e.Id] = from + TimeSpan.FromTicks(day.Ticks * days);
+                (s.Looked ??= [])[e.Id] = from + TimeSpan.FromTicks(edition.Ticks * editions);
                 _peopleDirty = true;
 
                 var chance = Math.Clamp(
                     (D.ChronicleReadBase + D.ChronicleReadPerCuriosity * curiosity) * (e.Weight >= 2 ? D.ChronicleSignificantRead : 1), 0, 0.95);
 
-                // Fresh news is read and repeated; old news less each day (ChronicleFreshness), so a cow set on someone
-                // a week ago isn't known to the whole town by the time anyone comes back.
-                var first = (int)Math.Round((from - (e.When + delay)).Ticks / (double)day.Ticks) + 1;
+                // Fresh news is read and repeated; old news less each UO day (ChronicleFreshness), so a cow set on
+                // someone a week ago isn't known to the whole town by the time anyone comes back.
+                var first = (int)Math.Round((from - e.When).Ticks / (double)edition.Ticks);
                 var missed = 1.0;
 
-                for (var k = Math.Max(0, first); k < first + Math.Min(days, 60); k++)
+                for (var k = Math.Max(0, first); k < first + Math.Min(editions, 60 * perDay); k++)
                 {
-                    missed *= 1 - chance * Math.Pow(D.ChronicleFreshness, k);
+                    missed *= 1 - chance * Math.Pow(D.ChronicleFreshness, k / perDay);
                 }
 
                 if (Utility.RandomDouble() < 1 - missed)
                 {
-                    Hears(w, s, e, days > 1 ? $"the talk of {days} days" : "the news");
+                    Hears(w, s, e, editions > perDay ? $"the talk of {editions / perDay} days" : "the news");
                 }
             }
         }
@@ -356,7 +368,7 @@ public static partial class Walkers
     // In days and nights of Britannia (two hours each), as townsfolk count them.
     private static string NewsAgo(DateTime when)
     {
-        var days = (Core.Now - when).TotalHours / 2;
+        var days = (Core.Now - when).TotalMinutes / Math.Max(1, D.ChronicleDayMinutes);
 
         return days < 1 ? "today" : days < 2 ? "yesterday" : days < 4 ? "a couple of days ago" : "some days ago";
     }

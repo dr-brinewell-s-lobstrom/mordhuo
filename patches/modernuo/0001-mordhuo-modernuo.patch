@@ -1,10 +1,10 @@
-From 996ce5ad110adbd447285838e685ad44a6bf2469 Mon Sep 17 00:00:00 2001
+From c96c0b0a22cd5e6aae08f3db478337723d9f1a85 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 27 Oct 2026 23:37:35 -0700
+Date: Wed, 28 Oct 2026 08:37:35 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 161 commits on the mordhuo branch.
+Squashed from 164 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -60,13 +60,13 @@ Squashed from 161 commits on the mordhuo branch.
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
- .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1244 +
+ .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1277 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4468 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4524 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   360 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   813 +
- .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   182 +
+ .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   191 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   223 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
@@ -100,7 +100,7 @@ Squashed from 161 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 94 files changed, 88644 insertions(+), 64 deletions(-)
+ 94 files changed, 88742 insertions(+), 64 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -77676,10 +77676,10 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..43c0fe66f
+index 000000000..2d6814de6
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
-@@ -0,0 +1,1244 @@
+@@ -0,0 +1,1277 @@
 +using System.Collections.Generic;
 +using System.IO;
 +using Mordhuo.Sim;
@@ -78367,20 +78367,24 @@ index 000000000..43c0fe66f
 +    /// <summary>
 +    ///     Couching (F, mounted at CouchMinSpeedShare of the mount's full gallop or faster, a CouchWeapons
 +    ///     weapon): the weapon is lowered over CouchLowerMs, then held out forward, its point striking whoever
-+    ///     comes within its reach inside CouchConeDegrees of the horse's heading, once (CouchDamageMultiplier),
-+    ///     a rider knocked from the saddle besides. Held
-+    ///     until it strikes, the mount falls below CouchMinSpeedShare again, or F; the mount turns
-+    ///     MountCouchTurnFactor slower meanwhile (movement.json).
++    ///     comes within its reach inside the corridor ahead of the horse (CouchHalfWidthTiles), each once
++    ///     (CouchDamageMultiplier), a rider knocked from the saddle besides. Held through its hits, each slowing
++    ///     the mount by CouchHitSlowShare, until the mount falls below CouchMinSpeedShare again, the point is
++    ///     parried, or F; the mount turns MountCouchTurnFactor slower meanwhile (movement.json).
 +    /// </summary>
 +    public bool CouchEnabled { get; set; } = true;
 +
 +    /// <summary>
-+    ///     The couched point's cone, centred on the mount's heading (its continuous direction of travel, not
-+    ///     the 8 drawn facings). No side: a couch strikes ahead, and the squarer the meeting the harder, as
-+    ///     billiard balls (Captain, 2026-10-13): full damage on the centre line, falling
-+    ///     linearly with the angle off the nose to CouchConeEdgeShare of the damage (before armor) at the edge.
++    ///     The couched point's corridor: ahead along the mount's heading (its continuous direction of travel, not
++    ///     the 8 drawn facings), out to the couched reach, CouchHalfWidthTiles either side of the line, measured to
++    ///     the target's centre. A corridor, not a cone: a cone narrows toward the rider, so a target half a tile
++    ///     off the line was in it for a tick or none and the horse's body trampled it instead (Captain, 2026-10-28:
++    ///     "head-on hits to NPCs trigger trample more often than a lance hit"; trample's corridor is the two
++    ///     bodies' 0.79 tiles). No side: the squarer the meeting the harder, as billiard balls (Captain,
++    ///     2026-10-13): full damage on the centre line, falling linearly with the offset to CouchConeEdgeShare of
++    ///     the damage (before armor) at the corridor's edge.
 +    /// </summary>
-+    public int CouchConeDegrees { get; set; } = 30;
++    public double CouchHalfWidthTiles { get; set; } = 0.55;
 +
 +    /// <summary>
 +    ///     A weapon's couched reach times this, by UO class: the carrot's 25 % more, though it makes no sense
@@ -78390,7 +78394,23 @@ index 000000000..43c0fe66f
 +
 +    public double CouchConeEdgeShare { get; set; } = 0.5;
 +
-+    public double CouchMinSpeedShare { get; set; } = 0.70;
++    /// <summary>
++    ///     The speed a couch needs, as a share of the mount's full gallop, to lower and to stay held; and the
++    ///     speed its point needs to strike (CouchHitMinSpeedShare): between them the weapon is held couched but
++    ///     strikes nothing, and a body met is trampled (Captain, 2026-10-28: "make couchable at 50%, hits occur at
++    ///     60% ... chaining up to 8 lance hits"; the view's distance and the horse's speed made it hard to couch).
++    /// </summary>
++    public double CouchMinSpeedShare { get; set; } = 0.50;
++
++    public double CouchHitMinSpeedShare { get; set; } = 0.60;
++
++    /// <summary>
++    ///     A couched point that lands stays held, and the mount loses this share of its full gallop for each (the
++    ///     point's shock, not a trample's collision): from full gallop, eight hits in a row before it falls to
++    ///     CouchHitMinSpeedShare (Captain, 2026-10-28: "if a lance hit occurs instead of a trample, reduce horse
++    ///     speed by only 5%"). Each target is struck once a couch.
++    /// </summary>
++    public double CouchHitSlowShare { get; set; } = 0.05;
 +
 +    /// <summary>
 +    ///     F to fully couched. Mordhau's 750 ms assumes its 3D sight lines: on UO's screen a rider had to
@@ -78695,7 +78715,7 @@ index 000000000..43c0fe66f
 +    /// <summary>Bumped when generated profile fields are added, so Load can fill them into an older file.</summary>
 +    public int ProfileVersion { get; set; }
 +
-+    private const int CurrentProfileVersion = 12;
++    private const int CurrentProfileVersion = 14;
 +
 +    /// <summary>Scales every attack's stamina cost.</summary>
 +    public double StaminaCostScale { get; set; } = 1.0;
@@ -78914,6 +78934,19 @@ index 000000000..43c0fe66f
 +            if (from < 12 && System.Math.Abs(config.ShotMaxRangeTiles - 12) < 1e-9)
 +            {
 +                config.ShotMaxRangeTiles = 18;
++            }
++
++            // Version 13 (Captain, 2026-10-28): a couch held from 80 % of full gallop, not 70 %, so four lance hits
++            // at 5 % each chain from full speed.
++            if (from < 13 && System.Math.Abs(config.CouchMinSpeedShare - 0.70) < 1e-9)
++            {
++                config.CouchMinSpeedShare = 0.80;
++            }
++
++            // Version 14 (Captain, 2026-10-28): couched from 50 % of full gallop, striking from 60 %.
++            if (from < 14 && (System.Math.Abs(config.CouchMinSpeedShare - 0.80) < 1e-9 || System.Math.Abs(config.CouchMinSpeedShare - 0.70) < 1e-9))
++            {
++                config.CouchMinSpeedShare = 0.50;
 +            }
 +
 +            config.ProfileVersion = CurrentProfileVersion;
@@ -79170,10 +79203,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..c5d02d327
+index 000000000..d9f78c0a2
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4468 @@
+@@ -0,0 +1,4524 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -79825,6 +79858,7 @@ index 000000000..c5d02d327
 +        }
 +
 +        m.RevealingAction();
++        s.CouchStruck?.Clear();
 +        s.Phase = Phase.CouchLower;
 +        s.PhaseStarted = tick;
 +        s.PhaseEnds = tick + Ticks(Config.CouchLowerMs);
@@ -79977,13 +80011,14 @@ index 000000000..c5d02d327
 +    private static double ReachCm(Mobile m, CombatState s) =>
 +        (Config.ArmReachCm + s.Timing.LengthCm) * (m?.Mount != null ? Config.MountedReachFactor : 1.0);
 +
++    // Always mounted, so the rider's MountedReachFactor as for a swing from the saddle.
 +    private static double CouchReach(CombatState s) =>
-+        (Config.ArmReachCm + s.Timing.LengthCm + Config.BodyRadiusCm) / (double)Config.TileCm *
++        (Config.ArmReachCm + s.Timing.LengthCm + Config.BodyRadiusCm) / (double)Config.TileCm * Config.MountedReachFactor *
 +        (s.Weapon != null && Config.CouchReachFactors.TryGetValue(s.Weapon.GetType().Name, out var factor) ? factor : 1.0);
 +
-+    // Whether the couched point of m reaches target: within its reach, inside the cone on the mount's
-+    // heading, in sight. offNose: the target's angle off the heading as a share of the cone's half-width
-+    // (0 on the centre line, 1 at the edge); (ux, uy): the unit vector from m to the target.
++    // Whether the couched point of m reaches target: ahead within its reach, inside the corridor on the mount's
++    // heading (CouchHalfWidthTiles), in sight. offNose: the target's offset from the line as a share of the
++    // half-width (0 on the centre line, 1 at the edge); (ux, uy): the unit vector from m to the target.
 +    private static bool CouchPoint(
 +        Mobile m, CombatState s, MovementController c, Mobile target, out double distance, out double ux, out double uy,
 +        out double offNose
@@ -80000,7 +80035,6 @@ index 000000000..c5d02d327
 +        var radians = c.State.Heading * (2 * Math.PI / Fixed.FullTurn);
 +        var hx = Math.Sin(radians);
 +        var hy = -Math.Cos(radians);
-+        var halfCone = Config.CouchConeDegrees * Math.PI / 360.0;
 +        MordhuoMovement.GetPosition(m, out var ax, out var ay);
 +        MordhuoMovement.GetPosition(target, out var tx, out var ty);
 +        var dx = (tx - ax) / (double)Fixed.One;
@@ -80014,14 +80048,16 @@ index 000000000..c5d02d327
 +
 +        ux = dx / distance;
 +        uy = dy / distance;
-+        var off = Math.Acos(Math.Clamp(ux * hx + uy * hy, -1, 1));
++        var along = dx * hx + dy * hy;
++        var lateral = Math.Abs(dx * hy - dy * hx);
++        var halfWidth = Math.Max(0.01, Config.CouchHalfWidthTiles);
 +
-+        if (off > halfCone || !m.InLOS(target))
++        if (along <= 0 || lateral > halfWidth || !m.InLOS(target))
 +        {
 +            return false;
 +        }
 +
-+        offNose = off / Math.Max(1e-6, halfCone);
++        offNose = lateral / halfWidth;
 +        return true;
 +    }
 +
@@ -80032,6 +80068,33 @@ index 000000000..c5d02d327
 +            return;
 +        }
 +
++        // Held couched, but too slow to strike (CouchHitMinSpeedShare): a body met is the horse's, a trample.
++        var striking = GallopShare(c) > Config.CouchHitMinSpeedShare + 1e-6;
++        var struckBefore = s.CouchStruck?.Count ?? 0;
++
++        try
++        {
++            if (striking)
++            {
++                StrikeCouched(m, s, c, tick);
++            }
++        }
++        finally
++        {
++            if (MordhuoZones.Wanted)
++            {
++                var radians = c.State.Heading * (2 * Math.PI / Fixed.FullTurn);
++                MordhuoZones.Record(
++                    m, c.State.X, c.State.Y, Math.Sin(radians), -Math.Cos(radians), -Config.CouchHalfWidthTiles, Config.CouchHalfWidthTiles,
++                    CouchReach(s), 1, Protocol.ZoneCouch, striking, (s.CouchStruck?.Count ?? 0) > struckBefore
++                );
++            }
++        }
++    }
++
++    private static void StrikeCouched(Mobile m, CombatState s, MovementController c, uint tick)
++    {
++
 +        Mobile best = null;
 +        var bestDistance = double.MaxValue;
 +        double bx = 0, by = 0, bestOffNose = 0;
@@ -80039,6 +80102,7 @@ index 000000000..c5d02d327
 +        foreach (var target in m.Map.GetMobilesInRange(m.Location, (int)Math.Ceiling(CouchReach(s)) + 1))
 +        {
 +            if (target == m || !target.Alive || !m.CanSee(target) || !m.CanBeHarmful(target, false) || IsDown(target) ||
++                s.CouchStruck?.Contains(target.Serial) == true ||
 +                !CouchPoint(m, s, c, target, out var distance, out var ux, out var uy, out var offNose) ||
 +                distance >= bestDistance)
 +            {
@@ -80137,7 +80201,7 @@ index 000000000..c5d02d327
 +                MordhuoTelemetry.End();
 +            }
 +
-+            EndCouch(m, s, tick);
++            HeldThrough(s, c, best);
 +            return;
 +        }
 +
@@ -80178,7 +80242,18 @@ index 000000000..c5d02d327
 +            Knockdown(best, bx, by, tick, Config.DismountKnockbackCmPerSecond, 0, Config.DismountLockoutMs);
 +        }
 +
-+        EndCouch(m, s, tick);
++        HeldThrough(s, c, best);
++    }
++
++    // A couched point that landed is held on (CouchHitSlowShare): the mount loses a share of its full gallop, and
++    // below CouchMinSpeedShare the couch lifts on its next tick, as for any slowing. Each target once a couch.
++    private static void HeldThrough(CombatState s, MovementController c, Mobile struck)
++    {
++        (s.CouchStruck ??= []).Add(struck.Serial);
++        var p = MordhuoMovement.TickParams;
++        var run = p.RunSpeed * p.MountModifier / 1000;
++        var speed = Fixed.Length(c.State.VX, c.State.VY);
++        c.CapSpeed(Math.Max(0, speed - (long)(run * Config.CouchHitSlowShare)));
 +    }
 +
 +    // Whatever is in either hand falls (MordhuoThrow.Disarm).
@@ -82306,6 +82381,17 @@ index 000000000..c5d02d327
 +        // Touching: the body circles' separation, and a tenth to spare (they glide along each other).
 +        var contact = p.BodyDistance + p.BodyDistance / 10;
 +
++        // Weapon trails: how far ahead it reaches this tick, the contact either side of the motion.
++        if (MordhuoZones.Wanted)
++        {
++            var len = Math.Sqrt((double)vx * vx + (double)vy * vy);
++            var tiles = (double)Fixed.One;
++            MordhuoZones.Record(
++                rider, c.State.X, c.State.Y, vx / len, vy / len, -contact / tiles, contact / tiles, (contact + len) / tiles, 1,
++                Protocol.ZoneTrample, true, false
++            );
++        }
++
 +        foreach (var victim in rider.Map.GetMobilesInRange(rider.Location, 2))
 +        {
 +            // Realtime players, and anyone else with a body that can lie down (training dummies, NPCs,
@@ -82915,7 +83001,7 @@ index 000000000..c5d02d327
 +                    var radians = c.State.Heading * (2 * Math.PI / Fixed.FullTurn);
 +                    w.WriteNumber("couchx", Math.Round(Math.Sin(radians), 4));
 +                    w.WriteNumber("couchy", Math.Round(-Math.Cos(radians), 4));
-+                    w.WriteNumber("couchCone", Config.CouchConeDegrees);
++                    w.WriteNumber("couchHalfWidth", Config.CouchHalfWidthTiles);
 +                    w.WriteNumber("couchEdge", Config.CouchConeEdgeShare);
 +                    w.WriteNumber("couchCentre", CouchRawDamage(m, true, st.Weapon, c, 0));
 +                    w.WriteNumber("couchEdgeDmg", CouchRawDamage(m, true, st.Weapon, c, 1));
@@ -83510,6 +83596,9 @@ index 000000000..c5d02d327
 +    private sealed class CombatState
 +    {
 +        public Phase Phase;
++
++        // Who this couch has struck: each once (CouchHitSlowShare keeps it held after a hit).
++        public HashSet<Serial> CouchStruck;
 +        public uint PhaseStarted;
 +        public uint PhaseEnds;
 +        public bool Scripted;
@@ -85203,14 +85292,15 @@ index 000000000..398565e9f
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs
 new file mode 100644
-index 000000000..56a4f8989
+index 000000000..012a388c8
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoZones.cs
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,191 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
 +using System.IO;
++using ModernUO.CodeGeneratedEvents;
 +using Mordhuo.Sim;
 +using Server.Commands;
 +using Server.Mobiles;
@@ -85221,8 +85311,12 @@ index 000000000..56a4f8989
 +/// <summary>
 +///     Weapon trails (Captain, 2026-10-18: "an in-game animated realtime sweeping arc precisely on the pixels
 +///     the swing is affecting"; TODO 44): the blade as the hit check places it each tick (CheckHit), sent to
-+///     the players who asked for it with [WeaponTrails on, for every attack releasing in range. The client
-+///     draws it as a filled arc: the real blade, of which the animation is the picture.
++///     every player for every attack releasing in range. On for everyone at each login; [WeaponTrails off hides
++///     them for the rest of that session only (Captain, 2026-10-28: "I'd prefer them on by default for everyone
++///     so they're a normal and expected part of gameplay here with option to turn it off per-session"). The client
++///     draws it as a filled arc: the real blade, of which the animation is the picture. With them, a couched
++///     point's corridor and a war-mode rider's trample reach (Protocol.ZoneCouch, ZoneTrample), held while they
++///     last, in their own colours (Captain, 2026-10-28).
 +/// </summary>
 +public static class MordhuoZones
 +{
@@ -85231,7 +85325,8 @@ index 000000000..56a4f8989
 +        byte Flags
 +    );
 +
-+    private static readonly HashSet<Mobile> _on = [];
++    // Those who turned trails off this session; a login clears it.
++    private static readonly HashSet<Mobile> _off = [];
 +    private static readonly List<Entry> _entries = [];
 +    private static readonly Dictionary<NetState, List<Entry>> _byClient = [];
 +
@@ -85247,7 +85342,7 @@ index 000000000..56a4f8989
 +    }
 +
 +    [Usage("WeaponTrails [on|off]")]
-+    [Description("Draws every weapon's real arc as it swings, for you and anyone in range (on, off, or alone to switch).")]
++    [Description("Weapon trails, on for everyone at login: every weapon's real arc as it swings (on, off for this session, or alone to switch).")]
 +    private static void WeaponTrails_OnCommand(CommandEventArgs e)
 +    {
 +        var from = e.Mobile;
@@ -85256,20 +85351,23 @@ index 000000000..56a4f8989
 +        {
 +            "on"  => true,
 +            "off" => false,
-+            _     => !_on.Contains(from)
++            _     => _off.Contains(from)
 +        };
 +
 +        if (on)
 +        {
-+            _on.Add(from);
-+            from.SendMessage("Weapon trails on: every blade's real arc is drawn as it swings. [WeaponTrails off to stop.");
++            _off.Remove(from);
++            from.SendMessage("Weapon trails on: every blade's real arc is drawn as it swings. [WeaponTrails off to hide them.");
 +        }
 +        else
 +        {
-+            _on.Remove(from);
-+            from.SendMessage("Weapon trails off.");
++            _off.Add(from);
++            from.SendMessage("Weapon trails off until you next log in.");
 +        }
 +    }
++
++    [OnEvent(nameof(PlayerMobile.PlayerLoginEvent))]
++    public static void OnLogin(PlayerMobile pm) => _off.Remove(pm);
 +
 +    /// <summary>Anyone wants trails: CheckHit records its blades only then.</summary>
 +    public static bool Wanted
@@ -85284,7 +85382,7 @@ index 000000000..56a4f8989
 +                _all = File.Exists(AllPath);
 +            }
 +
-+            return _all || _on.Count > 0;
++            return _all || NetState.Instances.Count > _off.Count;
 +        }
 +    }
 +
@@ -85337,7 +85435,7 @@ index 000000000..56a4f8989
 +
 +            foreach (var ns in m.Map.GetClientsInRange(m.Location))
 +            {
-+                if (ns.Mobile is not { } viewer || !(_all || _on.Contains(viewer)) || !MordhuoMovement.IsActive(viewer) ||
++                if (ns.Mobile is not { } viewer || !_all && _off.Contains(viewer) || !MordhuoMovement.IsActive(viewer) ||
 +                    !viewer.CanSee(m))
 +                {
 +                    continue;

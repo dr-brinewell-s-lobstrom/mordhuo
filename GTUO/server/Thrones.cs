@@ -418,6 +418,13 @@ public static class Thrones
             Walkers.Chronicle("tax", $"{Styled(pm)} set the tax on all trade at {rate}%, from {s.RatePercent}%.", pm, 2, 0, null, true,
                 subject: $"{rate}%");
         }
+        else if (t.Effect == "muggers" && rate != s.RatePercent)
+        {
+            // Lord Blackthorn's throne: the muggers' cut is news too (the Captain set it twice, 2026-10-28, and the
+            // Chronicle had neither).
+            Walkers.Chronicle("cut", $"{Styled(pm)} set the cut of every mugger's haul at {rate}%, from {s.RatePercent}%.", pm, 2, 0, null,
+                true, subject: $"{rate}%");
+        }
 
         s.RatePercent = rate;
         s.AwaitingRate = false;

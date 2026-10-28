@@ -14,7 +14,8 @@ namespace Server.Gtuo;
 ///     of Britain's banks (CrierPlaces): asked for the news, the paper or the Chronicle, they hand over a copy to one
 ///     who has none (MORDHUO's ChronicleBook, set from the latest edition each time it is opened); every
 ///     CrierShoutSeconds, with a player in earshot, they cry a headline. The paper prints the Chronicle as the town
-///     reads it: what has become news (a day/night after it happened) or was proclaimed, nothing hushed, newest first.
+///     happens: everything written, at once (Captain, 2026-10-28: "readable immediately by players"), nothing hushed,
+///     newest first.
 /// </summary>
 public static partial class Walkers
 {
@@ -263,13 +264,8 @@ public static partial class Walkers
         logger.Information("GTUO: {Name} the town crier says: \"{Line}\"", c.Name, line);
     }
 
-    // What the paper prints: news (a day/night old) or proclaimed, nothing hushed, newest first.
-    private static IEnumerable<ChronicleEntry> Printed()
-    {
-        var delay = TimeSpan.FromMinutes(D.ChronicleDelayMinutes);
-        var now = Core.Now;
-        return Entries().Where(e => !e.Hushed && (e.Public || now - e.When >= delay)).OrderByDescending(e => e.Last);
-    }
+    // What the paper prints: everything written, at once, nothing hushed, newest first.
+    private static IEnumerable<ChronicleEntry> Printed() => Entries().Where(e => !e.Hushed).OrderByDescending(e => e.Last);
 
     private static IEnumerable<string> Headlines(int count) =>
         Printed().OrderByDescending(e => e.Weight).ThenByDescending(e => e.Last).Take(count).Select(e => e.Text);

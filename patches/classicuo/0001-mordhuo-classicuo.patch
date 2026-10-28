@@ -1,10 +1,10 @@
-From fba1570d8c9e5680f5805b60b3a90f2df2afd566 Mon Sep 17 00:00:00 2001
+From 7442242e780214cbe3f7c014155b2a84e3f828c5 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 27 Oct 2026 13:34:03 -0700
+Date: Wed, 28 Oct 2026 08:31:30 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 97 commits on the mordhuo branch.
+Squashed from 98 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -31,7 +31,7 @@ Squashed from 97 commits on the mordhuo branch.
  .../Game/Managers/MordhuoProjectiles.cs       | 557 +++++++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    | 398 ++++++++
  .../Game/Managers/MordhuoUnseen.cs            | 125 +++
- .../Game/Managers/MordhuoZones.cs             | 310 +++++++
+ .../Game/Managers/MordhuoZones.cs             | 415 +++++++++
  .../Game/Managers/UIManager.cs                |   7 +
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
@@ -48,7 +48,7 @@ Squashed from 97 commits on the mordhuo branch.
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 42 files changed, 5123 insertions(+), 58 deletions(-)
+ 42 files changed, 5228 insertions(+), 58 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -4523,10 +4523,10 @@ index 000000000..8ee01ceb2
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs b/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
 new file mode 100644
-index 000000000..e4fe25cf8
+index 000000000..145f47b61
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,415 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO weapon trails (TODO 44; [WeaponTrails on). The server sends, each tick, every releasing blade
@@ -4581,6 +4581,16 @@ index 000000000..e4fe25cf8
 +        private static readonly Color OverheadColor = StrikeColor;
 +        private static readonly Color ContactColor = Color.White;
 +
++        // Held zones (Protocol.ZoneCouch, ZoneTrample; Captain, 2026-10-28: "two cones: one for trample, and one for
++        // the lance when couched, different colors"): the latest of each, drawn while fresh. The lance gold, dim
++        // while too slow to strike; the trample red.
++        private static readonly Color CouchColor = new Color(255, 215, 60);
++        private static readonly Color TrampleColor = new Color(220, 50, 40);
++        private const uint HeldFreshMs = 150;
++        private const float HeldAlpha = 0.35f;
++        private const float HeldIdleShare = 0.4f;
++        private static readonly Dictionary<(uint Serial, byte Type), Slice> _held = new Dictionary<(uint, byte), Slice>();
++
 +        private sealed class Slice
 +        {
 +            public uint Serial;
@@ -4604,6 +4614,7 @@ index 000000000..e4fe25cf8
 +        {
 +            _slices.Clear();
 +            _last.Clear();
++            _held.Clear();
 +        }
 +
 +        public static void OnZones(ref StackDataReader p)
@@ -4631,6 +4642,12 @@ index 000000000..e4fe25cf8
 +                    Flags = p.ReadUInt8()
 +                };
 +
++                if (s.Type == Protocol.ZoneCouch || s.Type == Protocol.ZoneTrample)
++                {
++                    _held[(s.Serial, s.Type)] = s;
++                    continue;
++                }
++
 +                // A slice runs from where the last one ended: an overhead's from its last elevation, a stab's
 +                // from its last reach. A new release starts afresh.
 +                bool going = _last.TryGetValue(s.Serial, out var last) && last.Progress < s.Progress;
@@ -4645,6 +4662,8 @@ index 000000000..e4fe25cf8
 +        /// <summary>The slices over the world, in its draw pass (GameScene.DrawWorld), in its pixel space.</summary>
 +        public static void Draw(World world, UltimaBatcher2D batcher, int offsetX, int offsetY, float depth)
 +        {
++            DrawHeld(world, batcher, offsetX, offsetY, depth);
++
 +            if (_slices.Count == 0)
 +            {
 +                return;
@@ -4703,6 +4722,92 @@ index 000000000..e4fe25cf8
 +
 +                DrawSlice(batcher, s, footX, footY, alpha, depth);
 +            }
++        }
++
++        // The held zones at their riders' feet as the sprites stand now: the trample's reach on the ground, the
++        // couched point's corridor at chest height.
++        private static void DrawHeld(World world, UltimaBatcher2D batcher, int offsetX, int offsetY, float depth)
++        {
++            if (_held.Count == 0)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++            List<(uint, byte)> stale = null;
++
++            foreach (var (key, s) in _held)
++            {
++                if (now - s.ReceivedAt > HeldFreshMs)
++                {
++                    (stale ??= new List<(uint, byte)>()).Add(key);
++                    continue;
++                }
++
++                Mobile mobile = world.Mobiles.Get(s.Serial);
++                float footX, footY;
++
++                if (mobile != null && !mobile.IsDestroyed)
++                {
++                    footX = (mobile.X - mobile.Y) * 22 - offsetX + mobile.Offset.X;
++                    footY = (mobile.X + mobile.Y) * 22 - mobile.Z * 4 - offsetY + mobile.Offset.Y - mobile.Offset.Z;
++                }
++                else
++                {
++                    footX = (float)((s.X - s.Y) * 22) - offsetX;
++                    footY = (float)((s.X + s.Y - 1) * 22) - s.Z * 4 - offsetY;
++                }
++
++                bool live = (s.Flags & Protocol.ZoneLive) != 0;
++                bool contact = (s.Flags & Protocol.ZoneContact) != 0;
++
++                if (s.Type == Protocol.ZoneTrample)
++                {
++                    // Ahead of the motion: the contact distance either side, to how far it looks this tick, rounded
++                    // at the front as the bodies' circles are.
++                    double half = s.Hi;
++                    double straight = Math.Max(0, s.Reach - half);
++                    Corridor(batcher, footX, footY, s.Aim, half, straight, TrampleColor, HeldAlpha, depth);
++                    Vector2 front = Flat(footX, footY, straight, s.Aim);
++                    FlatFan(batcher, front.X, front.Y, half, s.Aim - Math.PI / 2, s.Aim + Math.PI / 2, TrampleColor, HeldAlpha, depth);
++                }
++                else
++                {
++                    Corridor(batcher, footX, footY - ChestPx, s.Aim, s.Hi, s.Reach, contact ? ContactColor : CouchColor,
++                        live ? HeldAlpha : HeldAlpha * HeldIdleShare, depth);
++                }
++            }
++
++            if (stale != null)
++            {
++                foreach (var key in stale)
++                {
++                    _held.Remove(key);
++                }
++            }
++        }
++
++        // A flat strip from a point along an angle: half its width either side, so long.
++        private static void Corridor(UltimaBatcher2D batcher, float cx, float cy, double aim, double half, double length, Color color, float alpha, float depth)
++        {
++            if (length <= 0 || half <= 0)
++            {
++                return;
++            }
++
++            var texture = SolidColorTextureCache.GetTexture(color);
++            Vector3 hue = ShaderHueTranslator.GetHueVector(0, false, alpha);
++            double side = aim + Math.PI / 2;
++            Vector2 a = Flat(cx, cy, half, side);
++            Vector2 b = Flat(cx, cy, -half, side);
++            Vector2 c = Flat(a.X, a.Y, length, aim);
++            Vector2 d = Flat(b.X, b.Y, length, aim);
++
++            // Sent both ways: the batcher culls one winding, and the strip's on screen turns with the aim.
++            batcher.DrawTriangle(texture, a, b, d, hue, depth);
++            batcher.DrawTriangle(texture, a, d, b, hue, depth);
++            batcher.DrawTriangle(texture, a, d, c, hue, depth);
++            batcher.DrawTriangle(texture, a, c, d, hue, depth);
 +        }
 +
 +        private static void DrawSlice(UltimaBatcher2D batcher, Slice s, float footX, float footY, float alpha, float depth)

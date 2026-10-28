@@ -3045,18 +3045,19 @@ public sealed class DirectorSettings
     public double GhostRemarkChance { get; set; } = 0.1;
 
     /// <summary>
-    ///     The Chronicle (Chronicle.cs, Ruling 37): entries read from ChronicleDelayMinutes on (a UO day/night is two
-    ///     hours), kept until ChronicleMaxEntries newer push them out; each townsperson out looks every
-    ///     ChronicleReadSeconds and has a chance a day at each entry of ChronicleReadBase + ChronicleReadPerCuriosity x curiosity
+    ///     The Chronicle (Chronicle.cs, Ruling 37): in the paper at once; townsfolk read ChronicleEditionsPerDay
+    ///     editions a UO day of ChronicleDayMinutes; kept until ChronicleMaxEntries newer push them out; each
+    ///     townsperson out looks every ChronicleReadSeconds and has a chance an edition at each entry of ChronicleReadBase + ChronicleReadPerCuriosity x curiosity
     ///     (x ChronicleSignificantRead if significant); a chat passes one on at ChronicleWordOfMouth; ChronicleTold
     ///     pieces go into a talk.
     /// </summary>
     public bool ChronicleEnabled { get; set; } = true;
 
-    public int ChronicleDelayMinutes { get; set; } = 120;
+    public int ChronicleDayMinutes { get; set; } = 120;
+    public int ChronicleEditionsPerDay { get; set; } = 8;
     public int ChronicleReadSeconds { get; set; } = 30;
-    public double ChronicleReadBase { get; set; } = 0.05;
-    public double ChronicleReadPerCuriosity { get; set; } = 0.1;
+    public double ChronicleReadBase { get; set; } = 0.017;
+    public double ChronicleReadPerCuriosity { get; set; } = 0.033;
     public double ChronicleSignificantRead { get; set; } = 1.6;
     public double ChronicleWordOfMouth { get; set; } = 0.3;
     public int ChronicleTold { get; set; } = 4;

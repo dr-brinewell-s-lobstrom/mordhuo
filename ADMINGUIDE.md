@@ -355,10 +355,12 @@ Alone, it switches.
 
 ### `[WeaponTrails [on|off]`
 
-**Player** (anyone). Draws every swing's real blade as a filled arc, exactly where the server's hit check
-places it, for you and anyone attacking in range: strikes fan across their arc at chest height (orange),
-stabs grow with the thrust (cyan), overheads come down in the air (red while they can hit, with the
-ground they cover beneath); a slice that met a body flashes white. Alone, it switches.
+**Player** (anyone). **On for everyone at each login**; `off` hides them for the rest of that session only.
+Draws every swing's real blade as a filled arc, exactly where the server's hit check places it, for you and
+anyone attacking in range: strikes fan across their arc at chest height (orange), stabs grow with the thrust
+(cyan), overheads come down in the air (orange while they can hit, with the ground they cover beneath); a
+slice that met a body flashes white. Riders show two more: a couched point's corridor (gold at chest height,
+dim while too slow to strike) and the trample's reach in war mode (red on the ground). Alone, it switches.
 
 ```
 [WeaponTrails on
@@ -366,8 +368,8 @@ ground they cover beneath); a slice that met a body flashes white. Alone, it swi
 [WeaponTrails                        switch
 ```
 
-Needs the current client. `Configuration/Mordhuo/weapontrails-all` (a file, any content) turns it on for
-everyone: for tests with bots, whose cameras can't type.
+Needs the current client. `Configuration/Mordhuo/weapontrails-all` (a file, any content) shows them to
+everyone, even those who turned them off.
 
 ### `[CombatReload`
 

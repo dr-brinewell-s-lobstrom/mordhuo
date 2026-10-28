@@ -167,6 +167,16 @@ public static class Protocol
     /// <summary>The blade met a body on this tick.</summary>
     public const byte ZoneContact = 0x02;
 
+    /// <summary>
+    ///     Zone types besides the attacks, held while they last rather than swept: a couched point's corridor
+    ///     (aim the mount's heading, lo and hi its half-width either side in 1/10000 tile, reach its length;
+    ///     ZoneLive while fast enough to strike) and a war-mode rider's trample reach (aim the motion, lo and hi
+    ///     the contact distance either side, reach how far ahead it looks this tick). Captain, 2026-10-28.
+    /// </summary>
+    public const byte ZoneCouch = 0x10;
+
+    public const byte ZoneTrample = 0x11;
+
     public const byte ActionEnd = 0xFF;
     public const byte ActionSlows = 0x01;
     public const byte ActionEndAligned = 0x02;
