@@ -299,6 +299,15 @@ public static class Diagnostics
             }
         }
 
+        var influence = System.IO.Path.Combine(Core.BaseDirectory, "GTUO", "selftest-influence.txt");
+
+        if (System.IO.File.Exists(influence))
+        {
+            var who = System.IO.File.ReadAllText(influence);
+            System.IO.File.Delete(influence);
+            Walkers.SelfTestInfluence(who);
+        }
+
         var grudge = System.IO.Path.Combine(Core.BaseDirectory, "GTUO", "selftest-grudge.txt");
 
         if (System.IO.File.Exists(grudge))

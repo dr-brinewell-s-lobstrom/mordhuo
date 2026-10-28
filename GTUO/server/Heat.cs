@@ -180,6 +180,8 @@ public static partial class Walkers
     {
         DeathClears();
         MonsterSightings(now);
+        CompanionSightings(now);
+        GhostSightings(now);
 
         if (_heat.Count == 0)
         {
@@ -246,7 +248,15 @@ public static partial class Walkers
                 continue;
             }
 
-            if (!D.HeatDeathClears || !_deadPlayers.Add(pm) || !pm.Criminal && pm.Kills == 0 && pm.ShortTermMurders == 0)
+            if (!_deadPlayers.Add(pm))
+            {
+                continue;
+            }
+
+            // Death cleanses what the town thought of them too (Influence.cs), online deaths only, as here.
+            ForgetRegard(pm.Serial.Value);
+
+            if (!D.HeatDeathClears || !pm.Criminal && pm.Kills == 0 && pm.ShortTermMurders == 0)
             {
                 continue;
             }

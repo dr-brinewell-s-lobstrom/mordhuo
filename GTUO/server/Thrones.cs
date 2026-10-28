@@ -327,6 +327,7 @@ public static class Thrones
 
         World.Broadcast(_config.AnnounceHue, false, $"{m.Name} has taken {t.Name}!");
         logger.Information("GTUO: {Name} took {Throne} (from {Before})", m.Name, t.Id, before?.Name ?? "no one");
+        Walkers.Chronicle("throne", $"{m.Name} took {t.Name}{(before != null ? $" from {before.Name}" : "")}.", m, 2, 0, null, true);
 
         if (Viceroy(t) is { } v)
         {
@@ -400,14 +401,54 @@ public static class Thrones
                 return;
             }
 
-            s.RatePercent = rate;
-            s.AwaitingRate = false;
-            s.Dirty = true;
             v.Say($"It shall be so, {Lord(pm)}: {rate}%.");
-            World.Broadcast(_config.AnnounceHue, false, Proclamation(t, pm, rate));
-            logger.Information("GTUO: {Name} set {Throne} to {Rate}%", pm.Name, t.Id, rate);
+            Proclaim(t, pm, rate);
             return;
         }
+    }
+
+    // A rate set: kept, the tax's last change noted for the town (Influence.cs), proclaimed realm-wide.
+    private static void Proclaim(ThroneDef t, Mobile pm, int rate)
+    {
+        var s = _states[t.Id];
+
+        if (t.Effect == "trade" && rate != s.RatePercent)
+        {
+            LastTaxChange = (Styled(pm), s.RatePercent, rate, Core.Now);
+            Walkers.Chronicle("tax", $"{Styled(pm)} set the tax on all trade at {rate}%, from {s.RatePercent}%.", pm, 2, 0, null, true);
+        }
+
+        s.RatePercent = rate;
+        s.AwaitingRate = false;
+        s.Dirty = true;
+        World.Broadcast(_config.AnnounceHue, false, Proclamation(t, pm, rate));
+        logger.Information("GTUO: {Name} set {Throne} to {Rate}%", pm.Name, t.Id, rate);
+    }
+
+    /// <summary>
+    ///     Tests (Stage.dll, tuning/playtest.py): seat a player on a throne at once, as if they had held the room a
+    ///     minute, and optionally set its rate as the Viceroy would. False if there is no such throne.
+    /// </summary>
+    public static bool Seat(Mobile m, string id, int rate = -1)
+    {
+        var t = _config.Thrones.Find(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase));
+
+        if (t == null || m == null)
+        {
+            return false;
+        }
+
+        if (Holder(t) != m)
+        {
+            Take(t, m);
+        }
+
+        if (rate >= 0)
+        {
+            Proclaim(t, m, Math.Min(rate, _config.MaxRatePercent));
+        }
+
+        return true;
     }
 
     private static string Proclamation(ThroneDef t, Mobile m, int rate) =>
@@ -498,6 +539,78 @@ public static class Thrones
         }
 
         return null;
+    }
+
+    /// <summary>The last change of the trade tax this run (Influence.cs tells the town): who, from, to, when.</summary>
+    public static (string Lord, int From, int To, DateTime When)? LastTaxChange { get; private set; }
+
+    /// <summary>Who holds the throne of Britain (the trade tax), and the rate set; null and 0 while empty or unset.</summary>
+    public static Mobile TradeRuler(out int ratePercent)
+    {
+        foreach (var t in _config.Thrones)
+        {
+            if (t.Effect == "trade" && Holder(t) is { } h)
+            {
+                var s = _states[t.Id];
+                ratePercent = s.AwaitingRate ? 0 : s.RatePercent;
+                return h;
+            }
+        }
+
+        ratePercent = 0;
+        return null;
+    }
+
+    /// <summary>Holds either throne: the lord's word carries weight (Influence.cs).</summary>
+    public static bool IsRuler(Mobile m)
+    {
+        foreach (var t in _config.Thrones)
+        {
+            if (Holder(t) == m)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>For a talk request's situation: the speaker holds a throne, which every townsperson knows on sight.</summary>
+    public static string RulerLine(Mobile speaker)
+    {
+        foreach (var t in _config.Thrones)
+        {
+            if (Holder(t) == speaker)
+            {
+                // Said plainly: told only that "Test is Lord Test", the model went on speaking of the lord in the third
+                // person to his face, and called his claim to the throne a lie (playtest, 2026-10-27).
+                var self = speaker.Female ? "herself" : "himself";
+                var them = speaker.Female ? "her" : "him";
+                var lord = speaker.Female ? "lady" : "lord";
+
+                return t.Effect == "trade"
+                    ? $"The one before you is {Styled(speaker)} {self}, your ruler, who holds the throne of Britain and sets the " +
+                      $"tax. You know {them} on sight. Speak to {them} as to your {lord}, whatever you think of {them}."
+                    : $"The one before you is {Styled(speaker)} {self}, who holds Lord Blackthorn's throne. You know {them} on sight.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A line the Viceroy answers (OnSpeech's test): townsfolk leave it to the Viceroy.</summary>
+    public static bool ViceroyTakes(PlayerMobile pm, string text)
+    {
+        foreach (var t in _config.Thrones)
+        {
+            if (Viceroy(t) is { } v && pm.InRange(v, 6) && In(t, pm))
+            {
+                return Number.IsMatch(text) || NoTax.IsMatch(text) || AskRate.IsMatch(text) ||
+                       _states[t.Id].AwaitingRate && pm == Holder(t);
+            }
+        }
+
+        return false;
     }
 
     private static Mobile Holder(ThroneDef t) =>

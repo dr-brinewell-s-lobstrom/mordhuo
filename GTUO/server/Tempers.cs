@@ -60,6 +60,13 @@ public static class Tempers
         // Beaten and yielded: out of any fight, and nobody's target, until then.
         public long YieldedUntil;
 
+        // When they yielded (blows within YieldGraceSeconds of it are taken without a fight), and the last cry.
+        public long YieldedAt;
+        public long NextYieldCry;
+
+        // Struck again after yielding: mercy refused, they fight for their life and don't yield again.
+        public bool Cornered;
+
         // Fighting with nobody to fight since then (0: someone in sight): a moment's grace before standing down.
         public long LostSince;
 
@@ -164,7 +171,7 @@ public static class Tempers
     // ------------------------------------------------------------------ what riles them (events: numbers only)
 
     /// <summary>A blow (or any hostile act) on a townsperson. Called from the attack event: it only adds up.</summary>
-    public static void Hit(Mobile npc, Mobile attacker)
+    public static void Hit(Mobile npc, Mobile attacker, bool selfDefence = false)
     {
         if (!Has(npc) || attacker == null || attacker == npc || attacker.Deleted || attacker is Server.Mordhuo.TrainingDummy)
         {
@@ -172,6 +179,57 @@ public static class Tempers
         }
 
         var s = Of(npc);
+
+        // Struck back by one they attacked: angrier, nothing more (no grudge, no wanted level, no onlookers stirred).
+        if (selfDefence)
+        {
+            Rile(s, D.HitRage);
+            Add(s, attacker, D.HitThreat);
+            return;
+        }
+
+        // Yielded: within the grace a blow is taken, the yield cried again; after it, self-defense against the
+        // one who struck.
+        if (Yielded(npc))
+        {
+            var now = Core.TickCount;
+
+            if (now - s.YieldedAt < D.YieldGraceSeconds * 1000L)
+            {
+                if (now - s.NextYieldCry >= 0)
+                {
+                    s.NextYieldCry = now + D.YieldCryMs;
+                    Talkers.Shout(npc, Persona.Pick(Walkers.Config.Defaults.TemperYield));
+                }
+
+                // Beating someone who has given up still counts against a player.
+                if (attacker.Player)
+                {
+                    Walkers.HeatBlow(attacker, npc);
+                    Walkers.Grudge(npc, attacker, Walkers.DeedStruck);
+                }
+
+                Trace.Note(npc, attacker, "temper", $"struck by {attacker.Name} while yielding: takes it", journal: false);
+                return;
+            }
+
+            s.YieldedUntil = now;
+            s.Cornered = true;
+            Rile(s, D.HitRage);
+            Add(s, attacker, D.HitThreat * 2);
+            s.Rage = Math.Max(s.Rage, s.Threshold(D) * 1.5);
+            Walkers.CrowdEvent("defend", npc, attacker);
+            Trace.Note(npc, attacker, "temper", $"struck by {attacker.Name} after yielding: defends itself");
+            Fight(s, attacker, now);
+
+            if (attacker.Player)
+            {
+                Walkers.HeatBlow(attacker, npc);
+                Walkers.Grudge(npc, attacker, Walkers.DeedStruck);
+            }
+
+            return;
+        }
 
         // A brawler's swing that caught the townsperson beside its real target (MORDHUO's strikes sweep an
         // arc and land on the first body in it): the brawler's fight, not a grudge on the brawler. It riles
@@ -356,11 +414,26 @@ public static class Tempers
             return false;
         }
 
+        // One who thinks well of a player doesn't join against them (Influence.cs: paid off and forgiven, Julius came
+        // back with the mob two minutes later; playtest, 2026-10-27).
+        if (target.Player && Walkers.Friendly(npc, target))
+        {
+            Trace.Note(npc, target, "influence", $"won't join against {target.Name}: thinks well of them ({why})", journal: false);
+            return false;
+        }
+
         var s = Of(npc);
+        var already = s.Mode == Mode.Fighting && s.Target == target;
         Add(s, target, D.HitThreat * 2);
         s.Rage = Math.Max(s.Rage, s.Threshold(D) * 1.5);
         Fight(s, target, Core.TickCount);
         Walkers.CrowdEvent("join", npc, target, why);
+
+        // Their own part is theirs to remember (Leo, in the mob that killed Bruno, "saw nothing but Hank's fist").
+        if (target.Player && !already)
+        {
+            Talkers.Remember(npc, $"You fought {target.Name} in the street.", true);
+        }
 
         // Taking up a fight against a player: held for life (People.cs).
         if (target.Player)
@@ -554,7 +627,8 @@ public static class Tempers
                 Think(s, now);
             }
 
-            if (s.Mode == Mode.Calm && s.Rage < 0.05 && s.Grudges.Count == 0)
+            // A yielded state is kept to its end: it holds the yield (Kern's was dropped at once, 2026-10-27).
+            if (s.Mode == Mode.Calm && s.Rage < 0.05 && s.Grudges.Count == 0 && now - s.YieldedUntil >= 0)
             {
                 _calm.Add(npc);
             }
@@ -602,7 +676,7 @@ public static class Tempers
         var npc = s.Npc;
 
         // Beaten in a brawl with another townsperson (or near it, by anyone): they yield, and run a little.
-        if (s.Mode == Mode.Fighting && npc.HitsMax > 0 && npc.Hits < npc.HitsMax * D.YieldHits)
+        if (s.Mode == Mode.Fighting && !s.Cornered && npc.HitsMax > 0 && npc.Hits < npc.HitsMax * D.YieldHits)
         {
             Yield(s);
             return;
@@ -806,6 +880,53 @@ public static class Tempers
         }
     }
 
+    // ------------------------------------------------------------------ influence (Influence.cs)
+
+    /// <summary>Rage against its threshold (1: riled enough to swing), 0 for one with no temper running.</summary>
+    public static double RageShare(Mobile npc) =>
+        _states.TryGetValue(npc, out var s) ? s.Rage / Math.Max(0.1, s.Threshold(D)) : 0;
+
+    /// <summary>Riled, fighting or running: something for a lord's word to act on.</summary>
+    public static bool Stirred(Mobile npc) =>
+        _states.TryGetValue(npc, out var s) && (s.Mode != Mode.Calm || s.Rage >= s.Threshold(D));
+
+    /// <summary>The lord's word obeyed: rage halves, its quarrel with the lord is dropped, and it stands down.</summary>
+    public static void Obey(Mobile npc, Mobile lord)
+    {
+        if (!_states.TryGetValue(npc, out var s))
+        {
+            return;
+        }
+
+        s.Rage *= 0.5;
+        s.Grudges.Remove(lord);
+
+        if (s.Mode == Mode.Fighting)
+        {
+            StandDown(s, null);
+        }
+    }
+
+    /// <summary>The lord's word refused: it riles them a little more.</summary>
+    public static void Defy(Mobile npc) => Rile(Of(npc), 1);
+
+    /// <summary>An accident forgiven: its quarrel with the player dropped, and it stands down from them.</summary>
+    public static void Forgive(Mobile npc, Mobile player)
+    {
+        if (!_states.TryGetValue(npc, out var s))
+        {
+            return;
+        }
+
+        s.Grudges.Remove(player);
+        s.Rage = Math.Max(0, s.Rage - D.HitRage * D.RageFactor);
+
+        if (s.Mode == Mode.Fighting && s.Target == player)
+        {
+            StandDown(s, null);
+        }
+    }
+
     private static void StandDown(State s, string line)
     {
         if (s.Npc is BaseCreature bc && s.Mode == Mode.Fighting)
@@ -832,6 +953,8 @@ public static class Tempers
         s.Rage = 0;
         s.Grudges.Clear();
         s.YieldedUntil = Core.TickCount + D.YieldSeconds * 1000L;
+        s.YieldedAt = Core.TickCount;
+        s.NextYieldCry = Core.TickCount + D.YieldCryMs;
 
         foreach (var other in _states.Values)
         {

@@ -104,6 +104,8 @@
   "Types": [
     {
       "Id": "baker_hand",
+      "TaxStake": 0.7,
+      "Wealth": 40,
       "Title": "the baker's hand",
       "Weight": 3,
       "FemaleChance": 0.6,
@@ -129,6 +131,8 @@
     },
     {
       "Id": "smith_apprentice",
+      "TaxStake": 0.7,
+      "Wealth": 50,
       "Title": "the apprentice smith",
       "Weight": 3,
       "FemaleChance": 0.2,
@@ -156,6 +160,8 @@
     },
     {
       "Id": "tailor_hand",
+      "TaxStake": 0.7,
+      "Wealth": 40,
       "Title": "the seamstress",
       "TitleMale": "the tailor's hand",
       "Weight": 2,
@@ -183,6 +189,8 @@
     },
     {
       "Id": "merchant",
+      "TaxStake": 1.0,
+      "Wealth": 150,
       "Title": "the merchant",
       "Weight": 3,
       "FemaleChance": 0.4,
@@ -212,6 +220,8 @@
     },
     {
       "Id": "dockhand",
+      "TaxStake": 0.4,
+      "Wealth": 30,
       "Title": "the dockhand",
       "Weight": 3,
       "FemaleChance": 0.15,
@@ -238,6 +248,8 @@
     },
     {
       "Id": "sailor",
+      "TaxStake": 0.3,
+      "Wealth": 40,
       "Title": "the sailor",
       "Weight": 2,
       "FemaleChance": 0.2,
@@ -265,6 +277,8 @@
     },
     {
       "Id": "fisherman",
+      "TaxStake": 0.5,
+      "Wealth": 30,
       "Title": "the fisherman",
       "TitleFemale": "the fisherwoman",
       "Weight": 2,
@@ -291,6 +305,8 @@
     },
     {
       "Id": "noble",
+      "TaxStake": 0.5,
+      "Wealth": 200,
       "Title": "the noble",
       "Weight": 1,
       "FemaleChance": 0.5,
@@ -320,6 +336,8 @@
     },
     {
       "Id": "servant",
+      "TaxStake": 0.3,
+      "Wealth": 30,
       "Title": "the servant",
       "Weight": 2,
       "FemaleChance": 0.6,
@@ -348,6 +366,8 @@
     },
     {
       "Id": "scholar",
+      "TaxStake": 0.4,
+      "Wealth": 80,
       "Title": "the scholar",
       "Weight": 1,
       "FemaleChance": 0.5,
@@ -372,6 +392,8 @@
     },
     {
       "Id": "healer_acolyte",
+      "TaxStake": 0.3,
+      "Wealth": 40,
       "Title": "the acolyte",
       "Weight": 1,
       "FemaleChance": 0.6,
@@ -394,6 +416,8 @@
     },
     {
       "Id": "farmer",
+      "TaxStake": 0.6,
+      "Wealth": 40,
       "Title": "the farmer",
       "Weight": 2,
       "FemaleChance": 0.4,
@@ -421,6 +445,8 @@
     },
     {
       "Id": "minstrel",
+      "TaxStake": 0.3,
+      "Wealth": 30,
       "Title": "the minstrel",
       "Weight": 1,
       "FemaleChance": 0.5,
@@ -447,6 +473,8 @@
     },
     {
       "Id": "gossip",
+      "TaxStake": 0.5,
+      "Wealth": 50,
       "Title": "the townswoman",
       "TitleMale": "the townsman",
       "Weight": 3,
@@ -477,6 +505,8 @@
     },
     {
       "Id": "drunk",
+      "TaxStake": 0.2,
+      "Wealth": 15,
       "Title": "the drunkard",
       "Weight": 1,
       "FemaleChance": 0.2,
@@ -499,6 +529,8 @@
     },
     {
       "Id": "beggar",
+      "TaxStake": 0.1,
+      "Wealth": 10,
       "Title": "the beggar",
       "Weight": 1,
       "FemaleChance": 0.4,
@@ -521,6 +553,8 @@
     },
     {
       "Id": "off_duty_watch",
+      "TaxStake": 0.2,
+      "Wealth": 50,
       "Title": "the watchman",
       "Weight": 1,
       "FemaleChance": 0.2,
@@ -548,6 +582,8 @@
     },
     {
       "Id": "cutpurse",
+      "TaxStake": 0.0,
+      "Wealth": 20,
       "Title": "the cutpurse",
       "Weight": 0,
       "FemaleChance": 0.25,

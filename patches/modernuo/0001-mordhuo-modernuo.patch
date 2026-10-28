@@ -1,10 +1,10 @@
-From 710459d09c23e5d332b8eca12af6c9d4da4b9530 Mon Sep 17 00:00:00 2001
+From 996ce5ad110adbd447285838e685ad44a6bf2469 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 27 Oct 2026 13:25:52 -0700
+Date: Tue, 27 Oct 2026 23:37:35 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 157 commits on the mordhuo branch.
+Squashed from 161 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -44,6 +44,7 @@ Squashed from 157 commits on the mordhuo branch.
  .../Items/Weapons/Ranged/BaseRanged.cs        |    15 +
  .../Server.Mordhuo.ArenaStableMaster.v0.json  |     4 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
+ .../Server.Mordhuo.ChronicleBook.v0.json      |     4 +
  .../Server.Mordhuo.GmParryDummy.v0.json       |     4 +
  .../Server.Mordhuo.ParryDummy.v0.json         |     4 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
@@ -54,7 +55,7 @@ Squashed from 157 commits on the mordhuo branch.
  Projects/UOContent/Misc/StaminaSystem.cs      |    11 +-
  Projects/UOContent/Mobiles/AI/ArcherAI.cs     |    39 +-
  .../Mobiles/Animals/Mounts/BaseMount.cs       |    15 +-
- Projects/UOContent/Mobiles/BaseCreature.cs    |    12 +
+ Projects/UOContent/Mobiles/BaseCreature.cs    |    18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    46 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
@@ -69,13 +70,15 @@ Squashed from 157 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   223 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
+ .../UOContent/Mordhuo/Items/ChronicleBook.cs  |   139 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
  Projects/UOContent/Mordhuo/LoadTest.cs        |   308 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   194 +
  Projects/UOContent/Mordhuo/MordhuoEquip.cs    |    85 +
+ Projects/UOContent/Mordhuo/MordhuoGifts.cs    |    14 +
  Projects/UOContent/Mordhuo/MordhuoMounts.cs   |    86 +
  Projects/UOContent/Mordhuo/MordhuoNetStats.cs |   407 +
- Projects/UOContent/Mordhuo/MordhuoRules.cs    |   241 +
+ Projects/UOContent/Mordhuo/MordhuoRules.cs    |   249 +
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
@@ -97,7 +100,7 @@ Squashed from 157 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 91 files changed, 88473 insertions(+), 64 deletions(-)
+ 94 files changed, 88644 insertions(+), 64 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -121,6 +124,7 @@ Squashed from 157 commits on the mordhuo branch.
  create mode 100644 Projects/Server/Network/NetworkCounters.cs
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaStableMaster.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ChronicleBook.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
@@ -137,10 +141,12 @@ Squashed from 157 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/GenArenaCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GenWorldCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GmParryDummy.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Items/ChronicleBook.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/WarCarrot.cs
  create mode 100644 Projects/UOContent/Mordhuo/LoadTest.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoEquip.cs
+ create mode 100644 Projects/UOContent/Mordhuo/MordhuoGifts.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoMounts.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoNetStats.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoRules.cs
@@ -76661,6 +76667,17 @@ index 000000000..8cba306d7
 +  ]
 +}
 \ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.ChronicleBook.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.ChronicleBook.v0.json
+new file mode 100644
+index 000000000..2938ff528
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.ChronicleBook.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.ChronicleBook"
++}
+\ No newline at end of file
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
 new file mode 100644
 index 000000000..2291db367
@@ -76913,7 +76930,7 @@ index f4b516447..45d87453f 100644
                      Rider = from;
                  }
 diff --git a/Projects/UOContent/Mobiles/BaseCreature.cs b/Projects/UOContent/Mobiles/BaseCreature.cs
-index f0210d4f6..d6f3cd57c 100644
+index f0210d4f6..b5512bfad 100644
 --- a/Projects/UOContent/Mobiles/BaseCreature.cs
 +++ b/Projects/UOContent/Mobiles/BaseCreature.cs
 @@ -1845,6 +1845,12 @@ public virtual double GetControlChance(Mobile m, bool useBaseSkill = false)
@@ -76929,7 +76946,20 @@ index f0210d4f6..d6f3cd57c 100644
              var oldHits = Hits;
  
              // Blood oath reflects the original damage the attacker dealt, before other modifiers.
-@@ -3777,6 +3783,12 @@ public bool SetControlMaster(Mobile m)
+@@ -2525,6 +2531,12 @@ private void AfterDeserialization()
+ 
+         public virtual bool OnGoldGiven(Mobile from, Gold dropped)
+         {
++            // MORDHUO: a hook ahead of the stock answers (MordhuoGifts; GTUO's townsfolk keep the gold).
++            if (Mordhuo.MordhuoGifts.GoldGiven?.Invoke(from, this, dropped) == true)
++            {
++                return true;
++            }
++
+             if (CheckTeachingMatch(from))
+             {
+                 if (Teach(m_Teaching, from, dropped.Amount, true))
+@@ -3777,6 +3789,12 @@ public bool SetControlMaster(Mobile m)
  
                  Home = Point3D.Zero;
  
@@ -85792,6 +85822,151 @@ index 000000000..f0cd4ab7d
 +        Name = "a GM parry dummy";
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/Items/ChronicleBook.cs b/Projects/UOContent/Mordhuo/Items/ChronicleBook.cs
+new file mode 100644
+index 000000000..08e67f175
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Items/ChronicleBook.cs
+@@ -0,0 +1,139 @@
++using System;
++using System.Collections.Generic;
++using ModernUO.CodeGeneratedEvents;
++using ModernUO.Serialization;
++using Server.Items;
++using Server.Mobiles;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     The Britain Chronicle, a blessed newspaper every player carries (Captain, 2026-10-27: "an in game newspaper
++///     (book?) item, blessed, all players carry and town crier at bank drops them on request, which always has latest
++///     chronicle and goes as far back as reasonable for the item"). Opened, it is set from the latest edition, so a
++///     copy is never out of date. The edition comes from whoever provides it (GTUO's Chronicle); without one, the paper
++///     has nothing to print. Every player is given one on login if they have none.
++/// </summary>
++[SerializationGenerator(0)]
++public partial class ChronicleBook : BaseBook
++{
++    public const string PaperTitle = "The Britain Chronicle";
++    private const int LineWidth = 22;
++    private const int LinesPerPage = 8;
++    private const int MaxPages = 64;
++
++    /// <summary>The edition, for a reader: paragraphs, newest first; a heading is a paragraph starting "~".</summary>
++    public static Func<Mobile, List<string>> Edition { get; set; }
++
++    [Constructible]
++    public ChronicleBook() : base(0xFF2, PaperTitle, "the town criers", 1, false)
++    {
++        LootType = LootType.Blessed;
++    }
++
++    public override void OnDoubleClick(Mobile from)
++    {
++        if (!from.InRange(GetWorldLocation(), 2) && RootParent != from)
++        {
++            from.SendLocalizedMessage(500446); // That is too far away.
++            return;
++        }
++
++        Pages = Typeset(Edition?.Invoke(from));
++        base.OnDoubleClick(from);
++    }
++
++    /// <summary>The pages a reader would see now (staff, tests).</summary>
++    public static BookPageInfo[] Print(Mobile reader) => Typeset(Edition?.Invoke(reader));
++
++    // Paragraphs into pages of LinesPerPage lines of LineWidth: a heading starts a page if it would split, a blank
++    // line between items.
++    private static BookPageInfo[] Typeset(List<string> paragraphs)
++    {
++        paragraphs ??= [];
++
++        if (paragraphs.Count == 0)
++        {
++            paragraphs.Add("Little has happened in Britain worth the ink.");
++        }
++
++        var lines = new List<string>();
++
++        foreach (var p in paragraphs)
++        {
++            var wrapped = Wrap(p.StartsWith('~') ? p.ToUpperInvariant() : p);
++
++            if (p.StartsWith('~') && lines.Count % LinesPerPage + wrapped.Count + 1 > LinesPerPage)
++            {
++                while (lines.Count % LinesPerPage != 0)
++                {
++                    lines.Add("");
++                }
++            }
++
++            lines.AddRange(wrapped);
++
++            if (lines.Count % LinesPerPage != 0)
++            {
++                lines.Add("");
++            }
++        }
++
++        var pages = new List<BookPageInfo>();
++
++        for (var i = 0; i < lines.Count && pages.Count < MaxPages; i += LinesPerPage)
++        {
++            pages.Add(new BookPageInfo(lines.GetRange(i, Math.Min(LinesPerPage, lines.Count - i)).ToArray()));
++        }
++
++        return pages.ToArray();
++    }
++
++    private static List<string> Wrap(string text)
++    {
++        var lines = new List<string>();
++        var line = "";
++
++        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
++        {
++            if (line.Length > 0 && line.Length + 1 + word.Length > LineWidth)
++            {
++                lines.Add(line);
++                line = "";
++            }
++
++            line = line.Length == 0 ? word : $"{line} {word}";
++        }
++
++        if (line.Length > 0)
++        {
++            lines.Add(line);
++        }
++
++        return lines;
++    }
++
++    /// <summary>Whether a player has a copy about them (the backpack, any depth).</summary>
++    public static bool Carries(Mobile m) => m.Backpack?.FindItemByType<ChronicleBook>() != null;
++
++    /// <summary>A copy into the player's pack, if they carry none. True if one was given.</summary>
++    public static bool Give(Mobile m)
++    {
++        if (m?.Backpack == null || Carries(m))
++        {
++            return false;
++        }
++
++        m.Backpack.DropItem(new ChronicleBook());
++        return true;
++    }
++
++    [OnEvent(nameof(PlayerMobile.PlayerLoginEvent))]
++    public static void OnLogin(PlayerMobile pm)
++    {
++        if (Edition != null && pm.AccessLevel == AccessLevel.Player)
++        {
++            Give(pm);
++        }
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/Items/WarCarrot.cs b/Projects/UOContent/Mordhuo/Items/WarCarrot.cs
 new file mode 100644
 index 000000000..87f9a2135
@@ -86454,6 +86629,26 @@ index 000000000..2ff777769
 +        return twoHandedWeapon && worn.Layer == Layer.OneHanded || item.Layer == Layer.OneHanded && wornTwoHandedWeapon;
 +    }
 +}
+diff --git a/Projects/UOContent/Mordhuo/MordhuoGifts.cs b/Projects/UOContent/Mordhuo/MordhuoGifts.cs
+new file mode 100644
+index 000000000..5de0b79db
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/MordhuoGifts.cs
+@@ -0,0 +1,14 @@
++using System;
++using Server.Items;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A hook where a creature is handed gold (BaseCreature.OnGoldGiven), before the stock answers (a teacher's lesson,
++///     a townsman's thanks with the gold deleted). True takes the gift: the hook has placed or spent the gold. Unset
++///     without GTUO, which uses it so townsfolk keep gold given them and remember it (GTUO.md 8.8).
++/// </summary>
++public static class MordhuoGifts
++{
++    public static Func<Mobile, Mobile, Gold, bool> GoldGiven { get; set; }
++}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoMounts.cs b/Projects/UOContent/Mordhuo/MordhuoMounts.cs
 new file mode 100644
 index 000000000..f1c18e423
@@ -86961,10 +87156,10 @@ index 000000000..6628d7683
 +}
 diff --git a/Projects/UOContent/Mordhuo/MordhuoRules.cs b/Projects/UOContent/Mordhuo/MordhuoRules.cs
 new file mode 100644
-index 000000000..0986cef85
+index 000000000..eb0cfc16b
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/MordhuoRules.cs
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,249 @@
 +using System;
 +using ModernUO.CodeGeneratedEvents;
 +using Server.Logging;
@@ -87154,9 +87349,17 @@ index 000000000..0986cef85
 +        }
 +    }
 +
++    /// <summary>
++    ///     A player's death, for assemblies the event generator doesn't reach (GTUO: a death raised again in the same
++    ///     instant went unseen by its once-a-second look).
++    /// </summary>
++    public static event Action<PlayerMobile> PlayerDied;
++
 +    [OnEvent(nameof(PlayerMobile.PlayerDeathEvent))]
 +    public static void OnPlayerDeathEvent(PlayerMobile m)
 +    {
++        PlayerDied?.Invoke(m);
++
 +        if (m.AccessLevel > AccessLevel.Player)
 +        {
 +            return;

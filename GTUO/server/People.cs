@@ -94,6 +94,11 @@ public static partial class Walkers
             {
                 Hold(g.Serial, s.Id);
             }
+
+            foreach (var serial in s.Regard?.Keys ?? (IEnumerable<uint>)[])
+            {
+                _regarded.Add(serial);
+            }
         }
 
         foreach (var id in drop ?? [])
@@ -103,7 +108,8 @@ public static partial class Walkers
         }
     }
 
-    private static bool Noteworthy(PersonState s) => s.Memories is { Count: > 0 } || s.Grudges is { Count: > 0 };
+    private static bool Noteworthy(PersonState s) =>
+        s.Memories is { Count: > 0 } || s.Grudges is { Count: > 0 } || s.Regard is { Count: > 0 } || s.Corpses is { Count: > 0 } || s.News is { Count: > 0 };
 
     // A new person of the type, in place of those dead or out: a name nobody living in the pool has.
     private static Person Newcomer(TownsfolkType type)
@@ -251,6 +257,7 @@ public static partial class Walkers
             g.Deed = deed;
         }
 
+        Count(g, w, pm, deed);
         g.Name = pm.Name;
         g.When = Core.Now;
         _peopleDirty = true;
@@ -312,7 +319,8 @@ public static partial class Walkers
     // against them. A thief or a gray killed is justice, not murder (SCENARIOS.md S4).
     private static void MurderSeen(Mobile killer, Mobile victim, Point3D at)
     {
-        if (killer is not PlayerMobile || victim == null || victim.Criminal || Muggers.IsMugger(victim))
+        // A townsperson who started the quarrel with their killer died in it: self-defence, not murder.
+        if (killer is not PlayerMobile || victim == null || victim.Criminal || Muggers.IsMugger(victim) || Started(victim, killer))
         {
             return;
         }
@@ -372,6 +380,13 @@ public static partial class Walkers
 
                 w.NextRecognize = now + Math.Max(1, D.GrudgeRecognizeSeconds) * 1000L;
                 var g = _personStates[w.Person.Id].Grudges?.Find(x => x.Serial == pm.Serial.Value);
+
+                // Paid down far enough (Influence.cs), it no longer riles them on sight.
+                if (g != null && !Riles(g))
+                {
+                    continue;
+                }
+
                 Tempers.Recognize(w.Npc, pm, g != null ? Deed(g.Deed, pm.Name) : "an old grudge");
 
                 if (_forcedTest != null && w.Person.Id == _forcedTest)
@@ -505,4 +520,13 @@ public sealed class LastingGrudge
     public string Name { get; set; }
     public string Deed { get; set; }
     public DateTime When { get; set; }
+
+    /// <summary>What it is made of (Influence.cs): blows (and of them, those likely an accident), fights, murders seen.</summary>
+    public int Struck { get; set; }
+    public int Accidental { get; set; }
+    public int Fought { get; set; }
+    public int Murders { get; set; }
+
+    /// <summary>Debt paid off in gold, in points (Influence.cs: 10 gp a point).</summary>
+    public int Paid { get; set; }
 }

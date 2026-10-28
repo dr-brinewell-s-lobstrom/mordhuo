@@ -58,6 +58,12 @@ public static partial class Talkers
         EventSink.Speech += e => Safe(() => OnSpeech(e), "speech");
         EventSink.AggressiveAction += e => Safe(() => OnAggression(e), "attack");
         Server.Mordhuo.Combat.MordhuoMagic.BeneficialCast = (caster, target, spell) => Safe(() => OnBeneficial(caster, target, spell), "spell");
+        Server.Mordhuo.MordhuoGifts.GoldGiven = (from, npc, gold) =>
+        {
+            var taken = false;
+            Safe(() => taken = Walkers.GoldGiven(from, npc, gold), "gift");
+            return taken;
+        };
         LoadAttachments();
         VoiceLink.Start(S.BrokerHost, S.BrokerPort);
         Timer.StartTimer(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100), Tick);
@@ -85,13 +91,21 @@ public static partial class Talkers
             _lastSpoke[e.Mobile] = Core.TickCount;
         }
 
-        if (e.Mobile is not PlayerMobile pm || !pm.Alive || e.Blocked || pm.Map == null || string.IsNullOrWhiteSpace(e.Speech))
+        if (e.Mobile is not PlayerMobile pm || e.Blocked || pm.Map == null || string.IsNullOrWhiteSpace(e.Speech))
         {
             return;
         }
 
-        // A performer's lines aren't talk to the townsfolk while they're hushed around them (Hush).
-        if (Hush.Ignores(pm))
+        // A ghost speaking: the living hear only a moan, if they can see it at all (Sightings.cs).
+        if (!pm.Alive)
+        {
+            GhostSpeaks(pm);
+            return;
+        }
+
+        // A performer's lines aren't talk to the townsfolk while they're hushed around them (Hush); nor is a line
+        // the Viceroy takes (a rate set or asked for: Kern answered "0%" too, 2026-10-27).
+        if (Hush.Ignores(pm) || Thrones.ViceroyTakes(pm, e.Speech) || Walkers.CrierTakes(pm, e.Speech))
         {
             return;
         }
@@ -152,6 +166,7 @@ public static partial class Talkers
         // Spoken to someone else by name: not for any townsperson here.
         if (addressed && named == null)
         {
+            logger.Debug("GTUO: {Name} spoke to someone not near enough to hear: \"{Text}\"", pm.Name, text);
             return;
         }
 
@@ -159,6 +174,7 @@ public static partial class Talkers
 
         if (best == null || best.Npc is BaseVendor && VendorWords.IsMatch(text))
         {
+            logger.Debug("GTUO: nobody takes up {Name}'s \"{Text}\"", pm.Name, text);
             return;
         }
 
@@ -171,6 +187,38 @@ public static partial class Talkers
         var why = best == named ? "named" : best == partner ? "already talking" : "nearest";
         Hear(best, pm, text, $"{why}, {(int)pm.GetDistanceToSqrt(best.Npc)} tiles");
     }
+
+    // The nearest townsperson who can see the ghost hears it moan, as a deed put to them, and answers in character.
+    private static void GhostSpeaks(PlayerMobile ghost)
+    {
+        Talker best = null;
+        var bestDistance = double.MaxValue;
+
+        // A moan carries further than talk (2 tiles was out of reach of a townsperson a step off), and whoever is
+        // already talking with the ghost keeps hearing it.
+        foreach (var m in ghost.Map.GetMobilesInRange(ghost.Location, Math.Max(S.TalkRangeTiles, GhostHeardTiles)))
+        {
+            if (!_talkers.TryGetValue(m, out var t) || MordhuoCombat.IsDown(m) || !Walkers.SeesGhost(m, ghost))
+            {
+                continue;
+            }
+
+            var d = t.Partner == ghost ? -1 : ghost.GetDistanceToSqrt(m);
+
+            if (d < bestDistance)
+            {
+                best = t;
+                bestDistance = d;
+            }
+        }
+
+        if (best != null)
+        {
+            Hear(best, ghost, $"(the ghost of {ghost.Name} moans at you, wordless)", "a ghost");
+        }
+    }
+
+    private const int GhostHeardTiles = 4;
 
     // Honorifics, and names that are everyday words too ("will you...", "may I..."): never taken as an address.
     private static readonly HashSet<string> NotNames = new(StringComparer.OrdinalIgnoreCase)
@@ -188,7 +236,7 @@ public static partial class Talkers
     };
 
     // The line names them: a word of their name (bar honorifics and everyday words), as a whole word.
-    private static bool Names(string name, string text)
+    internal static bool Names(string name, string text)
     {
         if (string.IsNullOrEmpty(name))
         {
@@ -219,6 +267,7 @@ public static partial class Talkers
 
         var name = spell?.Name ?? "a spell";
         AddMemory(t, $"{pm.Name} cast {name} on you.");
+        Walkers.Kindness(target, pm);
         Hear(t, pm, $"({pm.Name} casts {name} on you)", "spell");
     }
 
@@ -274,6 +323,22 @@ public static partial class Talkers
         Engage(t, pm);
         t.LastTurn = now;
         t.LastHeard = now;
+
+        // An apology for a stray blow, and a lord's command to stand down, are answered by rule (Influence.cs).
+        if (!IsDeed(text) && S.Apology?.IsMatch(text) == true && Walkers.ForgiveAccident(t.Npc, pm))
+        {
+            var line = Persona.Pick(Walkers.Config.Defaults.Forgive);
+            Say(t, line);
+            Remember(t, text, "action: none\nmood: calm\nsay: " + line);
+            AddMemory(t, $"{pm.Name} said sorry for a stray blow, and you forgave it.");
+            Tempers.Forgive(t.Npc, pm);
+            return;
+        }
+
+        if (!IsDeed(text) && S.Command?.IsMatch(text) == true && Walkers.LordsWord(t.Npc, pm))
+        {
+            return;
+        }
 
         // In danger, the scripted pleasantries don't apply: every line goes to the model with the situation,
         // or, with no broker, gets a cry for help.
@@ -365,7 +430,7 @@ public static partial class Talkers
     // Something the townsperson will remember: written by a recall request after an exchange, or
     // recorded by the code itself (an attack, important: the last to be forgotten). Kept to
     // MaxMemories, saved with the attachment.
-    private static void AddMemory(Talker t, string text, bool important = false, bool recalled = false)
+    private static void AddMemory(Talker t, string text, bool important = false, bool recalled = false, bool distinct = false)
     {
         text = text?.Trim();
 
@@ -398,7 +463,7 @@ public static partial class Talkers
                 }
             }
 
-            if (shared >= 0.6 * Math.Max(1, Math.Max(words.Count, old.Count)))
+            if (shared >= (distinct ? 1.0 : 0.6) * Math.Max(1, Math.Max(words.Count, old.Count)))
             {
                 important |= t.Memories[i].Important;
                 t.Memories.RemoveAt(i);
@@ -448,7 +513,7 @@ public static partial class Talkers
         return words;
     }
 
-    private static string Ago(DateTime when)
+    internal static string Ago(DateTime when)
     {
         var span = Core.Now - when;
 
@@ -467,6 +532,34 @@ public static partial class Talkers
     {
         var npc = t.Npc;
         var lines = new List<string> { $"You are speaking with {pm.Name}." };
+
+        // Everyone knows their ruler on sight (Captain, 2026-10-27): Neva threatened to report Test to "Lord Test".
+        if (Thrones.RulerLine(pm) is { } ruler)
+        {
+            lines.Add(ruler);
+        }
+
+        // What they think of the speaker, and the tax (Influence.cs); a monster at the speaker's heel, and the dead
+        // they have seen (Sightings.cs).
+        lines.AddRange(Walkers.InfluenceLines(npc, pm));
+
+        if (Walkers.CompanionLine(npc, pm) is { } companion)
+        {
+            lines.Add(companion);
+        }
+
+        if (Walkers.DeadLine(npc) is { } dead)
+        {
+            lines.Add(dead);
+        }
+
+        if (Walkers.GhostLine(pm) is { } ghost)
+        {
+            lines.Add(ghost);
+        }
+
+        // The news they have heard (Chronicle.cs), as hearsay.
+        lines.AddRange(Walkers.NewsLines(npc, pm));
 
         if (Walkers.GrudgeLine(npc, pm, Ago) is { } grudge)
         {
@@ -545,6 +638,19 @@ public static partial class Talkers
 
     private static void OnAggression(AggressiveActionEventArgs e)
     {
+        // Every blow, on anyone or anything: a player's stray is judged by what else they struck, and who started a
+        // quarrel decides what is self-defence (Influence.cs).
+        // A follower's blow makes its master harmful to the victim too (UO's flagging, BaseCreature.DoHarmful): that echo
+        // is the follower's deed, judged as such (Sightings.cs), not a blow of the master's own.
+        if (Walkers.PetEcho(e.Aggressor, e.Aggressed))
+        {
+            return;
+        }
+
+        Walkers.NoteHarm(e.Aggressor, e.Aggressed);
+        var defending = Walkers.Defending(e.Aggressor, e.Aggressed);
+        Walkers.FollowerHarm(e.Aggressor, e.Aggressed, defending);
+
         if (_aggressionDepth > 0)
         {
             return;
@@ -554,7 +660,7 @@ public static partial class Talkers
 
         try
         {
-            HandleAggression(e);
+            HandleAggression(e, defending);
         }
         finally
         {
@@ -562,7 +668,7 @@ public static partial class Talkers
         }
     }
 
-    private static void HandleAggression(AggressiveActionEventArgs e)
+    private static void HandleAggression(AggressiveActionEventArgs e, bool defending)
     {
         var attacker = e.Aggressor;
 
@@ -570,6 +676,18 @@ public static partial class Talkers
         if (attacker == null || attacker == e.Aggressed || attacker is Server.Mordhuo.TrainingDummy ||
             !_talkers.TryGetValue(e.Aggressed, out var t) || t.Npc.Deleted)
         {
+            return;
+        }
+
+        // A player answering a townsperson who started it: no attack to cry about or remember, no grudge or crime; it
+        // still angers them.
+        if (defending && attacker.Player)
+        {
+            if (Tempers.Applies(t.Npc))
+            {
+                Tempers.Hit(t.Npc, attacker, true);
+            }
+
             return;
         }
 
@@ -596,7 +714,11 @@ public static partial class Talkers
                 $"{(Tempers.Applies(t.Npc) ? "its temper decides, fight or run"
                     : string.Equals(t.Persona.Reaction, "meek", StringComparison.OrdinalIgnoreCase) ? "runs" : "its AI answers")})"
             );
-            AddMemory(t, $"{attacker.Name} attacked you.", true);
+            // A follower's attack is remembered by what is known of whose it is (Sightings.cs).
+            if (Walkers.MasterOf(attacker) == null)
+            {
+                AddMemory(t, $"{attacker.Name} attacked you.", true);
+            }
         }
 
         // A meek persona runs from the attacker instead of fighting (8.2): from the next tick, never inside
@@ -874,7 +996,13 @@ public static partial class Talkers
         }
 
         // Scripted or written by the model: Lord British and Mondain are whoever holds their rooms.
-        t.Npc.Say(Thrones.Rename(text));
+        var said = Thrones.Rename(text);
+        t.Npc.Say(said);
+
+        if (Walkers.Config.Director.SpeechLog)
+        {
+            Trace.Note(t.Npc, t.Partner, "says", $"says: \"{said}\"");
+        }
     }
 
     // ------------------------------------------------------------------ the broker's answers
@@ -979,6 +1107,7 @@ public static partial class Talkers
                     else if (t.Partner != null)
                     {
                         Tempers.Mood(t.Npc, t.Partner, mood);
+                        Walkers.MoodRegard(t.Npc, t.Partner, mood);
                     }
 
                     // A line in a chat between townsfolk: no action, no memory; handed to the other once spoken.
@@ -1305,14 +1434,14 @@ public static partial class Talkers
                 }
             }
 
-            // The conversation ends when the partner walks off, dies or falls silent.
+            // The conversation ends when the partner walks off, dies (a ghost still seen stays) or falls silent.
             if (t.Partner != null && t.RequestId == 0 && t.Clauses.Count == 0 &&
-                (t.Partner.Deleted || !t.Partner.Alive || t.Partner.Map != npc.Map ||
+                (t.Partner.Deleted || !t.Partner.Alive && !Walkers.SeesGhost(npc, t.Partner) || t.Partner.Map != npc.Map ||
                  !t.Partner.InRange(npc, S.LeaveRangeTiles) || now - t.LastHeard > S.SilenceEndsSeconds * 1000L))
             {
                 EndConversation(
                     t,
-                    t.Partner.Deleted || !t.Partner.Alive || t.Partner.Map != npc.Map ? "they're gone"
+                    t.Partner.Deleted || !t.Partner.Alive && !Walkers.SeesGhost(npc, t.Partner) || t.Partner.Map != npc.Map ? "they're gone"
                     : !t.Partner.InRange(npc, S.LeaveRangeTiles) ? $"they walked off (past {S.LeaveRangeTiles} tiles)"
                     : $"{S.SilenceEndsSeconds} s of silence"
                 );
@@ -1420,6 +1549,27 @@ public static partial class Talkers
     /// <summary>What a talker remembers now (a copy): a person of the Director's keeps it for next time.</summary>
     public static List<Memory> MemoriesOf(Mobile npc) => _talkers.TryGetValue(npc, out var t) ? [..t.Memories] : null;
 
+    /// <summary>
+    ///     A sight put to a townsperson to judge in character (Sightings.cs): as a deed of <paramref name="doer" />'s, it
+    ///     is answered to them, with the mood and memory a talk would leave.
+    /// </summary>
+    public static void Witness(Mobile npc, PlayerMobile doer, string deed)
+    {
+        if (_talkers.TryGetValue(npc, out var t) && !MordhuoCombat.IsDown(npc) && !Hush.Ignores(doer))
+        {
+            Hear(t, doer, $"({deed})", "a sight");
+        }
+    }
+
+    /// <summary>Memories naming someone dropped (a self-test's, which are no one's to keep).</summary>
+    public static void Forget(Mobile npc, string name)
+    {
+        if (_talkers.TryGetValue(npc, out var t) && !string.IsNullOrEmpty(name))
+        {
+            t.Memories.RemoveAll(m => m.Text?.Contains(name, StringComparison.OrdinalIgnoreCase) == true);
+        }
+    }
+
     public static void Release(Mobile npc) => Detach(npc, false);
 
     public static bool IsTalker(Mobile npc) => _talkers.ContainsKey(npc);
@@ -1515,7 +1665,7 @@ public static partial class Talkers
                     ? $"You have stopped in the street for a word with {other.Persona.Name}, {other.Persona.Title}, a " +
                       "townsperson of Britain you know by sight. Talk as neighbours do in passing: a line or two at a " +
                       "time, about your day, your trade or what you have heard; you may pass on some gossip. Choose " +
-                      "the action none."
+                      "the action none." + Walkers.NewsForChat(t.Npc)
                     : $"You are standing back in the street beside {other.Persona.Name}, {other.Persona.Title}, a " +
                       $"townsperson of Britain you know by sight, watching a fight: {t.Chat.Scene} Talk about it as " +
                       "onlookers do, a line or two at a time: who started it, who will win, whether the guards will " +
@@ -1618,6 +1768,29 @@ public static partial class Talkers
 
         EndConversation(t, why);
         t.LingerUntil = Core.TickCount;
+    }
+
+    /// <summary>A line said to whoever is before them (Influence.cs: thanks, forgiveness, a lord obeyed): not a cry.</summary>
+    public static void Reply(Mobile npc, string line)
+    {
+        if (_talkers.TryGetValue(npc, out var t) && !string.IsNullOrEmpty(line))
+        {
+            Say(t, line);
+        }
+    }
+
+    /// <summary>Something the townsperson will remember (Influence.cs: a pardon paid, a gift, an apology taken).</summary>
+    /// <summary>
+    ///     A memory given (not from talk). <paramref name="distinct" />: written from a template, so one that differs only
+    ///     in a name or two is a different event, not the same one again ("set his cow on Kiernan" had taken the place of
+    ///     "set his dragon on Cadeo", 2026-10-27); only the same words again replace it.
+    /// </summary>
+    public static void Remember(Mobile npc, string memory, bool important = false, bool distinct = false)
+    {
+        if (_talkers.TryGetValue(npc, out var t))
+        {
+            AddMemory(t, memory, important, distinct: distinct);
+        }
     }
 
     /// <summary>A line called out, as the townsperson's own (a shout at a fight).</summary>

@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Server.Mobiles;
+
+namespace Server.Gtuo;
+
+/// <summary>
+///     The Chronicle (Ruling 37, GTUO.md 9.3): a newspaper nobody reads whole. What happens in town worth telling is
+///     entered as it happens, written from the event, never from what the model said: murders, deaths, a summoned
+///     horror, a beast set on someone, a cow set on another, thrones taken, taxes set. Those who saw it know it already
+///     (their memories). From one day/night cycle on (ChronicleDelayMinutes, a UO day being two hours), each townsperson
+///     out takes in each entry once, at a chance by their curiosity (1 to 5) and the entry's weight, and what they take
+///     in is put to the model as hearsay ("You heard yesterday that..."), so they can doubt it; a murder heard of lowers
+///     what they think of the murderer a little. Townsfolk stopped for a chat pass on one piece of news now and then.
+///     Entries age out after ChronicleLastsMinutes, significant ones twice as long. A deed nobody saw isn't entered; a
+///     witness paid off by the deed's doer is struck from it, and an entry with no witness left isn't spread (Captain,
+///     2026-10-27: "over time the chronicle would flag people as known daemon summoners whose antics are well
+///     documented").
+/// </summary>
+public static partial class Walkers
+{
+    private static string ChroniclePath => Path.Combine(Core.BaseDirectory, "GTUO", "chronicle.json");
+
+    private static List<ChronicleEntry> _chronicle;
+    private static readonly HashSet<string> _chronicleIds = [];
+    private static bool _chronicleDirty;
+    private static long _nextChronicleRead;
+    private static long _nextChronicleSave;
+    private static int _chronicleSeq;
+
+    // When each player last died: news of what they did before isn't held against who they are now (death cleanses).
+    private static readonly Dictionary<uint, DateTime> _diedAt = [];
+
+    private static List<ChronicleEntry> Entries()
+    {
+        if (_chronicle != null)
+        {
+            return _chronicle;
+        }
+
+        _chronicle = [];
+
+        try
+        {
+            if (File.Exists(ChroniclePath))
+            {
+                _chronicle = JsonSerializer.Deserialize<List<ChronicleEntry>>(File.ReadAllText(ChroniclePath), VoiceLink.Options) ?? [];
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.Error(ex, "GTUO: the chronicle could not be read; starting a new one");
+        }
+
+        foreach (var e in _chronicle)
+        {
+            _chronicleIds.Add(e.Id);
+        }
+
+        return _chronicle;
+    }
+
+    /// <summary>
+    ///     Something worth telling, entered as it happens. <paramref name="about" />: the player it is about, if any;
+    ///     <paramref name="regard" />: what hearing of it does to a reader's view of them. A proclamation needs no
+    ///     witness; anything else nobody saw isn't entered.
+    /// </summary>
+    internal static void Chronicle(string kind, string text, Mobile about, int weight, int regard, IEntity at, bool proclaimed = false)
+    {
+        if (!D.ChronicleEnabled || string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        var e = new ChronicleEntry
+        {
+            Id = $"{Core.Now:yyyyMMddHHmmss}-{++_chronicleSeq}", When = Core.Now, Kind = kind, Text = text,
+            Player = about is PlayerMobile ? about.Serial.Value : 0, Weight = weight, Regard = regard, Public = proclaimed,
+            Witnesses = []
+        };
+
+        if (at?.Map != null && at.Map != Map.Internal)
+        {
+            var p = at.Location;
+
+            foreach (var w in _walkers)
+            {
+                if (w.Person != null && w.Npc.Alive && w.Npc.Map == at.Map && w.Npc.InRange(p, D.WitnessTiles) &&
+                    w.Npc.InLOS(new Point3D(p.X, p.Y, p.Z + 8)))
+                {
+                    e.Witnesses.Add(w.Person.Id);
+                    (StateOf(w.Person.Id).Looked ??= [])[e.Id] = DateTime.MaxValue;
+                }
+            }
+        }
+
+        if (!proclaimed && e.Witnesses.Count == 0)
+        {
+            return;
+        }
+
+        Entries().Add(e);
+        _chronicleIds.Add(e.Id);
+        _chronicleDirty = true;
+        logger.Information("GTUO: chronicle ({Kind}, weight {Weight}): {Text} ({Witnesses} saw it)", kind, weight, text, e.Witnesses.Count);
+    }
+
+    /// <summary>A witness paid off by the doer (Influence): struck from what the doer did, so they don't spread it.</summary>
+    internal static void ChronicleSilence(string personId, PlayerMobile payer)
+    {
+        foreach (var e in Entries())
+        {
+            if (e.Player == payer.Serial.Value && !e.Public && e.Witnesses.Remove(personId))
+            {
+                _chronicleDirty = true;
+
+                if (e.Witnesses.Count == 0)
+                {
+                    e.Hushed = true;
+                    logger.Information("GTUO: chronicle: hushed, its last witness paid: {Text}", e.Text);
+                }
+            }
+        }
+    }
+
+    // How long an entry lasts, in town time (Aged): a town nobody is in doesn't move on, so a murder is still talked of
+    // when the players are back the next evening (Captain: "news propagates properly over many gameplay sessions").
+    private static bool Stale(ChronicleEntry e) =>
+        e.AgedSeconds > D.ChronicleLastsMinutes * 60.0 * (e.Weight >= 2 ? 2 : 1);
+
+    private static long _lastAged;
+    private static bool _aging;
+
+    // Every ChronicleReadSeconds: old entries go, and each townsperson out takes in what has come due.
+    private static void ChronicleTick(long now)
+    {
+        if (!D.ChronicleEnabled)
+        {
+            return;
+        }
+
+        if (now - _nextChronicleSave >= 0)
+        {
+            _nextChronicleSave = now + 60000;
+
+            if (_chronicleDirty)
+            {
+                SaveChronicle();
+            }
+        }
+
+        EnsureCriers(now);
+        CrierShouts(now);
+
+        if (now - _nextChronicleRead < 0)
+        {
+            return;
+        }
+
+        _nextChronicleRead = now + Math.Max(5, D.ChronicleReadSeconds) * 1000L;
+        var entries = Entries();
+        var at = Core.Now;
+
+        // Town time: only while a player is in Britain.
+        var elapsed = _aging ? (now - _lastAged) / 1000.0 : 0;
+        _lastAged = now;
+        _aging = true;
+
+        if (_players.Count > 0 && elapsed > 0)
+        {
+            foreach (var e in entries)
+            {
+                e.AgedSeconds += elapsed;
+            }
+
+            _chronicleDirty = true;
+        }
+
+        // Rampage churn can write a great deal: past ChronicleMaxEntries the oldest of the least weight go first.
+        var over = entries.Count - Math.Max(10, D.ChronicleMaxEntries);
+
+        if (over > 0)
+        {
+            foreach (var e in entries.OrderBy(x => x.Weight).ThenBy(x => x.When).Take(over).ToList())
+            {
+                entries.Remove(e);
+            }
+        }
+
+        if (entries.RemoveAll(Stale) > 0 || over > 0)
+        {
+            _chronicleIds.Clear();
+            _chronicleIds.UnionWith(entries.Select(e => e.Id));
+            _chronicleDirty = true;
+        }
+
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        var delay = TimeSpan.FromMinutes(D.ChronicleDelayMinutes);
+
+        // A day of Britannia, as the Chronicle counts its chances: the delay, a day/night cycle as shipped.
+        var day = TimeSpan.FromMinutes(Math.Max(1, D.ChronicleDelayMinutes));
+
+        foreach (var w in _walkers)
+        {
+            if (w.Person == null || !w.Npc.Alive)
+            {
+                continue;
+            }
+
+            var s = StateOf(w.Person.Id);
+            s.News?.RemoveAll(id => !_chronicleIds.Contains(id));
+
+            if (s.Looked != null)
+            {
+                foreach (var id in s.Looked.Keys.Where(id => !_chronicleIds.Contains(id)).ToList())
+                {
+                    s.Looked.Remove(id);
+                }
+            }
+
+            var curiosity = w.Person.Curiosity is >= 1 and <= 5 ? w.Person.Curiosity : 3;
+
+            foreach (var e in entries)
+            {
+                if (e.Hushed || at - e.When < delay || s.News?.Contains(e.Id) == true)
+                {
+                    continue;
+                }
+
+                // A chance each day the entry has been news and they haven't looked (Captain, 2026-10-27: "NPCs whom
+                // haven't spawned in an hour or a day would accumulate a variety of gossip from other NPCs during that
+                // time off"): one back after three days has had three days' chances. A witness never looks (MaxValue).
+                var from = s.Looked != null && s.Looked.TryGetValue(e.Id, out var last) ? last : e.When + delay - day;
+                var days = from == DateTime.MaxValue ? 0 : (int)((at - from).Ticks / day.Ticks);
+
+                if (days < 1)
+                {
+                    continue;
+                }
+
+                (s.Looked ??= [])[e.Id] = from + TimeSpan.FromTicks(day.Ticks * days);
+                _peopleDirty = true;
+
+                var chance = Math.Clamp(
+                    (D.ChronicleReadBase + D.ChronicleReadPerCuriosity * curiosity) * (e.Weight >= 2 ? D.ChronicleSignificantRead : 1), 0, 0.95);
+
+                // Fresh news is read and repeated; old news less each day (ChronicleFreshness), so a cow set on someone
+                // a week ago isn't known to the whole town by the time anyone comes back.
+                var first = (int)Math.Round((from - (e.When + delay)).Ticks / (double)day.Ticks) + 1;
+                var missed = 1.0;
+
+                for (var k = Math.Max(0, first); k < first + Math.Min(days, 60); k++)
+                {
+                    missed *= 1 - chance * Math.Pow(D.ChronicleFreshness, k);
+                }
+
+                if (Utility.RandomDouble() < 1 - missed)
+                {
+                    Hears(w, s, e, days > 1 ? $"the talk of {days} days" : "the news");
+                }
+            }
+        }
+    }
+
+    // News taken in: kept, and what it says of a player (from after their last death) weighs on what this one thinks.
+    private static void Hears(Walker w, PersonState s, ChronicleEntry e, string from)
+    {
+        (s.News ??= []).Add(e.Id);
+        _peopleDirty = true;
+        Trace.Note(w.Npc, null, "news", $"hears from {from}: {e.Text}");
+
+        if (e.Regard != 0 && e.Player != 0 && World.FindMobile((Serial)e.Player) is PlayerMobile pm &&
+            (!_diedAt.TryGetValue(e.Player, out var died) || e.When > died))
+        {
+            AdjustRegard(w.Person.Id, pm, e.Regard);
+        }
+    }
+
+    /// <summary>Two townsfolk stopped for a chat (StartChats): now and then one passes on a piece of news the other lacks.</summary>
+    private static void WordOfMouth(Walker a, Walker b)
+    {
+        if (!D.ChronicleEnabled || a.Person == null || b.Person == null)
+        {
+            return;
+        }
+
+        foreach (var (from, to) in new[] { (a, b), (b, a) })
+        {
+            if (Utility.RandomDouble() >= D.ChronicleWordOfMouth || !_personStates.TryGetValue(from.Person.Id, out var fs) ||
+                fs.News is not { Count: > 0 })
+            {
+                continue;
+            }
+
+            var ts = StateOf(to.Person.Id);
+            var pick = fs.News.Where(id => ts.News?.Contains(id) != true && !Witnessed(ts, id)).ToList();
+
+            if (pick.Count == 0)
+            {
+                continue;
+            }
+
+            var e = _chronicle.Find(x => x.Id == pick[Utility.Random(pick.Count)]);
+
+            if (e != null && !e.Hushed)
+            {
+                Hears(to, ts, e, from.Npc.Name);
+            }
+        }
+    }
+
+    // A witness has the event as a memory, not as news.
+    private static bool Witnessed(PersonState s, string id) =>
+        _chronicle?.Find(x => x.Id == id)?.Witnesses.Contains(s.Id) == true;
+
+    /// <summary>
+    ///     For a talk request's situation: what they have heard, as hearsay. Up to ChronicleTold pieces, what concerns
+    ///     the speaker first, then the weightiest and newest.
+    /// </summary>
+    public static IEnumerable<string> NewsLines(Mobile npc, Mobile pm)
+    {
+        if (!D.ChronicleEnabled || !_byNpc.TryGetValue(npc, out var w) || w.Person == null ||
+            !_personStates.TryGetValue(w.Person.Id, out var s) || s.News is not { Count: > 0 } || _chronicle == null)
+        {
+            yield break;
+        }
+
+        var heard = s.News.Select(id => _chronicle.Find(e => e.Id == id)).Where(e => e != null)
+            .OrderByDescending(e => pm != null && e.Player == pm.Serial.Value)
+            .ThenByDescending(e => e.Weight)
+            .ThenByDescending(e => e.When)
+            .Take(Math.Max(1, D.ChronicleTold));
+
+        foreach (var e in heard)
+        {
+            yield return $"You heard {NewsAgo(e.When)} that {char.ToLowerInvariant(e.Text[0])}{e.Text[1..]} You didn't see it yourself.";
+        }
+    }
+
+    /// <summary>For a chat between townsfolk: a few pieces of news this one might pass on.</summary>
+    public static string NewsForChat(Mobile npc)
+    {
+        var lines = NewsLines(npc, null).Take(2).ToList();
+        return lines.Count == 0 ? "" : " " + string.Join(" ", lines);
+    }
+
+    // In days and nights of Britannia (two hours each), as townsfolk count them.
+    private static string NewsAgo(DateTime when)
+    {
+        var days = (Core.Now - when).TotalHours / 2;
+
+        return days < 1 ? "today" : days < 2 ? "yesterday" : days < 4 ? "a couple of days ago" : "some days ago";
+    }
+
+    private static void SaveChronicle()
+    {
+        _chronicleDirty = false;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ChroniclePath)!);
+            File.WriteAllText(ChroniclePath, JsonSerializer.Serialize(Entries(), VoiceLink.Options));
+        }
+        catch (Exception ex)
+        {
+            logger.Error(ex, "GTUO: the chronicle could not be saved");
+        }
+    }
+}
+
+/// <summary>An entry in the Chronicle (Chronicle.cs).</summary>
+public sealed class ChronicleEntry
+{
+    public string Id { get; set; }
+    public DateTime When { get; set; }
+    public string Kind { get; set; }
+    public string Text { get; set; }
+
+    /// <summary>The player it is about, by serial; 0 for none.</summary>
+    public uint Player { get; set; }
+
+    /// <summary>1 news, 2 significant (read more, kept twice as long).</summary>
+    public int Weight { get; set; }
+
+    /// <summary>What hearing of it does to a reader's regard for the player.</summary>
+    public int Regard { get; set; }
+
+    /// <summary>Proclaimed (a tax, a throne taken): spreads without witnesses.</summary>
+    public bool Public { get; set; }
+
+    /// <summary>Those who saw it (by person id), less any its doer paid off.</summary>
+    public List<string> Witnesses { get; set; }
+
+    /// <summary>No witness left to tell it: not spread.</summary>
+    public bool Hushed { get; set; }
+
+    /// <summary>Its age in town time (while a player is in Britain), by which it fades.</summary>
+    public double AgedSeconds { get; set; }
+}

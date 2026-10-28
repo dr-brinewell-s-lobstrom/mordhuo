@@ -54,6 +54,16 @@ public sealed class GtuoSettings
     public int CryCrowdTiles { get; set; } = 10;
     public int CryCrowdMs { get; set; } = 4000;
     public Dictionary<string, string> Intents { get; set; } = [];
+
+    /// <summary>An apology (Influence.cs: it forgives an accident) and the ruler's command to stand down.</summary>
+    public string ApologyPattern { get; set; } =
+        @"\b(sorry|apologi[sz]e|apologies|my apologies|forgive me|pardon me|my mistake|my bad|an accident|didn'?t mean)\b";
+
+    public string CommandPattern { get; set; } =
+        @"\b(stop|halt|enough|stand down|cease|desist|leave (me|him|her|them|it) be|lay down your|put (it|that|your \w+) away|go home|be (calm|still|at peace)|calm down|i command)\b";
+
+    public Regex Apology { get; private set; }
+    public Regex Command { get; private set; }
     public string MetaPattern { get; set; } = "";
 
     /// <summary>Internal names that must never be spoken: actions, quests, steps, place tags (7.4).</summary>
@@ -256,6 +266,12 @@ public sealed class GtuoSettings
         settings.TrivialMemory = string.IsNullOrEmpty(settings.TrivialMemoryPattern)
             ? null
             : new Regex(settings.TrivialMemoryPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        settings.Apology = string.IsNullOrEmpty(settings.ApologyPattern)
+            ? null
+            : new Regex(settings.ApologyPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        settings.Command = string.IsNullOrEmpty(settings.CommandPattern)
+            ? null
+            : new Regex(settings.CommandPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         Current = settings;
         ApplyTalkOverrides(true);
 

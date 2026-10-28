@@ -58,6 +58,7 @@ public static partial class Walkers
         // Once every system has started (Talkers has its attachments): any walker the lists missed.
         Timer.StartTimer(TimeSpan.Zero, SweepOrphans);
         CommandSystem.Register("GtuoDirector", AccessLevel.GameMaster, OnDirectorCommand);
+        Server.Mordhuo.MordhuoRules.PlayerDied += pm => Talkers.Safe(() => PlayerDied(pm), "player death");
         // Often, so each pass is short: a walker steps when its time comes, and a pass doing a large crowd's
         // steps all at once held the shard's 60 Hz loop up (on the droplet's shared vCPU most of all).
         var tick = TimeSpan.FromMilliseconds(Math.Clamp(D.TickMs, 10, 100));
@@ -240,9 +241,13 @@ public static partial class Walkers
                 _byNpc.Remove(w.Npc);
                 Gone(w.Npc);
 
-                CrowdEvent("dead", w.Npc, w.Npc.LastKiller);
-                KilledOutright(w.Npc, w.Npc.LastKiller, now);
-                HeatMurder(w.Npc, w.Npc.LastKiller);
+                // A follower's kill is its master's when it started it, or is a summoned horror (Sightings.cs).
+                var killer = Responsible(w.Npc.LastKiller, w.Npc);
+                CrowdEvent("dead", w.Npc, killer);
+                KilledOutright(w.Npc, killer, now);
+                DeadSeen(w.Npc.Name, w.Npc);
+                HeatMurder(w.Npc, killer);
+                ChronicleDeath(w.Npc, killer);
 
                 if (w.Person != null)
                 {
@@ -353,6 +358,8 @@ public static partial class Walkers
         StartChats(now);
         Fights(now);
         Grudges(now);
+        WatchDeaths();
+        ChronicleTick(now);
         HeatTick(now);
         CrowdSnapshot();
 
@@ -439,10 +446,14 @@ public static partial class Walkers
             a.NextChat = b.NextChat = now + D.ChatCooldownSeconds * 1000L;
 
             if (Utility.RandomDouble() < D.ChatChance &&
-                Talkers.StartChat(a.Npc, b.Npc, Utility.RandomMinMax(D.ChatMinLines, D.ChatMaxLines)) &&
-                Talkers.ChatCount >= D.MaxChats)
+                Talkers.StartChat(a.Npc, b.Npc, Utility.RandomMinMax(D.ChatMinLines, D.ChatMaxLines)))
             {
-                return;
+                WordOfMouth(a, b);
+
+                if (Talkers.ChatCount >= D.MaxChats)
+                {
+                    return;
+                }
             }
         }
     }
@@ -1748,7 +1759,7 @@ public static partial class Walkers
             npc.Name, w.Type.Id, npc.Location, d, w.Goal.Tag, w.Leg + 1, w.Route.Legs.Count, w.Step, leg.Steps.Length,
             Math.Max(Math.Abs(end.X - npc.X), Math.Abs(end.Y - npc.Y)),
             Math.Max(Math.Abs(w.Goal.X - npc.X), Math.Abs(w.Goal.Y - npc.Y)),
-            blocker ?? $"the map (z {npc.Z})",
+            blocker ?? (NearDummy(npc, d) ? "the room kept around a training dummy (DummyClearTiles)" : $"the map (z {npc.Z})"),
             mapAllows ? $"allows it (to z {stepZ})" : "refuses it"
         );
     }
@@ -1758,8 +1769,10 @@ public static partial class Walkers
     private static long _nextDummyScan;
 
     // Room kept around the training dummies (Captain, 2026-10-24: "NPCs should be avoidant of the training
-    // dummys, they get in the way too much"): a step into DummyClearTiles of one, or deeper in, is refused like a
-    // step into someone, so the walker waits, goes round or takes another errand. Out of the ring is allowed.
+    // dummys, they get in the way too much"): a step that ends closer than DummyClearTiles to one, and closer than
+    // before, is refused like a step into someone, so the walker waits, goes round or takes another errand. Out of
+    // the ring is allowed: one jostled inside by a crowd can step back out (Captain, 2026-10-27: "keep NPCs at least
+    // 2 tiles away from dummies, to prevent accidental hits"; 2.5 closed the street where they stand).
     private static bool NearDummy(Mobile npc, Direction d)
     {
         var clear = D.DummyClearTiles;
@@ -1798,7 +1811,7 @@ public static partial class Walkers
             double ax = nx - p.X, ay = ny - p.Y;
             var next = Math.Sqrt(ax * ax + ay * ay);
 
-            if (next <= clear)
+            if (next < clear)
             {
                 double bx = npc.X - p.X, by = npc.Y - p.Y;
 
@@ -2005,23 +2018,26 @@ public static partial class Walkers
     }
 
     // Where a walker stands, as a place if it's at one.
-    private static string PlaceAt(Mobile npc)
+    private static string PlaceAt(Mobile npc) => PlaceNear(npc.Location, 3) ?? "in the street";
+
+    // The nearest place within so many tiles, spoken ("at the bank", "near the bank"); null if none.
+    private static string PlaceNear(Point3D p, int tiles)
     {
         Place best = null;
         var bestD = int.MaxValue;
 
         foreach (var place in Routes.ByTag.Values)
         {
-            var d = Math.Max(Math.Abs(place.X - npc.X), Math.Abs(place.Y - npc.Y));
+            var d = Math.Max(Math.Abs(place.X - p.X), Math.Abs(place.Y - p.Y));
 
-            if (d <= 3 && d < bestD)
+            if (d <= tiles && d < bestD)
             {
                 best = place;
                 bestD = d;
             }
         }
 
-        return best != null ? $"at {best.Spoken}" : "in the street";
+        return best == null ? null : bestD <= 3 ? $"at {best.Spoken}" : $"near {best.Spoken}";
     }
 
     private static Route JoinFree(Mobile npc, string placeTag)
@@ -2684,6 +2700,20 @@ public sealed class PersonState
     /// <summary>Kept for life, apart from the memories (People.cs).</summary>
     public List<LastingGrudge> Grudges { get; set; }
 
+    /// <summary>What they think of each player they've met, by serial: -100 to 100, 0 left out (Influence.cs).</summary>
+    public Dictionary<uint, int> Regard { get; set; }
+
+    /// <summary>The last dead they saw fall, oldest first (Sightings.cs).</summary>
+    public List<SeenDead> Corpses { get; set; }
+
+    /// <summary>
+    ///     The Chronicle's entries they have taken in, and when each other entry was last looked at (Chronicle.cs): a
+    ///     chance a day, so one long away comes back with the days' gossip.
+    /// </summary>
+    public List<string> News { get; set; }
+
+    public Dictionary<string, DateTime> Looked { get; set; }
+
     /// <summary>A newcomer's who (People.cs): the written people have theirs in config/people.</summary>
     public string Type { get; set; }
     public string Name { get; set; }
@@ -2724,7 +2754,7 @@ public sealed class DirectorSettings
     public double ClearTiles { get; set; } = 0;
 
     /// <summary>Walkers keep this far from a training dummy (Walkers.NearDummy). 0: they don't.</summary>
-    public double DummyClearTiles { get; set; } = 2.5;
+    public double DummyClearTiles { get; set; } = 2;
 
     /// <summary>The players HushTiles and ClearTiles are about, comma-separated. Empty: nobody.</summary>
     public string HushNames { get; set; } = "";
@@ -2972,6 +3002,146 @@ public sealed class DirectorSettings
     public double YieldHits { get; set; } = 0.25;
     public int YieldSeconds { get; set; } = 30;
 
+    /// <summary>
+    ///     For this long after yielding, blows on a townsperson are taken without a fight, the yield cried out
+    ///     again (at most every YieldCryMs); struck after it, they fight back whoever struck them (Captain,
+    ///     2026-10-27: Kern yielded and was struck again; "beyond that (a few seconds) getting hit again should
+    ///     provoke retaliation/self-defense").
+    /// </summary>
+    public int YieldGraceSeconds { get; set; } = 4;
+
+    public int YieldCryMs { get; set; } = 1500;
+
+    /// <summary>
+    ///     Influence (Influence.cs, GTUO.md 8.8): regard, debts paid in gold, apologies for accidents, the tax's grievance
+    ///     and the lord's word. PayoffGold pays any grudge in full (Captain: 1000 gp); partly paid, it riles on sight
+    ///     only while PartPaidRilesFrom points or more are owed. A blow is likely an accident when the same player
+    ///     struck someone or something else within AccidentSeconds. Toward the throne of Britain's holder, regard falls
+    ///     by stake x rate x TaxRegardFactor. The lord's word: obeyed with 0.5 + regard/200 - ObeyRageWeight x rage
+    ///     share (at most 1.5) + LordObeyBonus; the model's mood moves regard LordMoodFactor times as much for a throne's holder.
+    /// </summary>
+    public bool InfluenceEnabled { get; set; } = true;
+
+    /// <summary>Every line a townsperson says or cries goes to the shard's log (tuning/playtest.py's transcripts). Off as shipped.</summary>
+    public bool SpeechLog { get; set; }
+
+    public int PayoffGold { get; set; } = 1000;
+    public int PartPaidRilesFrom { get; set; } = 30;
+    public double AccidentSeconds { get; set; } = 3;
+    public double TaxRegardFactor { get; set; } = 0.6;
+    public double LordObeyBonus { get; set; } = 0.2;
+    public double ObeyRageWeight { get; set; } = 0.2;
+    public double LordMoodFactor { get; set; } = 1.5;
+
+    /// <summary>How far talk alone (the model's mood) moves regard either way; deeds go further.</summary>
+    public int MoodRegardLimit { get; set; } = 20;
+
+    /// <summary>
+    ///     Ghosts (Sightings.cs): a townsperson who sees one (as a player would: manifest) remembers it once in
+    ///     GhostNoteMinutes, and remarks on it at GhostRemarkChance. 0 minutes: ghosts go unnoticed.
+    /// </summary>
+    public int GhostNoteMinutes { get; set; } = 10;
+
+    public double GhostRemarkChance { get; set; } = 0.1;
+
+    /// <summary>
+    ///     The Chronicle (Chronicle.cs, Ruling 37): entries read from ChronicleDelayMinutes on (a UO day/night is two
+    ///     hours), gone after ChronicleLastsMinutes (significant twice that); each townsperson out looks every
+    ///     ChronicleReadSeconds and takes in each entry once at ChronicleReadBase + ChronicleReadPerCuriosity x curiosity
+    ///     (x ChronicleSignificantRead if significant); a chat passes one on at ChronicleWordOfMouth; ChronicleTold
+    ///     pieces go into a talk.
+    /// </summary>
+    public bool ChronicleEnabled { get; set; } = true;
+
+    public int ChronicleDelayMinutes { get; set; } = 120;
+    public int ChronicleLastsMinutes { get; set; } = 360;
+    public int ChronicleReadSeconds { get; set; } = 30;
+    public double ChronicleReadBase { get; set; } = 0.05;
+    public double ChronicleReadPerCuriosity { get; set; } = 0.1;
+    public double ChronicleSignificantRead { get; set; } = 1.6;
+    public double ChronicleWordOfMouth { get; set; } = 0.3;
+    public int ChronicleTold { get; set; } = 4;
+
+    /// <summary>How each day's chance at an entry falls as it grows old (1: never; 0.6: a day-old entry 60% as likely).</summary>
+    public double ChronicleFreshness { get; set; } = 0.6;
+
+    public int ChronicleMaxEntries { get; set; } = 300;
+    public int ChroniclePaperEntries { get; set; } = 80;
+
+    /// <summary>The town criers (Criers.cs): by these places (tags), heard within CrierHearTiles, crying every CrierShoutSeconds.</summary>
+    public bool CriersEnabled { get; set; } = true;
+
+    public string CrierPlaces { get; set; } = "britain.bank_2,britain.bank_1";
+    public int CrierHearTiles { get; set; } = 5;
+    public int CrierShoutSeconds { get; set; } = 120;
+
+    /// <summary>What hearing of a player's deeds does to a reader's regard for them.</summary>
+    public int ChronicleMurderRegard { get; set; } = 10;
+    public int ChronicleHorrorRegard { get; set; } = 5;
+    public int ChronicleBeastRegard { get; set; } = 3;
+
+    /// <summary>How many of the dead they saw fall each of the pool's people keeps by name (Sightings.cs).</summary>
+    public int CorpsesRemembered { get; set; } = 10;
+
+    /// <summary>
+    ///     Monsters at a player's heel (Sightings.cs): who sees one may attack it (summoned and tamed odds, scaled by
+    ///     boldness), else run with its fear (hit points against CompanionFearHits), at most the cap fighting each.
+    /// </summary>
+    public bool CompanionsEnabled { get; set; } = true;
+
+    public double CompanionSummonedAttack { get; set; } = 0.35;
+    public double CompanionTamedAttack { get; set; } = 0.12;
+    public int CompanionSummonedCap { get; set; } = 4;
+    public int CompanionTamedCap { get; set; } = 3;
+
+    /// <summary>Menace (0 to 1): hit points that make a monster's body 1; an animal's body counts this much of it.</summary>
+    public int FollowerMenaceHits { get; set; } = 300;
+    public double FollowerAnimalMenace { get; set; } = 0.35;
+
+    /// <summary>
+    ///     Menace by creature type where hit points and body misjudge it (the 117 tameable and summoned creatures scored,
+    ///     2026-10-27: a Nightmare and a Hiryu came out a war horse's 0.35, an animal's body capping them; a pack beetle,
+    ///     hundreds of hit points of plodding, the same).
+    /// </summary>
+    public Dictionary<string, double> FollowerMenaceOf { get; set; } = new()
+    {
+        ["Nightmare"] = 0.8, ["Reptalon"] = 0.75, ["Hiryu"] = 0.7, ["LesserHiryu"] = 0.55, ["FireSteed"] = 0.6,
+        ["CuSidhe"] = 0.5, ["BakeKitsune"] = 0.4, ["HellHound"] = 0.35, ["PredatorHellCat"] = 0.3,
+        ["ScaledSwampDragon"] = 0.35, ["SwampDragon"] = 0.3, ["FireBeetle"] = 0.3, ["Beetle"] = 0.25,
+        ["Unicorn"] = 0.25, ["Kirin"] = 0.25, ["Gaman"] = 0.2,
+        ["CoMWarHorse"] = 0.2, ["MinaxWarHorse"] = 0.2, ["SLWarHorse"] = 0.2, ["TBWarHorse"] = 0.2,
+        ["Drake"] = 0.85, ["Raptor"] = 0.8, ["RuneBeetle"] = 0.7, ["DeathwatchBeetle"] = 0.6, ["GiantIceWorm"] = 0.6,
+        ["StoneSlith"] = 0.5, ["LavaLizard"] = 0.4, ["Slith"] = 0.35
+    };
+
+    /// <summary>Below this menace a follower is beneath notice until it harms someone, and its harm a prank.</summary>
+    public double FollowerNoticeMenace { get; set; } = 0.15;
+
+    /// <summary>A summoned follower from this menace is a horror: its summoning in town a hostile act.</summary>
+    public double FollowerHostileMenace { get; set; } = 0.3;
+
+    /// <summary>An innocent follower's fear (menace over boldness) past this sends some to keep clear.</summary>
+    public double FollowerWaryFear { get; set; } = 0.6;
+
+    public double FollowerRemarkChance { get; set; } = 0.15;
+    public double FollowerSwatOdds { get; set; } = 0.25;
+    public int FollowerSummonSeenMs { get; set; } = 6000;
+    public int FollowerToldTiles { get; set; } = 10;
+    public int FollowerGuiltySeconds { get; set; } = 60;
+    public int FollowerSummonRegard { get; set; } = 8;
+    public int FollowerHarmRegard { get; set; } = 10;
+
+    /// <summary>The model's judgment of a notable moment: one in this many seconds a follower, within these tiles.</summary>
+    public int FollowerJudgeSeconds { get; set; } = 20;
+    public int FollowerJudgeTiles { get; set; } = 8;
+    public int FollowerHarmJudgeSeconds { get; set; } = 6;
+
+    /// <summary>A tamed follower paraded is judged by the model from this menace (a dragon, not a wolf).</summary>
+    public double FollowerJudgeMenace { get; set; } = 0.5;
+
+    /// <summary>Regard at which a townsperson won't join a fight against a player (Influence.cs: Friendly).</summary>
+    public int FriendlyRegard { get; set; } = 15;
+
     /// <summary>A fighter with nobody to fight stands down after this; its reach (AI perception) meanwhile.</summary>
     public int FightLostSeconds { get; set; } = 4;
     public int FightPerceptionTiles { get; set; } = 20;
@@ -3014,6 +3184,24 @@ public sealed class TownsfolkDefaults
 
     public string[] FightOver { get; set; } =
         ["Well, that's done with.", "Show's over, I suppose.", "Back to it, then.", "Glad that's finished."];
+
+    /// <summary>Influence (Influence.cs): an accident forgiven, a grudge paid off or paid toward, a gift, the lord's word.</summary>
+    public string[] Forgive { get; set; } =
+        ["Accidents happen. Mind your swing.", "Aye, well, no harm meant, I suppose.", "Just watch where you're swinging next time."];
+
+    public string[] Pardoned { get; set; } =
+        ["That settles it, then. We'll say no more of it.", "Paid in full. I'll not hold it against you.", "Well. That squares us."];
+
+    public string[] PartPaid { get; set; } =
+        ["It's a start. It's not enough.", "Coin won't buy all of it back. Not yet.", "Hmph. Keep paying, and we'll see."];
+
+    public string[] Thanks { get; set; } =
+        ["For me? Bless you!", "Why, thank you kindly!", "That's generous of you, truly.", "I'll not forget this."];
+
+    public string[] Obey { get; set; } = ["As you command, my lord.", "Yes, my lord.", "As you wish. I'll go."];
+
+    public string[] Defy { get; set; } =
+        ["Your word means nothing to me!", "Lord or no, you'll not command me!", "Command someone else!"];
 }
 
 /// <summary>A kind of townsperson: who they are, where their errands take them, what they wear.</summary>
@@ -3038,6 +3226,15 @@ public sealed class TownsfolkType
 
     /// <summary>What they may carry, hidden in the pack until a fight (Director.ArmedChance of them).</summary>
     public string[] Weapons { get; set; }
+
+    /// <summary>
+    ///     Influence (Influence.cs): how much the trade tax touches them, 0 to 1 (a merchant's living, a beggar's
+    ///     nothing), and the gold that is a fair gift to them, which raises their regard by 10 (a beggar's 10 gp, a
+    ///     noble's 200).
+    /// </summary>
+    public double TaxStake { get; set; } = 0.5;
+
+    public int Wealth { get; set; } = 50;
     public string[] Attacked { get; set; }
     public string[] Fillers { get; set; }
     public string[] GiveUp { get; set; }

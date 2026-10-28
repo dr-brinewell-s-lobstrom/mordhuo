@@ -93,6 +93,15 @@ public static partial class Walkers
                 {
                     if (m.Deleted || !m.Alive)
                     {
+                        // Killed by the one it attacked: self-defence, which the street doesn't take as murder
+                        // (playtest, 2026-10-27: a merchant who drew a dagger on the lord, killed, set the town on him).
+                        if (Started(m, f.Assailant))
+                        {
+                            f.Townsfolk.Remove(m);
+                            Trace.Note(m, f.Assailant, "fight", $"killed by {f.Assailant.Name}, whom it had attacked: self-defence, no murder");
+                            break;
+                        }
+
                         f.Murder = true;
                         f.LastBlow = now;
                         Trace.Note(m, f.Assailant, "fight", $"killed by {f.Assailant.Name} in the street: the onlookers choose again");
