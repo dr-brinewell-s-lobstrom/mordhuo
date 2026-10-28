@@ -20,8 +20,8 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
   or parry when you see one coming. Aim at someone on a roof and the arrow goes for them at their
   height; stand too close under the roof's edge and it strikes the wall and falls. Monsters with
   bows shoot the same arrows at you, and step back to clear an edge you're hiding behind.
-- **Magery:** cast on the move (slowed), and break a cast off with Q, losing some reagents if you
-  were far into it. Spells land where you click: on the character, on whoever stood on that tile at
+- **Magery:** cast on the move (slowed until the targeting cursor comes up), and break a cast off
+  with Q, in peace or war mode, losing some reagents if you were far into it. Spells land where you click: on the character, on whoever stood on that tile at
   that moment, or on nobody (the effect still plays and the spell is spent). Magic Arrow, Fireball
   and Energy Bolt fly level from your hands and hit only whoever they reach.
 - **Knockdowns:** F shoves the person in front of you to the ground (no damage, no crime); a
