@@ -15,7 +15,8 @@ namespace Server.Gtuo;
 ///     out takes in each entry once, at a chance by their curiosity (1 to 5) and the entry's weight, and what they take
 ///     in is put to the model as hearsay ("You heard yesterday that..."), so they can doubt it; a murder heard of lowers
 ///     what they think of the murderer a little. Townsfolk stopped for a chat pass on one piece of news now and then.
-///     Entries age out after ChronicleLastsMinutes, significant ones twice as long. A deed nobody saw isn't entered; a
+///     Entries stay until ChronicleMaxEntries newer ones push them out, first in, first out; the editor folds events
+///     into stories (Editor.cs). A deed nobody saw isn't entered; a
 ///     witness paid off by the deed's doer is struck from it, and an entry with no witness left isn't spread (Captain,
 ///     2026-10-27: "over time the chronicle would flag people as known daemon summoners whose antics are well
 ///     documented").
@@ -58,6 +59,13 @@ public static partial class Walkers
         foreach (var e in _chronicle)
         {
             _chronicleIds.Add(e.Id);
+
+            if (e.Last == default)
+            {
+                e.Last = e.When;
+            }
+
+            e.Members ??= [];
         }
 
         return _chronicle;
@@ -66,40 +74,59 @@ public static partial class Walkers
     /// <summary>
     ///     Something worth telling, entered as it happens. <paramref name="about" />: the player it is about, if any;
     ///     <paramref name="regard" />: what hearing of it does to a reader's view of them. A proclamation needs no
-    ///     witness; anything else nobody saw isn't entered.
+    ///     witness; anything else nobody saw isn't entered. <paramref name="subject" />: whom or what it names (the
+    ///     victim, the beast), and <paramref name="detail" /> the editor's word for a story's means ("his cows"): an event
+    ///     that fits a story already running is folded into it (Editor.cs).
     /// </summary>
-    internal static void Chronicle(string kind, string text, Mobile about, int weight, int regard, IEntity at, bool proclaimed = false)
+    internal static void Chronicle(string kind, string text, Mobile about, int weight, int regard, IEntity at, bool proclaimed = false,
+        string subject = null, string detail = null)
     {
         if (!D.ChronicleEnabled || string.IsNullOrEmpty(text))
         {
             return;
         }
 
-        var e = new ChronicleEntry
-        {
-            Id = $"{Core.Now:yyyyMMddHHmmss}-{++_chronicleSeq}", When = Core.Now, Kind = kind, Text = text,
-            Player = about is PlayerMobile ? about.Serial.Value : 0, Weight = weight, Regard = regard, Public = proclaimed,
-            Witnesses = []
-        };
+        var witnesses = new List<string>();
+        Point3D? where = null;
 
         if (at?.Map != null && at.Map != Map.Internal)
         {
             var p = at.Location;
+            where = p;
 
             foreach (var w in _walkers)
             {
                 if (w.Person != null && w.Npc.Alive && w.Npc.Map == at.Map && w.Npc.InRange(p, D.WitnessTiles) &&
                     w.Npc.InLOS(new Point3D(p.X, p.Y, p.Z + 8)))
                 {
-                    e.Witnesses.Add(w.Person.Id);
-                    (StateOf(w.Person.Id).Looked ??= [])[e.Id] = DateTime.MaxValue;
+                    witnesses.Add(w.Person.Id);
                 }
             }
         }
 
-        if (!proclaimed && e.Witnesses.Count == 0)
+        if (!proclaimed && witnesses.Count == 0)
         {
             return;
+        }
+
+        var member = new ChronicleMember { Name = subject, When = Core.Now, X = where?.X ?? 0, Y = where?.Y ?? 0 };
+
+        if (StoryFor(kind, about, where) is { } story)
+        {
+            Fold(story, member, witnesses, weight, regard);
+            return;
+        }
+
+        var e = new ChronicleEntry
+        {
+            Id = $"{Core.Now:yyyyMMddHHmmss}-{++_chronicleSeq}", When = Core.Now, Last = Core.Now, Kind = kind, Text = text,
+            Player = about is PlayerMobile ? about.Serial.Value : 0, Weight = weight, Regard = regard, Public = proclaimed,
+            Witnesses = witnesses, Members = [member], Culprit = about?.Name, Detail = detail
+        };
+
+        foreach (var id in witnesses)
+        {
+            (StateOf(id).Looked ??= [])[e.Id] = DateTime.MaxValue;
         }
 
         Entries().Add(e);
@@ -125,14 +152,6 @@ public static partial class Walkers
             }
         }
     }
-
-    // How long an entry lasts, in town time (Aged): a town nobody is in doesn't move on, so a murder is still talked of
-    // when the players are back the next evening (Captain: "news propagates properly over many gameplay sessions").
-    private static bool Stale(ChronicleEntry e) =>
-        e.AgedSeconds > D.ChronicleLastsMinutes * 60.0 * (e.Weight >= 2 ? 2 : 1);
-
-    private static long _lastAged;
-    private static bool _aging;
 
     // Every ChronicleReadSeconds: old entries go, and each townsperson out takes in what has come due.
     private static void ChronicleTick(long now)
@@ -164,34 +183,17 @@ public static partial class Walkers
         var entries = Entries();
         var at = Core.Now;
 
-        // Town time: only while a player is in Britain.
-        var elapsed = _aging ? (now - _lastAged) / 1000.0 : 0;
-        _lastAged = now;
-        _aging = true;
-
-        if (_players.Count > 0 && elapsed > 0)
-        {
-            foreach (var e in entries)
-            {
-                e.AgedSeconds += elapsed;
-            }
-
-            _chronicleDirty = true;
-        }
-
-        // Rampage churn can write a great deal: past ChronicleMaxEntries the oldest of the least weight go first.
+        // First in, first out: an entry stays until ChronicleMaxEntries newer ones push it out (Captain, 2026-10-27:
+        // "the news should be fifo and remain in the chronicle until the slots force it out"); a story by its last event.
         var over = entries.Count - Math.Max(10, D.ChronicleMaxEntries);
 
         if (over > 0)
         {
-            foreach (var e in entries.OrderBy(x => x.Weight).ThenBy(x => x.When).Take(over).ToList())
+            foreach (var e in entries.OrderBy(x => x.Last).Take(over).ToList())
             {
                 entries.Remove(e);
             }
-        }
 
-        if (entries.RemoveAll(Stale) > 0 || over > 0)
-        {
             _chronicleIds.Clear();
             _chronicleIds.UnionWith(entries.Select(e => e.Id));
             _chronicleDirty = true;
@@ -335,12 +337,12 @@ public static partial class Walkers
         var heard = s.News.Select(id => _chronicle.Find(e => e.Id == id)).Where(e => e != null)
             .OrderByDescending(e => pm != null && e.Player == pm.Serial.Value)
             .ThenByDescending(e => e.Weight)
-            .ThenByDescending(e => e.When)
+            .ThenByDescending(e => e.Last)
             .Take(Math.Max(1, D.ChronicleTold));
 
         foreach (var e in heard)
         {
-            yield return $"You heard {NewsAgo(e.When)} that {char.ToLowerInvariant(e.Text[0])}{e.Text[1..]} You didn't see it yourself.";
+            yield return $"You heard {NewsAgo(e.Last)} that {char.ToLowerInvariant(e.Text[0])}{e.Text[1..]} You didn't see it yourself.";
         }
     }
 
@@ -401,6 +403,14 @@ public sealed class ChronicleEntry
     /// <summary>No witness left to tell it: not spread.</summary>
     public bool Hushed { get; set; }
 
-    /// <summary>Its age in town time (while a player is in Britain), by which it fades.</summary>
-    public double AgedSeconds { get; set; }
+    /// <summary>A story's last event (Editor.cs); a single event's time.</summary>
+    public DateTime Last { get; set; }
+
+    /// <summary>The events in it: one, or a story's many (Editor.cs).</summary>
+    public List<ChronicleMember> Members { get; set; }
+
+    /// <summary>The player's name it is about, for a story's headline; and the editor's word for its means.</summary>
+    public string Culprit { get; set; }
+
+    public string Detail { get; set; }
 }

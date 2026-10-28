@@ -268,11 +268,11 @@ public static partial class Walkers
     {
         var delay = TimeSpan.FromMinutes(D.ChronicleDelayMinutes);
         var now = Core.Now;
-        return Entries().Where(e => !e.Hushed && (e.Public || now - e.When >= delay)).OrderByDescending(e => e.When);
+        return Entries().Where(e => !e.Hushed && (e.Public || now - e.When >= delay)).OrderByDescending(e => e.Last);
     }
 
     private static IEnumerable<string> Headlines(int count) =>
-        Printed().OrderByDescending(e => e.Weight).ThenByDescending(e => e.When).Take(count).Select(e => e.Text);
+        Printed().OrderByDescending(e => e.Weight).ThenByDescending(e => e.Last).Take(count).Select(e => e.Text);
 
     /// <summary>The paper's edition (ChronicleBook.Edition): headed by day, newest first, as far back as the Chronicle goes.</summary>
     private static List<string> Edition(Mobile reader)
@@ -282,7 +282,7 @@ public static partial class Walkers
 
         foreach (var e in Printed().Take(Math.Max(1, D.ChroniclePaperEntries)))
         {
-            var when = NewsAgo(e.When);
+            var when = NewsAgo(e.Last);
 
             if (when != day)
             {

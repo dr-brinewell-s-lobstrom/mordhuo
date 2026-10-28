@@ -415,7 +415,8 @@ public static class Thrones
         if (t.Effect == "trade" && rate != s.RatePercent)
         {
             LastTaxChange = (Styled(pm), s.RatePercent, rate, Core.Now);
-            Walkers.Chronicle("tax", $"{Styled(pm)} set the tax on all trade at {rate}%, from {s.RatePercent}%.", pm, 2, 0, null, true);
+            Walkers.Chronicle("tax", $"{Styled(pm)} set the tax on all trade at {rate}%, from {s.RatePercent}%.", pm, 2, 0, null, true,
+                subject: $"{rate}%");
         }
 
         s.RatePercent = rate;

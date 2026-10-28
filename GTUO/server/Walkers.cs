@@ -3046,15 +3046,14 @@ public sealed class DirectorSettings
 
     /// <summary>
     ///     The Chronicle (Chronicle.cs, Ruling 37): entries read from ChronicleDelayMinutes on (a UO day/night is two
-    ///     hours), gone after ChronicleLastsMinutes (significant twice that); each townsperson out looks every
-    ///     ChronicleReadSeconds and takes in each entry once at ChronicleReadBase + ChronicleReadPerCuriosity x curiosity
+    ///     hours), kept until ChronicleMaxEntries newer push them out; each townsperson out looks every
+    ///     ChronicleReadSeconds and has a chance a day at each entry of ChronicleReadBase + ChronicleReadPerCuriosity x curiosity
     ///     (x ChronicleSignificantRead if significant); a chat passes one on at ChronicleWordOfMouth; ChronicleTold
     ///     pieces go into a talk.
     /// </summary>
     public bool ChronicleEnabled { get; set; } = true;
 
     public int ChronicleDelayMinutes { get; set; } = 120;
-    public int ChronicleLastsMinutes { get; set; } = 360;
     public int ChronicleReadSeconds { get; set; } = 30;
     public double ChronicleReadBase { get; set; } = 0.05;
     public double ChronicleReadPerCuriosity { get; set; } = 0.1;
@@ -3066,6 +3065,19 @@ public sealed class DirectorSettings
     public double ChronicleFreshness { get; set; } = 0.6;
 
     public int ChronicleMaxEntries { get; set; } = 300;
+
+    /// <summary>
+    ///     The Chronicle's editor (Editor.cs): deaths in the street within EditorPlaceTiles and EditorPlaceMinutes of a
+    ///     story's last are one story; a player's doings within EditorCulpritMinutes are one; a story spread wider than
+    ///     EditorAcrossTiles is "across Britain"; what hearing of a story costs its culprit is capped at EditorRegardCap.
+    /// </summary>
+    public bool EditorEnabled { get; set; } = true;
+
+    public int EditorPlaceTiles { get; set; } = 20;
+    public int EditorPlaceMinutes { get; set; } = 10;
+    public int EditorCulpritMinutes { get; set; } = 360;
+    public int EditorAcrossTiles { get; set; } = 60;
+    public int EditorRegardCap { get; set; } = 30;
     public int ChroniclePaperEntries { get; set; } = 80;
 
     /// <summary>The town criers (Criers.cs): by these places (tags), heard within CrierHearTiles, crying every CrierShoutSeconds.</summary>

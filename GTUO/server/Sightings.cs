@@ -82,6 +82,13 @@ public static partial class Walkers
         return $"The dead you have seen fall lately: {string.Join(", ", names)}.";
     }
 
+    // "cows", "wolves", "daemons": a beast's kind, for a story's headline.
+    private static string Plural(string kind) =>
+        kind.EndsWith("f", StringComparison.Ordinal) ? kind[..^1] + "ves"
+        : kind.EndsWith("s", StringComparison.Ordinal) || kind.EndsWith("x", StringComparison.Ordinal) ? kind + "es"
+        : kind.EndsWith("y", StringComparison.Ordinal) && kind.Length > 1 && !"aeiou".Contains(kind[^2]) ? kind[..^1] + "ies"
+        : kind + "s";
+
     // ------------------------------------------------------------------ deaths for the Chronicle
 
     // A townsperson's death: a player's murder (as HeatMurder counts one), else a killing in the street.
@@ -98,12 +105,12 @@ public static partial class Walkers
 
         if (killer is PlayerMobile pm && !victim.Criminal && !Muggers.IsMugger(victim))
         {
-            Chronicle("murder", $"{pm.Name} murdered {victim.Name}{place}.", pm, 2, -D.ChronicleMurderRegard, at);
+            Chronicle("murder", $"{pm.Name} murdered {victim.Name}{place}.", pm, 2, -D.ChronicleMurderRegard, at, subject: victim.Name);
         }
         else
         {
-            var by = killer is PlayerMobile or null || killer.Deleted ? "" : $" by {(MasterOf(killer) is { } m ? $"{m.Name}'s {Bare(KindOf(killer))}" : killer.Name)}";
-            Chronicle("killed", $"{victim.Name} was killed{by} in the street{place}.", null, 1, 0, at);
+            var by = killer is null || killer.Deleted ? "" : $" by {(MasterOf(killer) is { } m ? $"{m.Name}'s {Bare(KindOf(killer))}" : killer.Name)}";
+            Chronicle("killed", $"{victim.Name} was killed{by} in the street{place}.", null, 1, 0, at, subject: victim.Name);
         }
     }
 
@@ -116,7 +123,7 @@ public static partial class Walkers
         Chronicle("death", ruler
                 ? $"{(pm.Female ? "Lady" : "Lord")} {pm.Name}, ruler of Britain, was struck down{by} in the street{place}."
                 : $"{pm.Name} was struck down{by} in the street{place}.",
-            pm, ruler ? 2 : 1, 0, pm);
+            pm, ruler ? 2 : 1, 0, pm, subject: ruler ? $"{(pm.Female ? "Lady" : "Lord")} {pm.Name}" : pm.Name);
     }
 
     // ------------------------------------------------------------------ ghosts
@@ -480,7 +487,7 @@ public static partial class Walkers
             seen.Reported = true;
             Raise(master, D.HeatPunch, "summoned");
             Chronicle("horror", $"{master.Name} summoned {kind} by sorcery in the middle of the street{place}.", master, 2,
-                -D.ChronicleHorrorRegard, f);
+                -D.ChronicleHorrorRegard, f, subject: kind);
         }
 
         Judge(master, seen, $"{master.Name} has just summoned {kind} by sorcery in the middle of the street, near you", now);
@@ -561,7 +568,7 @@ public static partial class Walkers
 
         // The paper has it: a beast set on someone, or a loon's cow on another.
         Chronicle(dangerous ? "beast" : "prank", $"{master.Name} set {His(master)} {kind} on {whom}{place}.", master, 1,
-            dangerous ? -D.ChronicleBeastRegard : -1, aggressor);
+            dangerous ? -D.ChronicleBeastRegard : -1, aggressor, subject: whom, detail: $"{His(master)} {Plural(kind)}");
 
         Judge(master, seen, $"{master.Name}'s {kind} has just attacked {whom}, at {master.Name}'s command", now, true);
     }
