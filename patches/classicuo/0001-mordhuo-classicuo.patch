@@ -1,10 +1,10 @@
-From 7442242e780214cbe3f7c014155b2a84e3f828c5 Mon Sep 17 00:00:00 2001
+From 5c05ba8ed9a8cb344edb9e7b9a16bf04b0ea0c81 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 28 Oct 2026 08:31:30 -0700
+Date: Wed, 28 Oct 2026 14:01:00 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 98 commits on the mordhuo branch.
+Squashed from 99 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
@@ -35,7 +35,7 @@ Squashed from 98 commits on the mordhuo branch.
  .../Game/Managers/UIManager.cs                |   7 +
  src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
  src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 458 ++++++++-
+ .../Game/Scenes/GameSceneInputHandler.cs      | 460 ++++++++-
  .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
  .../Game/UI/Gumps/WorldViewportGump.cs        |   9 +
  src/ClassicUO.Client/Game/World.cs            |  19 +-
@@ -48,7 +48,7 @@ Squashed from 98 commits on the mordhuo branch.
  src/ClassicUO.Client/PluginHost.cs            |   3 +-
  src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
  src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 42 files changed, 5228 insertions(+), 58 deletions(-)
+ 42 files changed, 5230 insertions(+), 58 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
@@ -5092,10 +5092,10 @@ index 0f6fe42c7..8efc128a0 100644
              if (!UIManager.IsMouseOverWorld)
              {
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-index 20953e874..39384ca5d 100644
+index 20953e874..0c5ff2389 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
-@@ -87,6 +87,382 @@ namespace ClassicUO.Game.Scenes
+@@ -87,6 +87,384 @@ namespace ClassicUO.Game.Scenes
              return false;
          }
  
@@ -5294,10 +5294,12 @@ index 20953e874..39384ca5d 100644
 +                _mordhuoStrikePending = false;
 +            }
 +
-+            // Q feints, on the press.
++            // Q feints, on the press. Not only in war mode: it also breaks off a cast, and spells are cast
++            // in peace mode too. The server ignores it with nothing winding up or casting.
 +            bool q = keys && MordhuoKeyDown(SDL.SDL_Scancode.SDL_SCANCODE_Q);
 +
-+            if (q && !_mordhuoFeintWasDown && MordhuoCombatInput())
++            if (q && !_mordhuoFeintWasDown && MordhuoMovement.Active && _world.Player != null &&
++                !_world.TargetManager.IsTargeting && !Client.Game.UO.GameCursor.ItemHold.Enabled)
 +            {
 +                MordhuoMovement.SendFeint();
 +            }
@@ -5478,7 +5480,7 @@ index 20953e874..39384ca5d 100644
          private bool CanDragSelectOnObject(GameObject obj)
          {
              return obj is null
-@@ -337,6 +713,22 @@ namespace ClassicUO.Game.Scenes
+@@ -337,6 +715,22 @@ namespace ClassicUO.Game.Scenes
                  return false;
              }
  
@@ -5501,7 +5503,7 @@ index 20953e874..39384ca5d 100644
              if (_world.CustomHouseManager != null)
              {
                  _isMouseLeftDown = true;
-@@ -389,6 +781,25 @@ namespace ClassicUO.Game.Scenes
+@@ -389,6 +783,25 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -5527,7 +5529,7 @@ index 20953e874..39384ca5d 100644
              if (_isMouseLeftDown)
              {
                  _isMouseLeftDown = false;
-@@ -419,7 +830,8 @@ namespace ClassicUO.Game.Scenes
+@@ -419,7 +832,8 @@ namespace ClassicUO.Game.Scenes
                  UIManager.SystemChat.SetFocus();
              }
  
@@ -5537,7 +5539,7 @@ index 20953e874..39384ca5d 100644
              {
                  _continueRunning = true;
              }
-@@ -745,6 +1157,14 @@ namespace ClassicUO.Game.Scenes
+@@ -745,6 +1159,14 @@ namespace ClassicUO.Game.Scenes
  
          private bool OnLeftMouseDoubleClick()
          {
@@ -5552,7 +5554,7 @@ index 20953e874..39384ca5d 100644
              bool result = false;
  
              if (!UIManager.IsMouseOverWorld)
-@@ -826,6 +1246,7 @@ namespace ClassicUO.Game.Scenes
+@@ -826,6 +1248,7 @@ namespace ClassicUO.Game.Scenes
  
              _rightMousePressed = true;
              _continueRunning = false;
@@ -5560,7 +5562,7 @@ index 20953e874..39384ca5d 100644
              StopFollowing();
  
              return true;
-@@ -841,6 +1262,12 @@ namespace ClassicUO.Game.Scenes
+@@ -841,6 +1264,12 @@ namespace ClassicUO.Game.Scenes
                  UIManager.ShowGamePopup(null);
              }
  
@@ -5573,7 +5575,7 @@ index 20953e874..39384ca5d 100644
              _rightMousePressed = false;
  
              if (_boatIsMoving)
-@@ -972,6 +1399,15 @@ namespace ClassicUO.Game.Scenes
+@@ -972,6 +1401,15 @@ namespace ClassicUO.Game.Scenes
  
          internal override bool OnMouseWheel(bool up)
          {
@@ -5589,7 +5591,7 @@ index 20953e874..39384ca5d 100644
              if (Keyboard.Ctrl && Client.Game.UO.GameCursor.ItemHold.Enabled)
              {
                  if (!up && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition)
-@@ -988,6 +1424,12 @@ namespace ClassicUO.Game.Scenes
+@@ -988,6 +1426,12 @@ namespace ClassicUO.Game.Scenes
                  }
              }
  
@@ -5602,7 +5604,7 @@ index 20953e874..39384ca5d 100644
              if (CanExecuteMacro())
              {
                  Macro macro = _world.Macros.FindMacro(up, Keyboard.Alt, Keyboard.Ctrl, Keyboard.Shift);
-@@ -1064,6 +1506,20 @@ namespace ClassicUO.Game.Scenes
+@@ -1064,6 +1508,20 @@ namespace ClassicUO.Game.Scenes
                          obj = SelectedObject.LastLeftDownObject as Entity;
                      }
  

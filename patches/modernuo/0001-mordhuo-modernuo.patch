@@ -1,10 +1,10 @@
-From c96c0b0a22cd5e6aae08f3db478337723d9f1a85 Mon Sep 17 00:00:00 2001
+From f3ba733aa27d9d93273d4aee2e2cefe35b6dbf21 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 28 Oct 2026 08:37:35 -0700
+Date: Wed, 28 Oct 2026 13:47:44 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 164 commits on the mordhuo branch.
+Squashed from 165 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -62,9 +62,9 @@ Squashed from 164 commits on the mordhuo branch.
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1277 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4524 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4527 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   360 +
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   386 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   813 +
  .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   191 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   223 +
@@ -93,14 +93,14 @@ Squashed from 164 commits on the mordhuo branch.
  Projects/UOContent/Regions/GuardedRegion.cs   |     7 +-
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
  Projects/UOContent/Spells/Base/MagerySpell.cs |    13 +-
- Projects/UOContent/Spells/Base/Spell.cs       |    23 +-
+ Projects/UOContent/Spells/Base/Spell.cs       |    29 +-
  Projects/UOContent/Spells/Base/SpellHelper.cs |     9 +-
  Projects/UOContent/Spells/First/MagicArrow.cs |    11 +-
  Projects/UOContent/Spells/Sixth/EnergyBolt.cs |    11 +-
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 94 files changed, 88742 insertions(+), 64 deletions(-)
+ 94 files changed, 88777 insertions(+), 64 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -79203,10 +79203,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..d9f78c0a2
+index 000000000..d77629ce1
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4524 @@
+@@ -0,0 +1,4527 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -79275,6 +79275,9 @@ index 000000000..d9f78c0a2
 +
 +    /// <summary>Realtime combat replaces autoswing for every MORDHUO-moved mobile.</summary>
 +    public static bool IsRealtime(Mobile m) => MordhuoMovement.IsActive(m);
++
++    // An attack, block, flinch or other combat state is under way; it sends its own action end when done.
++    internal static bool HasState(Mobile m) => _states.ContainsKey(m);
 +
 +    /// <summary>A sound BaseWeapon.OnHit plays instead of the weapon's own while a glancing blow lands; -1 when none.</summary>
 +    public static int HitSoundOverride { get; private set; } = -1;
@@ -84107,10 +84110,10 @@ index 000000000..794d63680
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..b051ddf6d
+index 000000000..db064d295
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,386 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -84439,7 +84442,20 @@ index 000000000..b051ddf6d
 +        m.SendMessage(lost > 0 ? $"You break off the spell; {lost} reagent{(lost == 1 ? " is" : "s are")} spent." : "You break off the spell.");
 +
 +        var frame = (int)Math.Clamp(progress * Config.CastLastFrame, 0, Config.CastLastFrame);
-+        MordhuoCombat.SendAction(m, Config.CastGroup, frame, 0, (int)Math.Clamp(elapsed, Config.FeintMinMs, 600), false);
++        var lowerMs = (int)Math.Clamp(elapsed, Config.FeintMinMs, 600);
++        MordhuoCombat.SendAction(m, Config.CastGroup, frame, 0, lowerMs, false);
++
++        // The hands come down, then the pose ends, unless a new cast or attack has taken over by then.
++        Timer.DelayCall(
++            TimeSpan.FromMilliseconds(lowerMs),
++            () =>
++            {
++                if (!m.Deleted && m.Spell == null)
++                {
++                    OnCastEnd(m);
++                }
++            }
++        );
 +
 +        if (MordhuoTelemetry.Active)
 +        {
@@ -84468,6 +84484,19 @@ index 000000000..b051ddf6d
 +            w.WriteString("spell", spell.Name);
 +            w.WriteNumber("ms", ms);
 +            MordhuoTelemetry.End();
++        }
++    }
++
++    /// <summary>
++    ///     A realtime caster stops casting (the cast finished and the cursor is up, or it was disturbed):
++    ///     the casting pose ends at once, and full speed with it. The client holds an action's last frame,
++    ///     still slowing, until an end arrives, or for its 3 s hold limit if none ever does.
++    /// </summary>
++    public static void OnCastEnd(Mobile m)
++    {
++        if (MordhuoCombat.IsRealtime(m) && !MordhuoCombat.HasState(m))
++        {
++            MordhuoCombat.SendAction(m, Protocol.ActionEnd, 0, 0, 0, false);
 +        }
 +    }
 +}
@@ -89878,7 +89907,7 @@ index 71572968e..16c386518 100644
                  target.CheckSkill(SkillName.MagicResist, 0.0, target.Skills.MagicResist.Cap);
              }
 diff --git a/Projects/UOContent/Spells/Base/Spell.cs b/Projects/UOContent/Spells/Base/Spell.cs
-index d3f666530..9b00a9b60 100644
+index d3f666530..fe7aaefeb 100644
 --- a/Projects/UOContent/Spells/Base/Spell.cs
 +++ b/Projects/UOContent/Spells/Base/Spell.cs
 @@ -65,7 +65,14 @@ public Spell(Mobile caster, Item scroll, SpellInfo info)
@@ -89897,7 +89926,17 @@ index d3f666530..9b00a9b60 100644
  
          public virtual bool CheckNextSpellTime => Scroll is not BaseWand;
  
-@@ -536,7 +543,11 @@ public bool Cast()
+@@ -417,6 +424,9 @@ public void Disturb(DisturbType type, bool firstCircle = true, bool resistable =
+                 _castTimer?.Stop();
+                 _animTimer?.Stop();
+                 Caster.NextSpellTime = Core.TickCount + (int)GetDisturbRecovery().TotalMilliseconds;
++
++                // MORDHUO: the casting pose ends with the cast.
++                Mordhuo.Combat.MordhuoMagic.OnCastEnd(Caster);
+             }
+             else
+             {
+@@ -536,7 +546,11 @@ public bool Cast()
  
                          var castDelay = GetCastDelay();
  
@@ -89910,7 +89949,7 @@ index d3f666530..9b00a9b60 100644
                          {
                              var count = (int)Math.Ceiling(castDelay.TotalSeconds / AnimateDelay.TotalSeconds);
  
-@@ -735,6 +746,13 @@ public virtual TimeSpan GetCastDelay()
+@@ -735,6 +749,13 @@ public virtual TimeSpan GetCastDelay()
  
          public virtual bool CheckSequence()
          {
@@ -89924,7 +89963,7 @@ index d3f666530..9b00a9b60 100644
              var mana = ScaleMana(GetMana());
  
              if (Caster.Deleted || !Caster.Alive || Caster.Spell != this || State != SpellState.Sequencing)
-@@ -851,6 +869,7 @@ public bool CheckBSequence(Mobile target, bool allowDead = false)
+@@ -851,6 +872,7 @@ public bool CheckBSequence(Mobile target, bool allowDead = false)
                  if (Caster != target)
                  {
                      Titles.AwardKarma(Caster, target.Karma / 5, true);
@@ -89932,6 +89971,16 @@ index d3f666530..9b00a9b60 100644
                  }
  
                  return true;
+@@ -961,6 +983,9 @@ protected override void OnTick()
+                 {
+                     m_Spell.State = SpellState.Sequencing;
+                     m_Spell._castTimer = null;
++
++                    // MORDHUO: the casting pose ends with the cast, as the cursor comes up.
++                    Mordhuo.Combat.MordhuoMagic.OnCastEnd(caster);
+                     caster.OnSpellCast(m_Spell);
+                     caster.Region?.OnSpellCast(caster, m_Spell);
+                     caster.NextSpellTime =
 diff --git a/Projects/UOContent/Spells/Base/SpellHelper.cs b/Projects/UOContent/Spells/Base/SpellHelper.cs
 index 537c56f1d..d092e9383 100644
 --- a/Projects/UOContent/Spells/Base/SpellHelper.cs
