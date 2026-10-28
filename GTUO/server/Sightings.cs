@@ -30,7 +30,7 @@ public static partial class Walkers
     ///     A death in sight of the pool's people: each who sees the body keeps the name. A townsperson is deleted by the
     ///     time the town looks, so its corpse is where it fell.
     /// </summary>
-    private static void DeadSeen(string name, Mobile body)
+    private static void DeadSeen(string name, Mobile body, List<Walker> seen = null)
     {
         IEntity at = body is { Deleted: false } ? body : body?.Corpse is { Deleted: false } corpse ? corpse : null;
 
@@ -41,10 +41,11 @@ public static partial class Walkers
 
         var p = at.Location;
 
-        foreach (var w in _walkers)
+        // A townsperson's death brings its witnesses from its verdict (Deaths.cs), found by this same rule.
+        foreach (var w in seen ?? _walkers)
         {
-            if (w.Person == null || w.Npc == body || !w.Npc.Alive || w.Npc.Map != at.Map || !w.Npc.InRange(p, D.WitnessTiles) ||
-                !w.Npc.InLOS(new Point3D(p.X, p.Y, p.Z + 8)))
+            if (seen == null && (w.Person == null || w.Npc == body || !w.Npc.Alive || w.Npc.Map != at.Map ||
+                    !w.Npc.InRange(p, D.WitnessTiles) || !w.Npc.InLOS(new Point3D(p.X, p.Y, p.Z + 8))))
             {
                 continue;
             }
@@ -91,28 +92,28 @@ public static partial class Walkers
 
     // ------------------------------------------------------------------ deaths for the Chronicle
 
-    // A townsperson's death: a player's murder (as HeatMurder counts one), else a killing in the street.
-    private static void ChronicleDeath(Mobile victim, Mobile killer)
+    // A townsperson's death, by its verdict (Deaths.cs): a player's murder, else a killing in the street; seen by the
+    // verdict's witnesses, the same who hold a murder against its murderer.
+    private static void ChronicleDeath(Mobile victim, DeathVerdict verdict)
     {
-        IEntity at = victim is { Deleted: false } ? victim : victim?.Corpse is { Deleted: false } c ? c : null;
-
-        if (at == null)
+        if (verdict.Body is not { } at)
         {
             return;
         }
 
         var place = PlaceNear(at.Location, 8) is { } near ? " " + near : "";
 
-        // Killed by the one it attacked is self-defence (Fights' rule), a killing, not a murder.
-        if (killer is PlayerMobile pm && !victim.Criminal && !Muggers.IsMugger(victim) && !Started(victim, pm))
+        if (verdict.Murderer is { } pm)
         {
-            Chronicle("murder", $"{pm.Name} murdered {victim.Name}{place}.", pm, 2, -D.ChronicleMurderRegard, at, subject: victim.Name, by: pm);
+            Chronicle("murder", $"{pm.Name} murdered {victim.Name}{place}.", pm, 2, -D.ChronicleMurderRegard, at, false, victim.Name, null, pm,
+                verdict.Witnesses);
         }
         else
         {
-            var by = killer is null || killer.Deleted ? "" : $" by {(MasterOf(killer) is { } m ? $"{m.Name}'s {Bare(KindOf(killer))}" : killer.Name)}";
-            Chronicle("killed", $"{victim.Name} was killed{by} in the street{place}.", null, 1, 0, at, subject: victim.Name,
-                by: killer is { Deleted: false } ? killer : null);
+            var killer = verdict.Killer;
+            var by = killer == null ? "" : $" by {(MasterOf(killer) is { } m ? $"{m.Name}'s {Bare(KindOf(killer))}" : killer.Name)}";
+            Chronicle("killed", $"{victim.Name} was killed{by} in the street{place}.", null, 1, 0, at, false, victim.Name, null, killer,
+                verdict.Witnesses);
         }
     }
 
@@ -125,7 +126,9 @@ public static partial class Walkers
         Chronicle("death", ruler
                 ? $"{(pm.Female ? "Lady" : "Lord")} {pm.Name}, ruler of Britain, was struck down{by} in the street{place}."
                 : $"{pm.Name} was struck down{by} in the street{place}.",
-            pm, ruler ? 2 : 1, 0, pm, subject: ruler ? $"{(pm.Female ? "Lady" : "Lord")} {pm.Name}" : pm.Name,
+            // Named bare in a story, ruler or not: "Lord Bruno" and "Bruno" were two men to the editor ("A battle near the
+            // bank: Bruno and Lord Bruno struck down", 2026-10-28). The single event's line keeps the title.
+            pm, ruler ? 2 : 1, 0, pm, subject: pm.Name,
             by: pm.LastKiller is { Deleted: false } lk && lk != pm ? lk : null);
     }
 

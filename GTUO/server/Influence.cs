@@ -200,6 +200,27 @@ public static partial class Walkers
         return _quarrels.TryGetValue(key, out var q) && Core.TickCount - q.Last <= QuarrelMs && q.Starter == starter.Serial;
     }
 
+    // A player's death ends their quarrels, as it does grudges and regard: a townsperson who swung at them before
+    // they died, killed by them after, is no self-defence, and an onlooker isn't told it "struck first" (playtest,
+    // 2026-10-28: Brazil, who had fought Bruno before his death, killed by him after it).
+    private static void ForgetQuarrels(Serial player)
+    {
+        var old = new List<(Serial, Serial)>();
+
+        foreach (var key in _quarrels.Keys)
+        {
+            if (key.Item1 == player || key.Item2 == player)
+            {
+                old.Add(key);
+            }
+        }
+
+        foreach (var key in old)
+        {
+            _quarrels.Remove(key);
+        }
+    }
+
     private static void PruneQuarrels(long now)
     {
         var old = new List<(Serial, Serial)>();
@@ -537,6 +558,42 @@ public static partial class Walkers
 
     // ------------------------------------------------------------------ what the model is told
 
+    /// <summary>
+    ///     How the trade tax sits with this townsperson, by their stake in it (TaxStake x rate), as a feeling and not
+    ///     only a number: told in every talk and every chat. The realm line alone ("has set 0% as the tax") left the
+    ///     small model to guess, and two neighbours agreed at 0% that "Test's tax bites hard" (local, 2026-10-28).
+    ///     <paramref name="speaker" />: when it is the ruler, the tax is theirs to their face.
+    /// </summary>
+    public static string TaxFeeling(Mobile npc, Mobile speaker = null)
+    {
+        if (!D.InfluenceEnabled || !_byNpc.TryGetValue(npc, out var w) || w.Person == null)
+        {
+            return null;
+        }
+
+        var ruler = Thrones.TradeRuler(out var rate);
+
+        if (ruler == null || rate <= 0)
+        {
+            return ruler == null
+                ? "Nobody taxes trade now: the throne of Britain stands empty. The tax is nothing you could complain of."
+                : "There is no tax on trade at all now: 0%, none. You have nothing to complain of in the tax, and you are glad of it.";
+        }
+
+        var whose = speaker != null && speaker == ruler && !Disguised(speaker) ? $"the {rate}% tax {speaker.Name} has set" : $"the {rate}% tax on trade";
+        var burden = (w.Type?.TaxStake ?? 0.5) * rate;
+
+        var feeling = burden switch
+        {
+            >= 30 => "is ruining your living, and you resent it bitterly",
+            >= 15 => "weighs on your living, and you grumble about it",
+            >= 5 => "is a nuisance to you, no more",
+            _ => "hardly touches your living; you give it little thought"
+        };
+
+        return $"{char.ToUpperInvariant(whose[0])}{whose[1..]} {feeling}.";
+    }
+
     /// <summary>For a talk request's situation (Talkers.Situation): what they think of the speaker, and the tax.</summary>
     public static IEnumerable<string> InfluenceLines(Mobile npc, Mobile pm)
     {
@@ -551,23 +608,14 @@ public static partial class Walkers
                          $"{Talkers.Ago(c.When)}.";
         }
 
+        if (TaxFeeling(npc, pm) is { } tax)
+        {
+            yield return tax;
+        }
+
         if (!_byNpc.TryGetValue(npc, out var w) || w.Person == null || pm == null || Disguised(pm))
         {
             yield break;
-        }
-
-        if (Thrones.TradeRuler(out var rate) == pm)
-        {
-            var burden = (w.Type?.TaxStake ?? 0.5) * rate;
-
-            if (burden >= 30)
-            {
-                yield return $"The {rate}% tax {pm.Name} has set is ruining your living.";
-            }
-            else if (burden >= 10)
-            {
-                yield return $"The {rate}% tax {pm.Name} has set weighs on your living.";
-            }
         }
 
         var s = StateOf(w.Person.Id);
@@ -754,6 +802,7 @@ public static partial class Walkers
             {
                 _diedAt[serial] = Core.Now;
                 ForgetRegard(serial);
+                ForgetQuarrels(pm.Serial);
                 DeathSeen(pm);
                 DeadSeen(pm.Name, pm);
                 ChroniclePlayerDeath(pm);
@@ -777,6 +826,8 @@ public static partial class Walkers
         _wasAlive[serial] = false;
         _diedAt[serial] = Core.Now;
         ForgetRegard(serial);
+        ForgetQuarrels(pm.Serial);
+        HeatDied(pm);
         Cleanse(serial);
 
         if (pm.Map == Map.Felucca && Routes.Bounds.Contains(pm.Location))

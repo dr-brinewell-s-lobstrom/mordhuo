@@ -79,10 +79,15 @@ public static partial class Walkers
     ///     <paramref name="regard" />: what hearing of it does to a reader's view of them. A proclamation needs no
     ///     witness; anything else nobody saw isn't entered. <paramref name="subject" />: whom or what it names (the
     ///     victim, the beast), and <paramref name="detail" /> the editor's word for a story's means ("his cows"): an event
-    ///     that fits a story already running is folded into it (Editor.cs).
+    ///     that fits a story already running is folded into it (Editor.cs). Who saw it: those near who see the spot, or,
+    ///     for a death, its verdict's witnesses (Deaths.cs).
     /// </summary>
     internal static void Chronicle(string kind, string text, Mobile about, int weight, int regard, IEntity at, bool proclaimed = false,
-        string subject = null, string detail = null, Mobile by = null)
+        string subject = null, string detail = null, Mobile by = null) =>
+        Chronicle(kind, text, about, weight, regard, at, proclaimed, subject, detail, by, null);
+
+    private static void Chronicle(string kind, string text, Mobile about, int weight, int regard, IEntity at, bool proclaimed,
+        string subject, string detail, Mobile by, List<Walker> seen)
     {
         if (!D.ChronicleEnabled || string.IsNullOrEmpty(text))
         {
@@ -97,9 +102,9 @@ public static partial class Walkers
             var p = at.Location;
             where = p;
 
-            foreach (var w in _walkers)
+            foreach (var w in seen ?? _walkers)
             {
-                if (w.Person != null && w.Npc.Alive && w.Npc.Map == at.Map && w.Npc.InRange(p, D.WitnessTiles) &&
+                if (seen != null || w.Person != null && w.Npc.Alive && w.Npc.Map == at.Map && w.Npc.InRange(p, D.WitnessTiles) &&
                     w.Npc.InLOS(new Point3D(p.X, p.Y, p.Z + 8)))
                 {
                     witnesses.Add(w.Person.Id);
@@ -354,9 +359,17 @@ public static partial class Walkers
 
         foreach (var e in heard)
         {
-            yield return $"You heard {NewsAgo(e.Last)} that {char.ToLowerInvariant(e.Text[0])}{e.Text[1..]} You didn't see it yourself.";
+            yield return $"You heard {NewsAgo(e.Last)} that {Inline(e.Text)} You didn't see it yourself.";
         }
     }
+
+    // A headline inside a sentence: "A riot..." becomes "a riot...", but a name keeps its capital. Every first letter
+    // was lowered until 2026-10-28, so the model read "test took the throne" and "lord Bruno", and said "lord Test".
+    private static string Inline(string text) =>
+        text.StartsWith("A ", StringComparison.Ordinal) || text.StartsWith("An ", StringComparison.Ordinal) ||
+        text.StartsWith("The ", StringComparison.Ordinal) || text.StartsWith("That ", StringComparison.Ordinal)
+            ? char.ToLowerInvariant(text[0]) + text[1..]
+            : text;
 
     /// <summary>For a chat between townsfolk: a few pieces of news this one might pass on.</summary>
     public static string NewsForChat(Mobile npc)

@@ -245,8 +245,19 @@ public static partial class Talkers
 
         foreach (var word in name.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (word.Length >= 3 && !NotNames.Contains(word) &&
-                Regex.IsMatch(text, $@"(?<![\w']){Regex.Escape(word)}(?![\w])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            if (word.Length < 3)
+            {
+                continue;
+            }
+
+            var w = Regex.Escape(word);
+
+            // A name that is also a word ("will", "robin", "holly") counts only when plainly said to them: first,
+            // before a comma or a cry ("Will, what news?"), or last, after a comma ("What news, Will?"). It never
+            // counted, so a townsperson called Will could not be spoken to by name at all (the stage's takes, 2026-10-28).
+            if (NotNames.Contains(word)
+                    ? Regex.IsMatch(text, $@"^\W*{w}\s*[,!:;]|,\s*{w}\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                    : Regex.IsMatch(text, $@"(?<![\w']){w}(?![\w])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             {
                 return true;
             }
@@ -388,6 +399,7 @@ public static partial class Talkers
 
         var id = ++_nextRequest;
         t.RequestId = id;
+        t.ChatRequest = false;
         t.RequestStarted = now;
         t.FirstClause = false;
         t.Fillers = 0;
@@ -708,11 +720,16 @@ public static partial class Talkers
 
         if (first)
         {
+            // Why the attacker swung, when it is a townsperson with a fight of its own: at this one, or a stray
+            // meant for another (2026-10-28: "Christoph attacked by Hailey" said nothing of Hailey's fight with Test).
+            var why = Tempers.FightingWhy(attacker) is { } w
+                ? $"; {attacker.Name} {(Tempers.TargetOf(attacker) == t.Npc ? "means it" : "meant it for another")}: {w}"
+                : "";
             Trace.Note(
                 t.Npc, attacker, "attacked",
                 $"attacked by {attacker.Name} (reaction {t.Persona.Reaction ?? "none"}; " +
                 $"{(Tempers.Applies(t.Npc) ? "its temper decides, fight or run"
-                    : string.Equals(t.Persona.Reaction, "meek", StringComparison.OrdinalIgnoreCase) ? "runs" : "its AI answers")})"
+                    : string.Equals(t.Persona.Reaction, "meek", StringComparison.OrdinalIgnoreCase) ? "runs" : "its AI answers")}{why})"
             );
             // A follower's attack is remembered by what is known of whose it is (Sightings.cs).
             if (Walkers.MasterOf(attacker) == null)
@@ -1070,6 +1087,8 @@ public static partial class Talkers
                 {
                     _pending.Remove(m.Id);
                     t.RequestId = 0;
+                    var wasChat = t.ChatRequest;
+                    t.ChatRequest = false;
 
                     // What is actually said: the clauses kept, not the model's whole text.
                     var speech = string.Join(" ", t.Kept);
@@ -1121,6 +1140,17 @@ public static partial class Talkers
                             t.Npc, other, "chat",
                             $"to {other.Name} (chat): {speech}{(mood != "calm" ? $" (mood {mood})" : "")} ({Core.TickCount - t.RequestStarted} ms)"
                         );
+                        return;
+                    }
+
+                    // A chat line answered after its chat had ended (one walked off, trouble came near): said, and that
+                    // is all. It had been taken for a player's conversation with "no one" and kept in the talker's
+                    // history, which the next player to speak to them then inherited (droplet, 2026-10-28: Connor
+                    // answering Nevin's line about bread after their chat was over).
+                    if (wasChat)
+                    {
+                        t.PendingAction = "none";
+                        Trace.Note(t.Npc, null, "chat", $"(the chat over) {speech} ({Core.TickCount - t.RequestStarted} ms)");
                         return;
                     }
 
@@ -1633,6 +1663,7 @@ public static partial class Talkers
         var other = t.Chat.Other(t);
         var id = ++_nextRequest;
         t.RequestId = id;
+        t.ChatRequest = true;
         t.RequestStarted = Core.TickCount;
         t.FirstClause = false;
         t.Fillers = 0;
@@ -1665,10 +1696,11 @@ public static partial class Talkers
                     ? $"You have stopped in the street for a word with {other.Persona.Name}, {other.Persona.Title}, a " +
                       "townsperson of Britain you know by sight. Talk as neighbours do in passing: a line or two at a " +
                       "time, about your day, your trade or what you have heard; you may pass on some gossip. Choose " +
-                      "the action none." + Walkers.NewsForChat(t.Npc)
+                      "the action none." + Walkers.NewsForChat(t.Npc) +
+                      (Walkers.TaxFeeling(t.Npc) is { } tax ? " " + tax : "")
                     : $"You are standing back in the street beside {other.Persona.Name}, {other.Persona.Title}, a " +
                       $"townsperson of Britain you know by sight, watching a fight: {t.Chat.Scene} Talk about it as " +
-                      "onlookers do, a line or two at a time: who started it, who will win, whether the guards will " +
+                      "onlookers do, a line or two at a time: who started it (only as you saw it), who will win, whether the guards will " +
                       "come, keeping well out of the way. Choose the action none.",
                 Kind = "chat",
                 Speaker = other.Persona.Name,
@@ -2126,6 +2158,7 @@ public static partial class Talkers
 
         // The answer being written.
         public int RequestId;
+        public bool ChatRequest;
         public long RequestStarted;
         public string PlayerLine;
         public bool FirstClause;

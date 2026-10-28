@@ -44,6 +44,11 @@ public static class Tempers
     {
         public double Threat;
         public long Unseen;
+
+        // Why, in words: the cause of the largest single share of this threat (2026-10-28: the logs said whom they
+        // fought and how riled, never why).
+        public string Why;
+        public double WhyWeight;
     }
 
     private sealed class State
@@ -51,6 +56,9 @@ public static class Tempers
         public Mobile Npc;
         public double Temper, Nerve, Focus;
         public double Rage;
+
+        // What their rage is made of, cause by cause, scaled down as it drains: told when they swing or run.
+        public readonly Dictionary<string, double> RageBy = [];
         public readonly Dictionary<Mobile, Grudge> Grudges = [];
         public Mobile Target;
         public Mode Mode;
@@ -183,8 +191,9 @@ public static class Tempers
         // Struck back by one they attacked: angrier, nothing more (no grudge, no wanted level, no onlookers stirred).
         if (selfDefence)
         {
-            Rile(s, D.HitRage);
-            Add(s, attacker, D.HitThreat);
+            var back = $"struck back by {attacker.Name}, whom it went for";
+            Rile(s, D.HitRage, back);
+            Add(s, attacker, D.HitThreat, "struck back when it went for them");
             return;
         }
 
@@ -215,9 +224,10 @@ public static class Tempers
 
             s.YieldedUntil = now;
             s.Cornered = true;
-            Rile(s, D.HitRage);
-            Add(s, attacker, D.HitThreat * 2);
-            s.Rage = Math.Max(s.Rage, s.Threshold(D) * 1.5);
+            var mercy = $"struck by {attacker.Name} after it had yielded";
+            Rile(s, D.HitRage, mercy);
+            Add(s, attacker, D.HitThreat * 2, "struck it after it had yielded");
+            RaiseTo(s, s.Threshold(D) * 1.5, mercy);
             Walkers.CrowdEvent("defend", npc, attacker);
             Trace.Note(npc, attacker, "temper", $"struck by {attacker.Name} after yielding: defends itself");
             Fight(s, attacker, now);
@@ -238,28 +248,33 @@ public static class Tempers
         if (_states.TryGetValue(attacker, out var brawler) && brawler.Mode == Mode.Fighting &&
             brawler.Target is { Deleted: false } aim && aim != npc)
         {
-            Rile(s, D.HitRage * 0.5);
+            var stray = $"caught a stray blow from {attacker.Name}, who was fighting {aim.Name}";
+            Rile(s, D.HitRage * 0.5, stray);
 
             // Recruited against the target only while their wanted level has room (Heat.cs).
             if (!Walkers.HeatCapReached(aim))
             {
-                Add(s, aim, D.HitThreat * 0.5);
+                Add(s, aim, D.HitThreat * 0.5, stray);
             }
 
             Walkers.CrowdEvent("stray", npc, aim);
             return;
         }
 
-        Rile(s, D.HitRage);
+        Rile(s, D.HitRage, $"struck by {attacker.Name}");
 
         // Struck by someone they can't see (a potion through the door, a blow from behind in a melee): whoever
         // near is already in it gets the blame.
+        var why = "struck it";
+
         if (!npc.InRange(attacker, D.TemperSeeTiles) || !npc.InLOS(attacker))
         {
+            var unseen = attacker;
             attacker = Blame(npc) ?? attacker;
+            why = attacker == unseen ? "struck it from out of sight" : $"blamed for a blow it didn't see ({unseen.Name}'s)";
         }
 
-        Add(s, attacker, D.HitThreat);
+        Add(s, attacker, D.HitThreat, why);
 
         // Struck by a player: held for life (People.cs).
         if (attacker.Player)
@@ -283,8 +298,9 @@ public static class Tempers
             // 2026-10-18: of 1,074 fights started, 840 were townsfolk on townsfolk).
             var w = Of(m);
             var heat = (1 - w.Temper) * (attacker.Player ? 1 : D.BrawlWitnessFactor);
-            Rile(w, D.WitnessRage * heat);
-            Add(w, attacker, D.WitnessThreat * heat);
+            var seen = $"saw {attacker.Name} strike {npc.Name}";
+            Rile(w, D.WitnessRage * heat, seen);
+            Add(w, attacker, D.WitnessThreat * heat, seen);
         }
     }
 
@@ -325,8 +341,8 @@ public static class Tempers
             return;
         }
 
-        Rile(s, add);
-        Add(s, player, add);
+        Rile(s, add, $"{mood} at {player.Name}'s words");
+        Add(s, player, add, $"{mood} at its words");
         Trace.Note(
             npc, player, "temper",
             $"{mood} at {player.Name}: rage {before:0.0} to {s.Rage:0.0} of {s.Threshold(D):0.0} to act (x{D.RageFactor} RageFactor), nerve {s.Nerve:0.00}",
@@ -350,7 +366,7 @@ public static class Tempers
 
         var s = Of(npc);
         var heat = (1 - s.Temper) * (1 - s.Temper);
-        Rile(s, D.JostleRage * heat);
+        Rile(s, D.JostleRage * heat, $"jostled by {by.Name}");
 
         // A grudge for the jostle only in calm times: someone riled at another isn't turned by a bump.
         foreach (var g in s.Grudges.Values)
@@ -361,12 +377,84 @@ public static class Tempers
             }
         }
 
-        Add(s, by, D.JostleThreat * heat);
+        Add(s, by, D.JostleThreat * heat, "jostled it in the crowd");
     }
 
-    // Rage added, by the town's RageFactor, and never past three times their threshold (so it drains in time).
-    private static void Rile(State s, double rage) =>
+    // Rage added, by the town's RageFactor, and never past three times their threshold (so it drains in time); its
+    // cause kept with it.
+    private static void Rile(State s, double rage, string why)
+    {
+        var before = s.Rage;
         s.Rage = Math.Min(s.Threshold(D) * 3, s.Rage + rage * D.RageFactor);
+        Cause(s, why, s.Rage - before);
+    }
+
+    // Rage raised to at least this (piling in, a grudge recognised), the rise put down to its cause.
+    private static void RaiseTo(State s, double rage, string why)
+    {
+        var before = s.Rage;
+        s.Rage = Math.Max(s.Rage, rage);
+        Cause(s, why, s.Rage - before);
+    }
+
+    private static void Cause(State s, string why, double amount)
+    {
+        if (amount <= 0 || string.IsNullOrEmpty(why))
+        {
+            return;
+        }
+
+        s.RageBy[why] = (s.RageBy.TryGetValue(why, out var v) ? v : 0) + amount;
+
+        // A handful of causes is the story; the least of the rest is let go.
+        if (s.RageBy.Count > 6)
+        {
+            string least = null;
+
+            foreach (var (k, a) in s.RageBy)
+            {
+                if (least == null || a < s.RageBy[least])
+                {
+                    least = k;
+                }
+            }
+
+            s.RageBy.Remove(least!);
+        }
+    }
+
+    // "struck by Test 3.0, saw Test strike Hailey 1.2": the biggest causes of what rage is left.
+    private static string RageText(State s)
+    {
+        if (s.RageBy.Count == 0)
+        {
+            return "no cause kept";
+        }
+
+        var list = new List<KeyValuePair<string, double>>(s.RageBy);
+        list.Sort((a, b) => b.Value.CompareTo(a.Value));
+        var parts = new List<string>();
+
+        for (var i = 0; i < list.Count && i < 3; i++)
+        {
+            parts.Add($"{list[i].Key} {list[i].Value:0.0}");
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    // Why they are against this one: the grudge's cause, or none kept.
+    private static string WhyAgainst(State s, Mobile m) =>
+        m != null && s.Grudges.TryGetValue(m, out var g) && !string.IsNullOrEmpty(g.Why) ? $"against {m.Name}: {g.Why}" : $"against {m?.Name ?? "no one"}: no cause kept";
+
+    /// <summary>Whom a riled townsperson is fighting, or null.</summary>
+    public static Mobile TargetOf(Mobile npc) => _states.TryGetValue(npc, out var s) && s.Mode == Mode.Fighting ? s.Target : null;
+
+    /// <summary>Why a riled townsperson is fighting whom it fights (for other notes: "attacked by"), or null.</summary>
+    public static string FightingWhy(Mobile npc) =>
+        _states.TryGetValue(npc, out var s) && s.Mode == Mode.Fighting && s.Target != null
+            ? $"it is fighting {s.Target.Name}: {WhyAgainst(s, s.Target)}"
+            : null;
 
     /// <summary>How many townsfolk are fighting anyone now.</summary>
     public static int FightingCount()
@@ -424,8 +512,17 @@ public static class Tempers
 
         var s = Of(npc);
         var already = s.Mode == Mode.Fighting && s.Target == target;
-        Add(s, target, D.HitThreat * 2);
-        s.Rage = Math.Max(s.Rage, s.Threshold(D) * 1.5);
+        var cause = why switch
+        {
+            "roll" => "set on by the crowd: it piled into the fight",
+            "pile" => "set on by the crowd: it joined those already on them",
+            "crime" => "seen at a crime",
+            "monster" => "a monster in the street",
+            "stage" or "test" => "set on it by the stage",
+            _ => $"set on it ({why})"
+        };
+        Add(s, target, D.HitThreat * 2, cause);
+        RaiseTo(s, s.Threshold(D) * 1.5, $"{cause} ({target.Name})");
         Fight(s, target, Core.TickCount);
         Walkers.CrowdEvent("join", npc, target, why);
 
@@ -462,8 +559,9 @@ public static class Tempers
             return;
         }
 
-        Add(s, culprit, D.HitThreat * 2);
-        s.Rage = Math.Max(s.Rage, s.Threshold(D) * 1.5);
+        var known = $"known again ({why})";
+        Add(s, culprit, D.HitThreat * 2, known);
+        RaiseTo(s, s.Threshold(D) * 1.5, $"knew {culprit.Name} again ({why})");
         Walkers.CrowdEvent("know", npc, culprit, s.Nerve >= D.FightNerve ? "fight" : "run");
         Trace.Note(
             npc, culprit, "grudge",
@@ -538,7 +636,7 @@ public static class Tempers
     /// <summary>Fighting now (the AI has them): walkers don't step them meanwhile.</summary>
     public static bool Engaged(Mobile npc) => _states.TryGetValue(npc, out var s) && s.Mode == Mode.Fighting;
 
-    private static void Add(State s, Mobile m, double threat)
+    private static void Add(State s, Mobile m, double threat, string why)
     {
         if (threat <= 0)
         {
@@ -552,6 +650,12 @@ public static class Tempers
 
         g.Threat += threat;
         g.Unseen = 0;
+
+        if (threat >= g.WhyWeight || string.IsNullOrEmpty(g.Why))
+        {
+            g.Why = why;
+            g.WhyWeight = threat;
+        }
     }
 
     private static Mobile Blame(Mobile npc)
@@ -644,7 +748,26 @@ public static class Tempers
 
     private static void Decay(State s, double dt)
     {
+        var before = s.Rage;
         s.Rage = Math.Max(0, s.Rage - D.RageDecayPerSecond * dt * (s.Mode == Mode.Fighting ? 0.5 : 1));
+
+        // Its causes drain with it, in proportion.
+        if (s.RageBy.Count > 0 && before > 0 && s.Rage < before)
+        {
+            if (s.Rage < 0.05)
+            {
+                s.RageBy.Clear();
+            }
+            else
+            {
+                var k = s.Rage / before;
+
+                foreach (var key in new List<string>(s.RageBy.Keys))
+                {
+                    s.RageBy[key] *= k;
+                }
+            }
+        }
 
         // A grudge fades over a few seconds to half a minute, by focus; quicker when its holder is out of sight.
         var forget = D.ForgetMinSeconds + (D.ForgetMaxSeconds - D.ForgetMinSeconds) * s.Focus;
@@ -705,7 +828,8 @@ public static class Tempers
                         s.Mode = Mode.Fleeing;
                         Trace.Note(
                             npc, best, "temper",
-                            $"riled at {best.Name} (rage {s.Rage:0.0} of {threshold:0.0}) but runs: nerve {s.Nerve:0.00} under {D.FightNerve:0.00}"
+                            $"riled at {best.Name} (rage {s.Rage:0.0} of {threshold:0.0}) but runs: nerve {s.Nerve:0.00} under {D.FightNerve:0.00}; " +
+                            $"{WhyAgainst(s, best)}; riled by {RageText(s)}"
                         );
                         Talkers.Flee(npc, best);
                     }
@@ -735,7 +859,7 @@ public static class Tempers
                 }
             case Mode.Fighting when best != s.Target:
                 {
-                    Trace.Note(npc, best, "temper", $"turns from {s.Target?.Name ?? "no one"} to {best.Name}, the bigger threat", journal: false);
+                    Trace.Note(npc, best, "temper", $"turns from {s.Target?.Name ?? "no one"} to {best.Name}, the bigger threat: {WhyAgainst(s, best)}", journal: false);
                     Fight(s, best, now);
                     break;
                 }
@@ -869,7 +993,7 @@ public static class Tempers
             Trace.Note(
                 bc, target, "temper",
                 $"fights {target.Name} (rage {s.Rage:0.0} of {s.Threshold(D):0.0}, nerve {s.Nerve:0.00}, " +
-                $"{(bc.Weapon is Item wpn and not Fists ? wpn.GetType().Name : "fists")})"
+                $"{(bc.Weapon is Item wpn and not Fists ? wpn.GetType().Name : "fists")}): {WhyAgainst(s, target)}; riled by {RageText(s)}"
             );
         }
 
@@ -908,7 +1032,7 @@ public static class Tempers
     }
 
     /// <summary>The lord's word refused: it riles them a little more.</summary>
-    public static void Defy(Mobile npc) => Rile(Of(npc), 1);
+    public static void Defy(Mobile npc) => Rile(Of(npc), 1, "defied the lord's word");
 
     /// <summary>An accident forgiven: its quarrel with the player dropped, and it stands down from them.</summary>
     public static void Forgive(Mobile npc, Mobile player)
@@ -951,6 +1075,7 @@ public static class Tempers
         Walkers.CrowdEvent("yield", s.Npc, by);
         StandDown(s, Persona.Pick(Walkers.Config.Defaults.TemperYield));
         s.Rage = 0;
+        s.RageBy.Clear();
         s.Grudges.Clear();
         s.YieldedUntil = Core.TickCount + D.YieldSeconds * 1000L;
         s.YieldedAt = Core.TickCount;

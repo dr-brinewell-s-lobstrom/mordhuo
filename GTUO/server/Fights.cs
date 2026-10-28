@@ -14,6 +14,7 @@ namespace Server.Gtuo;
 public static partial class Walkers
 {
     private static readonly List<Fight> _fights = [];
+    private static readonly List<Mobile> _fallen = [];
 
     private sealed class Fight
     {
@@ -31,8 +32,18 @@ public static partial class Walkers
         public bool Murder;
         public readonly HashSet<Walker> Decided = [];
 
-        // "Tobin and Bot Aaa are fighting in the street.": what the onlookers talk about.
-        public string Scene()
+        // Who struck the first blow, as the quarrels have it (Influence.cs), or null if nobody saw.
+        public Mobile Starter;
+
+        // "Tobin and Bot Aaa are fighting in the street. Tobin struck first.": what the onlookers remember and talk
+        // about. In their talk who started it is said, or said to be unseen: asked to talk of who started it with
+        // nothing to go on, onlookers made it up ("Hailey struck first, poor soul", of a woman Test had struck as she
+        // watched; droplet, 2026-10-28).
+        public string Scene() => Starter is { Name.Length: > 0 } s ? $"{Fighting()} {s.Name} struck first." : Fighting();
+
+        public string ChatScene() => Starter is { Name.Length: > 0 } ? Scene() : $"{Fighting()} You didn't see who struck first.";
+
+        private string Fighting()
         {
             var names = new List<string>();
 
@@ -63,6 +74,8 @@ public static partial class Walkers
     // Once a second, with the Director: the fights going on, then the townsfolk near each.
     private static void Fights(long now)
     {
+        PruneVerdicts(now);
+
         if (!D.FightsEnabled)
         {
             _fights.Clear();
@@ -86,45 +99,58 @@ public static partial class Walkers
         {
             var f = _fights[i];
 
-            // A townsperson killed in it: those near choose again, with the odds for a killing.
-            if (!f.Murder && f.Assailant != null && f.Townsfolk.Count > 0)
+            // Every townsperson killed in it, each once, by its death's verdict (Deaths.cs): a murder sets those near
+            // to choose again, with the odds for a killing; self-defence (playtest, 2026-10-27: a merchant who drew a
+            // dagger on the lord, killed, set the town on him), a gray's death or another's blow doesn't. Until
+            // 2026-10-28 the fight judged for itself, and only its first murder: later ones left no witness.
+            if (f.Townsfolk.Count > 0)
             {
+                _fallen.Clear();
+
                 foreach (var m in f.Townsfolk)
                 {
                     if (m.Deleted || !m.Alive)
                     {
-                        // Killed by the one it attacked: self-defence, which the street doesn't take as murder
-                        // (playtest, 2026-10-27: a merchant who drew a dagger on the lord, killed, set the town on him).
-                        if (Started(m, f.Assailant))
-                        {
-                            f.Townsfolk.Remove(m);
-                            Trace.Note(m, f.Assailant, "fight", $"killed by {f.Assailant.Name}, whom it had attacked: self-defence, no murder");
-                            break;
-                        }
-
-                        f.Murder = true;
-                        f.LastBlow = now;
-                        Trace.Note(m, f.Assailant, "fight", $"killed by {f.Assailant.Name} in the street: the onlookers choose again");
-                        CrowdEvent("murder", m, f.Assailant);
-                        // Who saw it is judged from where the victim fell: the fight's centre follows its
-                        // fighters, and a killer who ran at once had taken it with him (the crowd tuning's
-                        // return test, 2026-10-24: nobody by the body held a grudge).
-                        MurderSeen(f.Assailant, m, m.Location);
-                        break;
+                        _fallen.Add(m);
                     }
                 }
 
-                if (f.Murder)
+                foreach (var m in _fallen)
                 {
-                    foreach (var w in f.Decided)
+                    f.Townsfolk.Remove(m);
+                    var v = Verdict(m);
+
+                    if (v.FightSaw)
                     {
-                        if (w.Fight == f && w.Watching)
-                        {
-                            w.Fight = null;
-                        }
+                        continue;
                     }
 
-                    f.Decided.Clear();
+                    v.FightSaw = true;
+
+                    if (v.Murderer == null)
+                    {
+                        Trace.Note(m, v.Killer ?? f.Assailant, "fight", $"killed by {v.Killer?.Name ?? "no one known"}: {v.Why}, no murder");
+                        continue;
+                    }
+
+                    Trace.Note(m, v.Murderer, "fight", $"murdered by {v.Murderer.Name} in the street ({v.Witnesses.Count} saw it): the onlookers choose again");
+                    CrowdEvent("murder", m, v.Murderer);
+                    f.LastBlow = now;
+
+                    if (!f.Murder)
+                    {
+                        f.Murder = true;
+
+                        foreach (var w in f.Decided)
+                        {
+                            if (w.Fight == f && w.Watching)
+                            {
+                                w.Fight = null;
+                            }
+                        }
+
+                        f.Decided.Clear();
+                    }
                 }
             }
 
@@ -201,6 +227,7 @@ public static partial class Walkers
         fight.Fighters.Add(other);
         fight.LastBlow = now;
         fight.Instigator ??= info.Attacker;
+        fight.Starter ??= Started(p, other) ? p : Started(other, p) ? other : null;
 
         if (Talkers.IsTalker(other) && !other.Player)
         {
@@ -247,6 +274,7 @@ public static partial class Walkers
         fight.Townsfolk.Add(victim);
         fight.Assailant = killer;
         fight.Instigator ??= killer;
+        fight.Starter ??= Started(victim, killer) ? victim : killer;
         fight.LastBlow = now;
     }
 
@@ -358,7 +386,7 @@ public static partial class Walkers
                 }
 
                 a.FightTalked = b.FightTalked = true;
-                Talkers.StartChat(a.Npc, b.Npc, Utility.RandomMinMax(D.ChatMinLines, D.ChatMaxLines), f.Scene());
+                Talkers.StartChat(a.Npc, b.Npc, Utility.RandomMinMax(D.ChatMinLines, D.ChatMaxLines), f.ChatScene());
                 break;
             }
 
@@ -420,7 +448,8 @@ public static partial class Walkers
     // it while they're still in it, else whoever's winning (the most health left).
     private static Mobile JoinTarget(Fight f)
     {
-        if (f.Assailant is { Deleted: false, Alive: true } a && f.Townsfolk.Count > 0)
+        // A murder keeps its murderer the target, though the dead have left the fight's townsfolk.
+        if (f.Assailant is { Deleted: false, Alive: true } a && (f.Townsfolk.Count > 0 || f.Murder))
         {
             return a;
         }

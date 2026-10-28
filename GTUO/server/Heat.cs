@@ -112,9 +112,11 @@ public static partial class Walkers
     }
 
     // A townsperson killed by a player (the Director's death check): a murder, and each further one counts more.
-    private static void HeatMurder(Mobile victim, Mobile killer)
+    // A murder by the death's verdict (Deaths.cs). Until 2026-10-28 it judged for itself and took a self-defence kill
+    // for a murder: eight townsfolk who set on Test and died of it would have made him red.
+    private static void HeatMurder(DeathVerdict verdict)
     {
-        if (!D.HeatEnabled || killer is not PlayerMobile pm || victim.Criminal || Muggers.IsMugger(victim))
+        if (!D.HeatEnabled || verdict.Murderer is not { } pm)
         {
             return;
         }
@@ -230,6 +232,22 @@ public static partial class Walkers
         }
 
         _heatGone.Clear();
+    }
+
+    // A death as it happens (MORDHUO's event, Influence.PlayerDied): the wanted level and gray and red gone at once.
+    // The once-a-second poll below finds a death only if the player is still dead when it looks: a killing and a
+    // raising in one instant (the stage's takes, 2026-10-28) left a murder on the level of a man since dead.
+    private static void HeatDied(PlayerMobile pm)
+    {
+        _heat.Remove(pm);
+
+        if (D.HeatDeathClears && (pm.Criminal || pm.Kills > 0 || pm.ShortTermMurders > 0))
+        {
+            CrowdEvent("heat", pm, null, $"death clears (kills {pm.Kills}{(pm.Criminal ? ", gray" : "")})");
+            pm.Criminal = false;
+            pm.Kills = 0;
+            pm.ShortTermMurders = 0;
+        }
     }
 
     // Death clears gray and red (Captain, 2026-10-24; Ruling 19): once, as the player dies.

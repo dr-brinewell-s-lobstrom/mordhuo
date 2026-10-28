@@ -125,6 +125,24 @@ public static partial class Walkers
             }
         }
 
+        // Nor anyone the Chronicle still names, the dead above all: newcomers called Trent, Beauregard and Mahala were
+        // walking about while the paper said they had been killed (local shard, 2026-10-28).
+        foreach (var e in Entries())
+        {
+            foreach (var m in e.Members)
+            {
+                if (!string.IsNullOrEmpty(m.Name))
+                {
+                    names.Add(m.Name);
+                }
+
+                if (!string.IsNullOrEmpty(m.By))
+                {
+                    names.Add(m.By);
+                }
+            }
+        }
+
         string name = null;
 
         for (var i = 0; i < 8 && (name == null || names.Contains(name)); i++)
@@ -315,24 +333,8 @@ public static partial class Walkers
         return string.Join(", ", list);
     }
 
-    // A killing in the street (Fights.cs): every one of the pool's people near who sees the killer holds it
-    // against them. A thief or a gray killed is justice, not murder (SCENARIOS.md S4).
-    private static void MurderSeen(Mobile killer, Mobile victim, Point3D at)
-    {
-        // A townsperson who started the quarrel with their killer died in it: self-defence, not murder.
-        if (killer is not PlayerMobile || victim == null || victim.Criminal || Muggers.IsMugger(victim) || Started(victim, killer))
-        {
-            return;
-        }
-
-        foreach (var w in _walkers)
-        {
-            if (w.Person != null && w.Npc.Alive && Utility.InRange(w.Npc.Location, at, D.FightScatterTiles) && w.Npc.InLOS(killer))
-            {
-                Grudge(w.Npc, killer, DeedMurder);
-            }
-        }
-    }
+    // ~~MurderSeen~~ (a murder's witnesses holding it against the murderer) is part of the death's verdict since
+    // 2026-10-28 (Deaths.cs): it judged murder and its witnesses by rules of its own, and only for a fight's first.
 
     // Once a second: a player who has died is forgiven by everyone; a holder who sees their culprit knows them.
     private static void Grudges(long now)

@@ -42,7 +42,11 @@ public static partial class Walkers
 
             if (ByCulprit(kind))
             {
+                // Never a story begun before the culprit's last death: death cleanses, and a story is weighed by when it
+                // began, so a new life's murders folded into the old one's cost the murderer nothing with those who
+                // read it (Hears: nothing from before their death; the stage's takes, 2026-10-28).
                 if (culprit != 0 && e.Player == culprit && now - e.Last <= TimeSpan.FromMinutes(D.EditorCulpritMinutes) &&
+                    (!_diedAt.TryGetValue(culprit, out var died) || e.When > died) &&
                     (best == null || e.Last > best.Last))
                 {
                     best = e;
@@ -135,12 +139,15 @@ public static partial class Walkers
         var names = MemberNames(e.Members);
         var killers = Killers(e);
         var oneKiller = e.Members.Select(m => m.By).Distinct().Count() == 1 && !string.IsNullOrEmpty(e.Members[0].By) ? e.Members[0].By : null;
+        var one = e.Members.Select(m => m.Name).Where(x => !string.IsNullOrEmpty(x)).Distinct().Count() == 1;
 
         return e.Kind switch
         {
             "killed" when n >= 3 => $"A riot{place}{span}: {n} dead, {names}{killers}.",
             "killed" when oneKiller != null => $"{names} were killed by {oneKiller}{place}.",
             "killed" => $"{names} were killed in a brawl{place}{killers}.",
+            // One player fallen again and again: "Bruno was struck down twice", not "Bruno were struck down" (2026-10-28).
+            "death" when one => $"{names} was struck down {(n == 2 ? "twice" : $"{n} times")}{place}{span}{killers}.",
             "death" when n >= 3 => $"A battle{place}{span}: {names} struck down{killers}.",
             "death" => $"{names} were struck down{place}{killers}.",
             "murder" when n >= 3 => $"A string of murders{place}{span}: {who} has killed {names}.",

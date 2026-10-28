@@ -241,13 +241,15 @@ public static partial class Walkers
                 _byNpc.Remove(w.Npc);
                 Gone(w.Npc);
 
-                // A follower's kill is its master's when it started it, or is a summoned horror (Sightings.cs).
-                var killer = Responsible(w.Npc.LastKiller, w.Npc);
+                // One verdict for everything that answers the death (Deaths.cs): the killer (a follower's kill is
+                // its master's when it started it, or is a summoned horror), murder or not, and who saw it.
+                var verdict = Verdict(w.Npc);
+                var killer = verdict.Killer;
                 CrowdEvent("dead", w.Npc, killer);
                 KilledOutright(w.Npc, killer, now);
-                DeadSeen(w.Npc.Name, w.Npc);
-                HeatMurder(w.Npc, killer);
-                ChronicleDeath(w.Npc, killer);
+                DeadSeen(w.Npc.Name, w.Npc, verdict.Witnesses);
+                HeatMurder(verdict);
+                ChronicleDeath(w.Npc, verdict);
 
                 if (w.Person != null)
                 {

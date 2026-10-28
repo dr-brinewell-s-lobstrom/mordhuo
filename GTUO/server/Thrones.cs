@@ -116,6 +116,9 @@ public static class Thrones
             lines.Add(
                 t.Effect switch
                 {
+                    // "Has set 0% as the tax" read to the small model like a tax; none is said as none (2026-10-28).
+                    "trade" when holder != null && !s.AwaitingRate && s.RatePercent == 0 =>
+                        $"{Styled(holder)} holds the throne of Britain in Castle British and takes no tax at all on trade with merchants (0%).",
                     "trade" when holder != null =>
                         $"{Styled(holder)} holds the throne of Britain in Castle British and {rate} the tax on all trade with merchants.",
                     "trade" => "The throne of Britain in Castle British stands empty: whoever holds it a while may rule and tax the realm.",

@@ -201,7 +201,7 @@ public static class Muggers
                     // Out of every player's sight a while: gone, and what he took with him.
                     if (!seen && now - m.Since > 8000)
                     {
-                        Leave(m, "escaped with the loot of");
+                        Leave(m, m.EmptyHanded ? "got away empty-handed from" : "escaped with the loot of");
                         return;
                     }
 
@@ -308,6 +308,7 @@ public static class Muggers
             $"mugged {mark.Name}: {(taken.Count > 0 ? string.Join(", ", taken) : "nothing")} " +
             $"(goods worth {fenced} to a fence; Blackthorn's cut {goodsCut})"
         );
+        m.EmptyHanded = taken.Count == 0;
         m.Phase = MugPhase.Escape;
         m.Since = now;
         m.Away = FarFrom(mark.Location, npc.Location);
@@ -513,6 +514,7 @@ public static class Muggers
         public Mobile Npc;
         public Mobile Mark;
         public MugPhase Phase;
+        public bool EmptyHanded;
         public long Since;
         public long NextStep;
         public Point3D Away;
