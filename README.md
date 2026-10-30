@@ -11,9 +11,9 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
   chamber, clash, hold up a shield, and throw or drop what's in your hand. There is no chance to
   miss any more: whether a blow lands is down to you (reach, range, timing, movement). Skill and
   gear still set how hard it hits, just as they always did in UO.
-- **Mounted combat:** strike from either side of your horse, couch a spear, halberd or lance at
+- **Mounted combat:** strike from either side of your horse, lower (couch) a spear, halberd or lance at
   a gallop and joust other riders, trample those on foot, hook riders out of the saddle and stop
-  a charge dead with a long weapon set against it.
+  a charge dead with a long weapon's stab set against it.
 - **Archery:** no target to click and no hit roll. You draw, hold at full draw while you aim and
   loose at the cursor; the arrow or bolt really flies, on an arc that drops with distance, and
   hits only whoever it actually reaches. Lead your moving targets, use cover, and raise a shield
@@ -25,7 +25,7 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
   that moment, or on nobody (the effect still plays and the spell is spent). Magic Arrow, Fireball
   and Energy Bolt fly level from your hands and hit only whoever they reach.
 - **Knockdowns:** F shoves the person in front of you to the ground (no damage, no crime); a
-  punch can floor them, likelier with Wrestling; a couched point or a trampling horse floors
+  punch can floor them, likelier with Wrestling; a lowered (couched) point or a trampling horse floors
   anyone. Animals and monsters go down too, the likelier the more worn down they are (a dragon once
   below 100 hit points). Down for 3 s: nothing can hurt you, others step over you.
 - **Weapon trails:** `[WeaponTrails on` draws every swing's real blade as a filled arc over the
@@ -71,10 +71,10 @@ What MORDHUO changes from classic UO, beyond the combat above:
   standing still makes it rear. A horse is yours while you ride it and for **15 seconds** after you
   get off (or fall off, or die); then it stands where you left it, no longer one of your followers,
   and anyone may get on it: the first to do so owns it. Wild horses still wander and need taming
-- **Lance**: The one weapon from after T2A (Age of Shadows), allowed for jousting: it only couches,
-  never swings, and on foot you can only walk with it. In the arena's polearm chest
+- **Lance**: The one weapon from after T2A (Age of Shadows), allowed for jousting: it is only ever
+  lowered (couched) at a gallop, never swung, and on foot you can only walk with it. In the arena's polearm chest
 - **Carrots**: Every vendor sells a carrot to fight with (Mordhau's): a skinning knife's damage, a
-  dagger's speed, and it couches. Double-click it to take it in hand
+  dagger's speed, and it can be lowered (couched) like a lance. Double-click it to take it in hand
 - **Ground items**: Anything left on the ground decays after **20 minutes** (UO: an hour)
 - **Spells on NPCs**: Area spells and fields reach every NPC, townsfolk included, innocent or not
   (harming one is a crime, as a blow is); UO kept them off innocents unless the caster was a
@@ -198,7 +198,7 @@ health bar, so a click on the move still aims; pull health bars in peace mode.
   off with, over anyone standing in the way (a running jump carries about 2.5 tiles). Blows, arrows
   and spells still reach you in the air. On a horse standing still, Space makes it rear
 - **F**: On foot, war or peace mode: shove the person in front of you toward the cursor; they go
-  down. Mounted, at a gallop, with a spear, halberd, lance or other couching weapon: couch it (F
+  down. Mounted, at a gallop, with a spear, halberd, lance or other long weapon: lower (couch) it (F
   again lifts it)
 - **E**: Pick up the item under the cursor: on the ground (within 2 tiles) or in an open bag,
   chest or corpse
@@ -241,21 +241,22 @@ health bar, so a click on the move still aims; pull health bars in peace mode.
 - **Strikes at the cursor.** A rider's strike aims where the cursor is, as on foot. Let go of the
   gallop and the horse skids on about a tile and a half: turn the cursor onto someone you're passing
   and swing.
-- **Couching (F).** At 70 % of full gallop or faster, with a couching weapon (spear, short spear,
+- **Lowering a weapon (couching, F).** At 70 % of full gallop or faster, with a weapon that can be lowered (couched: spear, short spear,
   war fork, pitchfork, halberd, bardiche, large battle axe, war mace, shepherd's crook, lance),
   the weapon lowers over half a second and is held ahead. Whoever comes within its reach in a
   narrow cone ahead of the horse is struck once, harder the faster you ride and the more squarely
   you meet them; a rider so struck is knocked from the saddle and drops what's in their hands, and
-  someone on foot is knocked down. The horse turns far slower while couched, and the weapon lifts
+  someone on foot is knocked down. The horse turns far slower with it lowered (couched), and the weapon lifts
   again below 70 % or on F.
-- **Parrying a couch** on foot costs 35 stamina and turns the point aside. Without the stamina the
+- **Parrying a lowered (couched) point** on foot costs 35 stamina and turns the point aside. Without the stamina the
   guard breaks: the hit lands, your hands are emptied and you're knocked down.
-- **Jousting.** Two couched riders, each in the other's point: the one more squarely on target
+- **Jousting.** Two riders with points lowered (couched), each in the other's point: the one more squarely on target
   lands, and the other goes down.
 - **Trampling.** A horse in war mode (it whinnies as you go to war) galloping into someone on foot
   checks to a walk and knocks them down and away.
 - **Billhooks.** A landed stab with a war fork or shepherd's crook pulls a rider down.
-- **Frontal stops.** A long weapon landing from ahead on a charging horse stops it dead; it rears.
+- **Frontal stops.** A stab from a long weapon landing from ahead on a charging horse stops it dead; it rears.
+  Strikes and overheads don't.
 - **Knockdowns** put you down for 3 s: nothing can hurt you while you're down, others step over you,
   and a parry pressed while down goes up the moment you stand.
 
@@ -338,7 +339,7 @@ A window that shows, live:
 - each fighter's stamina, phase and animation frame
 - a to-scale timeline of every attack, parry, block and throw, with hits, parries and misses
   marked to the millisecond
-- an overhead view with reach arcs, a couched weapon's damage cone, and thrown items in flight
+- an overhead view with reach arcs, a lowered (couched) weapon's damage cone, and thrown items in flight
 - an event log
 
 It's the best way to learn the timings, or to tune them. It connects to the server (port 2594)

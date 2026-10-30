@@ -1,10 +1,10 @@
-From f3ba733aa27d9d93273d4aee2e2cefe35b6dbf21 Mon Sep 17 00:00:00 2001
+From 3d2939a04a1d1e45f1c55d797438ef47eb803da3 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 28 Oct 2026 13:47:44 -0700
+Date: Fri, 30 Oct 2026 16:36:49 -0700
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 165 commits on the mordhuo branch.
+Squashed from 166 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -62,7 +62,7 @@ Squashed from 165 commits on the mordhuo branch.
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1277 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4527 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4528 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   386 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   813 +
@@ -100,7 +100,7 @@ Squashed from 165 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 94 files changed, 88777 insertions(+), 64 deletions(-)
+ 94 files changed, 88778 insertions(+), 64 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -77676,7 +77676,7 @@ index 000000000..a63e37487
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
-index 000000000..2d6814de6
+index 000000000..320f21d1f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 @@ -0,0 +1,1277 @@
@@ -78502,7 +78502,7 @@ index 000000000..2d6814de6
 +    public int CouchParryHopMs { get; set; } = 250;
 +
 +    /// <summary>
-+    ///     A strike or stab with a weapon at least FrontalStopMinLengthCm long, landing from inside
++    ///     A stab (never a strike or an overhead) with a weapon at least FrontalStopMinLengthCm long, landing from inside
 +    ///     FrontalStopConeDegrees ahead of a mount moving at its walk or faster, stops the mount dead as a
 +    ///     wall at a gallop does (rear, whinny, turn only); the rider takes the blow plus FrontalStopBonusMin
 +    ///     at the mount's walk rising to FrontalStopBonusMax at full gallop (Captain, 2026-10-13).
@@ -79203,10 +79203,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..d77629ce1
+index 000000000..0331a47de
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4527 @@
+@@ -0,0 +1,4528 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -80296,13 +80296,14 @@ index 000000000..d77629ce1
 +    // In an action's fall height: a hop (up and back down) rather than a drop.
 +    private const int HopFlag = 0x80;
 +
-+    // A strike or stab from a long weapon landing on a moving mount from ahead stops it dead (FrontalStopEnabled);
++    // A stab from a long weapon landing on a moving mount from ahead stops it dead (FrontalStopEnabled): a point set
++    // against the charge, never a sweep or a chop (Captain, 2026-10-30: "stab only, not strikes or overheads");
 +    // pace runs 0 at the mount's walk to 1 at its full gallop.
 +    private static bool FrontalStop(Mobile m, CombatState s, Mobile target, out double pace)
 +    {
 +        pace = 0;
 +
-+        if (!Config.FrontalStopEnabled || s.Type == Protocol.AttackOverhead || s.Timing.LengthCm < Config.FrontalStopMinLengthCm ||
++        if (!Config.FrontalStopEnabled || s.Type != Protocol.AttackStab || s.Timing.LengthCm < Config.FrontalStopMinLengthCm ||
 +            !target.Mounted || !MordhuoMovement.TryGetController(target, out var tc) || !tc.State.HasHeading)
 +        {
 +            return false;
