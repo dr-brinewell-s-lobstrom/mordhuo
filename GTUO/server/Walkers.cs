@@ -408,7 +408,7 @@ public static partial class Walkers
     // chats at once at most: each line is a model request.
     private static void StartChats(long now)
     {
-        if (!D.ChatEnabled || Talkers.ChatCount >= D.MaxChats)
+        if (Talkers.ChatCount >= D.MaxChats)
         {
             return;
         }
@@ -888,6 +888,7 @@ public static partial class Walkers
         }
 
         Talkers.Release(w.Npc);
+        LeaveFights(w.Npc);
         Gone(w.Npc);
         w.Npc.Delete();
         _dirty = true;
@@ -2763,6 +2764,12 @@ public sealed class DirectorSettings
 
     public int PerPlayer { get; set; } = 100;
     public int MaxWalkers { get; set; } = 1200;
+
+    /// <summary>
+    ///     The town's size: living people kept in the pool, written and newcomers (People.cs: MakeRoom). A newcomer who
+    ///     carries something takes the place of one at home who carries less. 0: no cap.
+    /// </summary>
+    public int PeopleMax { get; set; } = 1000;
     public int NearTiles { get; set; } = 24;
     public int ViewTiles { get; set; } = 18;
     /// <summary>
@@ -2850,8 +2857,10 @@ public sealed class DirectorSettings
     /// <summary>Blocked this close to the shop's spot, a walker counts as arrived.</summary>
     public int ArriveTiles { get; set; } = 2;
 
-    /// <summary>Townsfolk stopping for a word with each other (Ruling 38).</summary>
-    public bool ChatEnabled { get; set; } = true;
+    /// <summary>
+    ///     Townsfolk stopping for a word with each other (Ruling 38): always on, being how word goes round. MaxChats 0
+    ///     stops them for a test (and FightMaxChats 0 those a fight starts).
+    /// </summary>
     public double ChatChance { get; set; } = 0.25;
     public int MaxChats { get; set; } = 3;
     public int ChatRangeTiles { get; set; } = 2;
@@ -2903,6 +2912,18 @@ public sealed class DirectorSettings
     public double FightPvpWatch { get; set; } = 0.6;
     public double FightBoldMean { get; set; } = 0.45;
     public int FightWatchMinTiles { get; set; } = 6;
+
+    /// <summary>
+    ///     Those making way from a fight (watching or running) keep this far from every fighter, not only from the fight's
+    ///     centre (Fights.React): a watcher 6 tiles from the centre of a brawl spread round a player was inside the
+    ///     player's reach, and was killed by a blow meant for an attacker (Poloma, local, 2026-10-30; Captain: "quicker
+    ///     'move away' reactions when fights occur unless the NPC has already decided to involve themselves"). 0: the
+    ///     centre alone, as before.
+    /// </summary>
+    public double FightClearTiles { get; set; } = 4;
+
+    /// <summary>Within this of a fighter (a blade's reach and a little), one making way goes at a run.</summary>
+    public double FightReachTiles { get; set; } = 3;
     public int FightLingerMinSeconds { get; set; } = 5;
     public int FightLingerMaxSeconds { get; set; } = 15;
     public int FightTalkTiles { get; set; } = 3;
@@ -3156,6 +3177,16 @@ public sealed class DirectorSettings
 
     /// <summary>Regard at which a townsperson won't join a fight against a player (Influence.cs: Friendly).</summary>
     public int FriendlyRegard { get; set; } = 15;
+
+    /// <summary>
+    ///     How much regard moves a townsperson's readiness to join a fight against a player (Fights: the onlookers'
+    ///     choice and piling on): the odds times 1 - regard/100 x this. At 1, one who despises the player (-60) joins
+    ///     1.6 times as readily, one who thinks a little well of them (+10) 0.9 times; Friendly keeps out those at
+    ///     FriendlyRegard and over. The wanted level's cap still holds (Heat.cs). The ground of the town taking sides
+    ///     (Captain, 2026-10-30: low regard altering "townsfolk appetite for supporting in a fight, or joining in a
+    ///     fight against, seems to be one of the important fundamental units of control" of the politics to come).
+    /// </summary>
+    public double RegardJoinFactor { get; set; } = 1;
 
     /// <summary>A fighter with nobody to fight stands down after this; its reach (AI perception) meanwhile.</summary>
     public int FightLostSeconds { get; set; } = 4;

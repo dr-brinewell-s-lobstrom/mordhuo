@@ -214,6 +214,10 @@ public sealed class BrokerMessage
     // furious or afraid; absent from an older broker.
     public string Mood { get; set; }
 
+    // Toward whom a heated mood is (talk.gbnf): "speaker", or "others" (those they were told of, who wronged the
+    // speaker or them). Absent from an older broker, and then taken as toward the speaker, as before.
+    public string MoodAt { get; set; }
+
     // A fact the townsperson will remember, when the answer flagged one.
     public string Remember { get; set; }
 }

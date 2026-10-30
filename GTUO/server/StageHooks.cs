@@ -139,6 +139,161 @@ public static partial class Walkers
             : throw new Exception("not a walker");
     }
 
+    /// <summary>
+    ///     {"entries": [{"kind", "text", "weight", "regard", "about"}], "hear", "ago", "nearSerial"}: a town that already
+    ///     knows, for the observation takes (tuning/observe.py). Each entry is written into the Chronicle as proclaimed news
+    ///     dated "ago" minutes back, about the performer when "about" is true; then each of the people, alive, out or not,
+    ///     takes each in at once at the chance "hear" (0 to 1), as from the news, its regard and all.
+    /// </summary>
+    public static JsonNode StageChronicle(JsonObject op)
+    {
+        var pm = op["nearSerial"] != null ? World.FindMobile((Serial)(uint)op["nearSerial"]!) as PlayerMobile : null;
+        var hear = Math.Clamp((double?)op["hear"] ?? 0, 0, 1);
+        var when = Core.Now - TimeSpan.FromMinutes((double?)op["ago"] ?? 0);
+        var made = new List<ChronicleEntry>();
+
+        foreach (var node in op["entries"]?.AsArray() ?? [])
+        {
+            var o = node!.AsObject();
+            var about = (bool?)o["about"] == true ? pm : null;
+            var e = new ChronicleEntry
+            {
+                Id = $"{Core.Now:yyyyMMddHHmmss}-{++_chronicleSeq}", When = when, Last = when, Kind = (string)o["kind"] ?? "news",
+                Text = (string)o["text"], Player = about?.Serial.Value ?? 0, Weight = (int?)o["weight"] ?? 1,
+                Regard = (int?)o["regard"] ?? 0, Public = true, Witnesses = [], Members = [new ChronicleMember { When = when }],
+                Culprit = about?.Name
+            };
+            Entries().Add(e);
+            _chronicleIds.Add(e.Id);
+            made.Add(e);
+        }
+
+        _chronicleDirty = true;
+        int people = 0, heard = 0;
+
+        foreach (var p in _people.Values)
+        {
+            if (_dead.Contains(p.Id) || hear <= 0)
+            {
+                continue;
+            }
+
+            people++;
+
+            foreach (var e in made)
+            {
+                if (Utility.RandomDouble() >= hear)
+                {
+                    continue;
+                }
+
+                var s = StateOf(p.Id);
+                (s.News ??= []).Add(e.Id);
+                (s.Looked ??= [])[e.Id] = Core.Now;
+                heard++;
+
+                if (e.Regard != 0 && pm != null && e.Player == pm.Serial.Value)
+                {
+                    AdjustRegard(p.Id, pm, e.Regard);
+                }
+            }
+        }
+
+        _peopleDirty = true;
+        var ids = new JsonArray();
+        made.ForEach(e => ids.Add(e.Id));
+        return new JsonObject { ["entries"] = ids, ["people"] = people, ["heard"] = heard };
+    }
+
+    /// <summary>{}: the Chronicle emptied, for a take that starts from a town with no news (what people heard goes with it).</summary>
+    public static JsonNode StageChronicleClear(JsonObject op)
+    {
+        var n = Entries().Count;
+        Entries().Clear();
+        _chronicleIds.Clear();
+        _chronicleDirty = true;
+
+        foreach (var s in _personStates.Values)
+        {
+            s.News = null;
+            s.Looked = null;
+        }
+
+        _peopleDirty = true;
+        return new JsonObject { ["removed"] = n };
+    }
+
+    /// <summary>
+    ///     {"nearSerial"}: what the town thinks of the performer now. Townsfolk out: each one's regard as it acts on them
+    ///     (RegardOf: the tax grievance and any grudge's cap counted), in bands, and how many would stay out of a fight
+    ///     against them (Friendly). The people's pool: the regard each holds, the tax not counted. And how many have heard
+    ///     anything about them in the Chronicle.
+    /// </summary>
+    public static JsonNode StageSurvey(JsonObject op)
+    {
+        var pm = World.FindMobile((Serial)(uint)op["nearSerial"]!) as PlayerMobile ?? throw new Exception("no performer");
+        var serial = pm.Serial.Value;
+        int[] bands = new int[5];                                          // despise, ill, neutral, well, highly
+        int outCount = 0, friendly = 0, sum = 0;
+
+        foreach (var w in _walkers)
+        {
+            if (w.Person == null || !w.Npc.Alive)
+            {
+                continue;
+            }
+
+            var r = RegardOf(w.Npc, pm);
+            outCount++;
+            sum += r;
+            friendly += Friendly(w.Npc, pm) ? 1 : 0;
+            bands[r <= -50 ? 0 : r <= -15 ? 1 : r < 15 ? 2 : r < 50 ? 3 : 4]++;
+        }
+
+        int pool = 0, held = 0, poolSum = 0, heardOf = 0, heardAny = 0;
+
+        foreach (var p in _people.Values)
+        {
+            if (_dead.Contains(p.Id))
+            {
+                continue;
+            }
+
+            pool++;
+
+            if (!_personStates.TryGetValue(p.Id, out var s))
+            {
+                continue;
+            }
+
+            if (s.Regard != null && s.Regard.TryGetValue(serial, out var r))
+            {
+                held++;
+                poolSum += r;
+            }
+
+            if (s.News is { Count: > 0 })
+            {
+                heardAny++;
+
+                if (s.News.Exists(id => _chronicle?.Find(e => e.Id == id)?.Player == serial))
+                {
+                    heardOf++;
+                }
+            }
+        }
+
+        var b = new JsonArray();
+        Array.ForEach(bands, x => b.Add(x));
+        return new JsonObject
+        {
+            ["out"] = outCount, ["outMean"] = outCount > 0 ? Math.Round(sum / (double)outCount, 1) : 0, ["bands"] = b,
+            ["friendly"] = friendly, ["pool"] = pool, ["poolHolding"] = held,
+            ["poolMean"] = held > 0 ? Math.Round(poolSum / (double)held, 1) : 0, ["heardOf"] = heardOf, ["heardAny"] = heardAny,
+            ["entries"] = Entries().Count
+        };
+    }
+
     /// <summary>{"nearSerial"}: the performer's wanted state, as the town holds it.</summary>
     public static JsonNode StagePlayer(JsonObject op)
     {

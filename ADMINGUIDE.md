@@ -74,6 +74,7 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `DensityFactor` | 1 | Multiplies `PerPlayer`, `MaxWalkers` and `SpawnPerSecond`; 4 for a crowd test |
 | `PerPlayer` | 100 | Townsfolk wanted around each player |
 | `MaxWalkers` | 1200 | Townsfolk in all, at most |
+| `PeopleMax` | 1000 | The town's size: living people kept in the pool. A newcomer with something to remember takes the place of one at home who carries less. 0: no cap |
 | `SpawnPerSecond` | 10 | New townsfolk a second, at most |
 | `SpawnMinTiles`, `SpawnMaxTiles` | 19, 30 | How far from a player new ones appear: just out of sight |
 | `NearTiles` | 24 | "Near a player", for `PerPlayer`; within this +6 counts as seen |
@@ -97,7 +98,7 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `StopMaxPerPlayer` | 3 | Most walkers stopped for one player at once |
 | `StopRemarkChance` | 0.3 | Chance a walker says why it stopped |
 | `RemarkGapMs` | 1500 | Least gap between such remarks, town-wide |
-| `MaxChats` | 3 | Townsfolk chats at once: each line is a model call, so this throttles the GPU |
+| `MaxChats` | 3 | Townsfolk chats at once: each line is a model call, so this throttles the GPU. 0 (with `FightMaxChats` 0) stops chats, for a test |
 | `HushTiles` | 0 | Filming: townsfolk this close to a `HushNames` player stay quiet and ignore them. 0: off |
 | `DummyClearTiles` | 2.5 | Townsfolk keep this far from a training dummy (a step into the ring is refused). 0: they don't |
 | `ClearTiles` | 0 | Filming: townsfolk keep this far from a `HushNames` player. 0: off. `HushNames` (comma-separated) is set in `director.json` |
@@ -123,7 +124,6 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 
 | Setting | Default | Does |
 |---|---|---|
-| `ChatEnabled` | on | Townsfolk stop to chat with each other |
 | `ChatChance` | 0.25 | Chance two who meet chat |
 | `ChatRangeTiles` | 2 | How close counts as meeting |
 | `ChatCooldownSeconds` | 90 | Before a townsperson chats again |
@@ -159,6 +159,8 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 |---|---|---|
 | `FightsEnabled` | on | Townsfolk react to fights in the street |
 | `FightScatterTiles` | 9 | Townsfolk this close react |
+| `FriendlyRegard` | 15 | Regard at which a townsperson won't join a fight against a player |
+| `RegardJoinFactor` | 1 | How much regard moves joining a fight against a player: the odds times 1 - regard/100 × this (despised at -60: 1.6 times). 0: regard doesn't count |
 | `FightBlowSeconds` | 6 | A blow this recent keeps a fight going |
 | `FightOverSeconds` | 8 | No blow this long: it's over |
 | `FightMurderJoin`, `FightMurderWatch` | 0.25, 0.25 | After a townsperson is killed: share who join in, and who watch; the rest run |
@@ -171,6 +173,8 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `FightRunMaxSeconds` | 12 | …or run this long at most |
 | `FightRunStepMs` | 220 | Running pace, ms a step |
 | `FightWatchMinTiles` | 6 | Watchers stand at least this far off |
+| `FightClearTiles` | 4 | Those watching or running keep this far from every fighter, and those who wander back keep clear again. 0: the fight's centre only |
+| `FightReachTiles` | 3 | Within this of a fighter, they go at a run |
 | `FightLingerMinSeconds`, `FightLingerMaxSeconds` | 5, 15 | Watchers stay this long after it's over |
 | `FightTalkTiles` | 3 | Watchers this close talk it over |
 | `FightMaxChats` | 2 | Chats about a fight allowed beyond `MaxChats` |

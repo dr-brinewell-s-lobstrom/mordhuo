@@ -1,10 +1,20 @@
 # TALK output (GTUO.md 7.4, 7.10): the action line, the mood line (how the line just heard leaves the
-# townsperson feeling toward its speaker: Tempers.cs), then what is said aloud. All are labelled, so the
-# spoken line is unambiguous. (What to remember is a separate request: prompts/task-remember.md.)
+# townsperson feeling, and toward whom: only a mood toward the speaker riles them at the speaker, Tempers.cs),
+# then what is said aloud. All are labelled, so the spoken line is unambiguous. (What to remember is a
+# separate request: prompts/task-remember.md.)
 # Places, quests and steps mirror prompts/vocabulary.md; keep the two in step.
 # A rule continues onto a new line only inside parentheses.
-root   ::= "action: " act "\nmood: " mood "\nsay: " speech
-mood   ::= ( "calm" | "annoyed" | "angry" | "furious" | "afraid" )
+root   ::= "action: " act "\nsay: " speech "\nmood: " mood
+# A heated mood names its target (Captain, 2026-10-30): "they attacked me" left Shela furious at the attackers,
+# and the game, reading every mood as toward the speaker, set her on the one she meant to help. Written after the
+# words, so it is judged from them: written first, the 4B model put "toward speaker" under "Blast them! I'll fight
+# 'em myself" and the smith went for the lord. The broker puts the speaker's name in place of "speaker" here
+# (broker.grammar_for), so the choice is a person or others, and reads it back as "speaker". Others first: the small
+# model leans to the first choice, and a townsperson not riled by an insult does less harm than one set on the
+# player by a plea for help.
+mood   ::= ( "calm" | heated ", toward " toward )
+heated ::= ( "annoyed" | "angry" | "furious" | "afraid" )
+toward ::= ( "others" | "speaker" )
 act    ::= ( "none" | "end" | "follow" | "flee" | "call_guards" | "shove_and_leave"
            | "lead_to " place | "give_quest " quest | "advance_quest " step )
 place  ::= ( "britain.bakery" | "britain.bank_1" | "britain.bank_2" | "britain.bard_hall_1"

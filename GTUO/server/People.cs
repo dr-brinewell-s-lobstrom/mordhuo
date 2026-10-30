@@ -106,6 +106,15 @@ public static partial class Walkers
             _personStates.Remove(id);
             _dead.Remove(id);
         }
+
+        // Over the town's size (PeopleMax lowered, or a pool from before the cap): those who carry least go.
+        var before = Living;
+        MakeRoom(null);
+
+        if (Living < before)
+        {
+            logger.Information("GTUO: {Count} newcomers made way, the town held at {Max} living people", before - Living, D.PeopleMax);
+        }
     }
 
     private static bool Noteworthy(PersonState s) =>
@@ -165,12 +174,99 @@ public static partial class Walkers
         return person;
     }
 
-    // Back from a walk with nothing to carry, a newcomer was only passing through: forgotten by the town.
+    // Back from a walk with nothing to carry, a newcomer was only passing through: forgotten by the town. One with
+    // something to carry stays, within the town's size (MakeRoom).
     private static void MaybeForgetNewcomer(Person p)
     {
-        if (IsNewcomer(p.Id) && (!_personStates.TryGetValue(p.Id, out var s) || !Noteworthy(s)))
+        if (!IsNewcomer(p.Id))
+        {
+            return;
+        }
+
+        if (!_personStates.TryGetValue(p.Id, out var s) || !Noteworthy(s))
         {
             Forget(p.Id);
+            return;
+        }
+
+        MakeRoom(p);
+    }
+
+    private static int Living => _people.Count - _dead.Count;
+
+    // What a person carries, for who makes way (MakeRoom): a grudge far above all else, then memories (the important
+    // twice over), the dead they saw, what they think of players, the news they heard.
+    private static int Weight(string id)
+    {
+        if (!_personStates.TryGetValue(id, out var s))
+        {
+            return 0;
+        }
+
+        var memories = 0;
+
+        foreach (var m in s.Memories ?? [])
+        {
+            memories += m.Important ? 2 : 1;
+        }
+
+        return (s.Grudges?.Count ?? 0) * 1000 + memories * 10 + (s.Corpses?.Count ?? 0) * 5 + (s.Regard?.Count ?? 0) * 3 +
+               (s.News?.Count ?? 0);
+    }
+
+    /// <summary>
+    ///     The town's size held at PeopleMax living people (Captain, 2026-10-30: "the population should be capped at 1000
+    ///     so people kept due to seeing a riot should take the place of NPCs who have not"). Every newcomer who hears the
+    ///     news carries something and was kept, and the dead stay dead, so the pool only grew: 763 to 1,091 in a night of
+    ///     testing. Over the cap, the newcomer at home who carries least makes way for <paramref name="keep" />; if none
+    ///     carries less, <paramref name="keep" /> is the one forgotten. The written people never make way: there are
+    ///     fewer of them than the cap. Null: trim at load, keeping nobody in particular.
+    /// </summary>
+    private static void MakeRoom(Person keep)
+    {
+        if (D.PeopleMax <= 0)
+        {
+            return;
+        }
+
+        var keepWeight = keep != null ? Weight(keep.Id) : int.MaxValue;
+
+        while (Living > D.PeopleMax)
+        {
+            string least = null;
+            var leastWeight = int.MaxValue;
+            var leastN = int.MaxValue;
+
+            foreach (var p in _people.Values)
+            {
+                if (!IsNewcomer(p.Id) || p == keep || _out.Contains(p.Id) || _dead.Contains(p.Id))
+                {
+                    continue;
+                }
+
+                // The least weight, then the oldest newcomer: the one longest in town has had the most chances to matter.
+                var weight = Weight(p.Id);
+                var n = int.TryParse(p.Id[(p.Id.LastIndexOf(".new", StringComparison.Ordinal) + 4)..], out var v) ? v : 0;
+
+                if (weight < leastWeight || weight == leastWeight && n < leastN)
+                {
+                    least = p.Id;
+                    leastWeight = weight;
+                    leastN = n;
+                }
+            }
+
+            if (least == null || leastWeight > keepWeight)
+            {
+                if (keep != null)
+                {
+                    Forget(keep.Id);
+                }
+
+                return;
+            }
+
+            Forget(least);
         }
     }
 

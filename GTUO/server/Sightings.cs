@@ -64,8 +64,14 @@ public static partial class Walkers
         }
     }
 
-    /// <summary>For a talk request's situation: the dead they have seen, newest first.</summary>
-    public static string DeadLine(Mobile npc)
+    /// <summary>
+    ///     For a talk request's situation: the dead they have seen, newest first. A player among them who is alive again has
+    ///     been raised, and the townsperson knows it (Captain, 2026-10-30: "player death and resurrection is a normal part
+    ///     of life", remembered "to the degree that memory normally supports"): told so, and, if it is the one speaking to
+    ///     them, told that it is no wonder. Without it a townsperson who saw Bruno fall told him to his face that he was dead
+    ///     (tuning/OBSERVE.md 3.3).
+    /// </summary>
+    public static string DeadLine(Mobile npc, Mobile speaker = null)
     {
         if (!_byNpc.TryGetValue(npc, out var w) || w.Person == null || !_personStates.TryGetValue(w.Person.Id, out var s) ||
             s.Corpses is not { Count: > 0 })
@@ -74,13 +80,41 @@ public static partial class Walkers
         }
 
         var names = new List<string>();
+        string raisedSpeaker = null;
 
         for (var i = s.Corpses.Count - 1; i >= 0; i--)
         {
-            names.Add($"{s.Corpses[i].Name} ({Talkers.Ago(s.Corpses[i].When)})");
+            var c = s.Corpses[i];
+            var raised = RaisedPlayer(c.Name);
+            names.Add($"{c.Name} ({Talkers.Ago(c.When)}{(raised != null ? ", and since raised from the dead" : "")})");
+
+            if (raised != null && raised == speaker)
+            {
+                raisedSpeaker = Talkers.Ago(c.When);
+            }
         }
 
-        return $"The dead you have seen fall lately: {string.Join(", ", names)}.";
+        var line = $"The dead you have seen fall lately: {string.Join(", ", names)}.";
+
+        return raisedSpeaker == null
+            ? line
+            : $"{line} {speaker.Name}, whom you saw fall {raisedSpeaker}, stands before you alive: raised, as the dead are in " +
+              "Britannia by healers and shrines. You remember the death and how it came, and it is no wonder to you that " +
+              $"{speaker.Name} lives again.";
+    }
+
+    // A player of that name online and alive: one seen to fall who has been raised since.
+    private static PlayerMobile RaisedPlayer(string name)
+    {
+        foreach (var m in _players)
+        {
+            if (m is PlayerMobile { Alive: true, Deleted: false } pm && string.Equals(pm.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return pm;
+            }
+        }
+
+        return null;
     }
 
     // "cows", "wolves", "daemons": a beast's kind, for a story's headline.

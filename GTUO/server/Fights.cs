@@ -306,6 +306,21 @@ public static partial class Walkers
 
             if (!f.Decided.Add(w))
             {
+                // Decided once already and gone back to their day while it lasts (a runner's 12 s up, say): coming back
+                // within reach of it, they keep clear again, as watchers, without choosing afresh. A runner walked back
+                // into a fight's blades 20 s after running from it (tuning/bystanders.py, 2026-10-30).
+                if (D.FightClearTiles > 0 && !Tempers.Engaged(npc) && NearestFighter(npc, f) is { } near &&
+                    npc.GetDistanceToSqrt(near) < D.FightClearTiles)
+                {
+                    w.Fight = f;
+                    w.Watching = true;
+                    w.ReactStarted = now;
+                    w.ReactUntil = 0;
+                    w.Corner = null;
+                    w.NextStep = now;
+                    Trace.Note(npc, near, "fight", $"keeps clear of the fight again ({f.Scene()})", journal: false);
+                }
+
                 continue;
             }
 
@@ -315,11 +330,13 @@ public static partial class Walkers
                 : f.Townsfolk.Count > 0 ? (D.FightAssaultJoin, D.FightAssaultWatch)
                 : (D.FightPvpJoin, D.FightPvpWatch);
             var bold = Tempers.Boldness(npc);
-            var pJoin = Math.Clamp(join * D.RageFactor * bold / D.FightBoldMean, 0, 1);
+            var (regard, sway) = JoinSway(npc, JoinTarget(f));
+            var pJoin = Math.Clamp(join * D.RageFactor * bold / D.FightBoldMean * sway, 0, 1);
             var pRun = Math.Clamp((1 - join - watch) * (1 - bold) / (1 - D.FightBoldMean), 0, 1 - pJoin);
             var roll = Utility.RandomDouble();
 
-            var odds = $"join {pJoin:0.00}, run {pRun:0.00}, watch {1 - pJoin - pRun:0.00} (bold {bold:0.00}), rolled {roll:0.00}";
+            var odds = $"join {pJoin:0.00}, run {pRun:0.00}, watch {1 - pJoin - pRun:0.00} (bold {bold:0.00}" +
+                       (sway != 1 ? $", regard {regard}: x{sway:0.00}" : "") + $"), rolled {roll:0.00}";
 
             var joined = roll < pJoin && JoinTarget(f) is { } aim && !HeatCapReached(aim) ? aim : null;
             CrowdEvent("decide", npc, f.Assailant ?? f.Instigator, joined != null ? "join" : roll >= pJoin + pRun ? "watch" : "run", pJoin, roll);
@@ -433,15 +450,42 @@ public static partial class Walkers
                 continue;
             }
 
-            if (Utility.RandomDouble() < p * Tempers.Boldness(npc) / D.FightBoldMean && Tempers.Enlist(npc, target, "pile"))
+            var (regard, sway) = JoinSway(npc, target);
+
+            if (Utility.RandomDouble() < p * Tempers.Boldness(npc) / D.FightBoldMean * sway && Tempers.Enlist(npc, target, "pile"))
             {
                 f.Decided.Add(w);
                 w.Fight = null;
                 w.Watching = false;
-                Trace.Note(npc, target, "fight", $"piles on {target.Name} ({Tempers.FightingAgainst(target)} fighting them now)", journal: false);
+                Trace.Note(npc, target, "fight", $"piles on {target.Name} ({Tempers.FightingAgainst(target)} fighting them now" +
+                                                 (sway != 1 ? $"; regard {regard}: x{sway:0.00}" : "") + ")", journal: false);
                 Talkers.BreakOff(npc, $"piles on {target.Name}");
             }
         }
+    }
+
+    // Sent home (Retire), not killed: out of every fight before the body goes, so the fight doesn't find it deleted and
+    // judge it a death ("killed by no one known": 298 such on the droplet on 2026-10-28, every one seen walking later).
+    private static void LeaveFights(Mobile npc)
+    {
+        foreach (var f in _fights)
+        {
+            f.Townsfolk.Remove(npc);
+            f.Fighters.Remove(npc);
+        }
+    }
+
+    // What a townsperson thinks of the one a fight would set them on, and how much more (or less) readily that makes
+    // them join it (RegardJoinFactor): a player only; townsfolk and beasts hold no regard.
+    private static (int Regard, double Sway) JoinSway(Mobile npc, Mobile target)
+    {
+        if (target is not PlayerMobile pm || D.RegardJoinFactor == 0)
+        {
+            return (0, 1);
+        }
+
+        var regard = RegardOf(npc, pm);
+        return (regard, Math.Max(0, 1 - regard / 100.0 * D.RegardJoinFactor));
     }
 
     // Whom one piling in goes for: whoever went for the townsfolk; in a fight between others, whoever started
@@ -512,6 +556,17 @@ public static partial class Walkers
             return;
         }
 
+        // Clear of every fighter, where the blades are: away from the nearest, at a run inside their reach.
+        if (!over && D.FightClearTiles > 0 && NearestFighter(npc, f) is { } near &&
+            npc.GetDistanceToSqrt(near) < D.FightClearTiles)
+        {
+            Talkers.BreakOff(npc, "a fight too close");
+            var inReach = npc.GetDistanceToSqrt(near) < D.FightReachTiles;
+            w.NextStep = now + (inReach || !w.Watching ? D.FightRunStepMs : w.StepMs);
+            StepAway(npc, near.Location, inReach || !w.Watching);
+            return;
+        }
+
         if (!w.Watching)
         {
             w.NextStep = now + D.FightRunStepMs;
@@ -529,8 +584,8 @@ public static partial class Walkers
             return;
         }
 
-        // Standing back, watching.
-        w.NextStep = now + 500;
+        // Standing back, watching: looked at again soon, since a fight moves at a run.
+        w.NextStep = now + (D.FightClearTiles > 0 ? 250 : 500);
 
         if (!Talkers.Busy(npc))
         {
@@ -541,6 +596,30 @@ public static partial class Walkers
                 npc.Direction = face;
             }
         }
+    }
+
+    private static Mobile NearestFighter(Mobile npc, Fight f)
+    {
+        Mobile best = null;
+        var bestDistance = double.MaxValue;
+
+        foreach (var m in f.Fighters)
+        {
+            if (m == npc || m.Deleted || !m.Alive || m.Map != npc.Map)
+            {
+                continue;
+            }
+
+            var d = npc.GetDistanceToSqrt(m);
+
+            if (d < bestDistance)
+            {
+                best = m;
+                bestDistance = d;
+            }
+        }
+
+        return best;
     }
 
     private static bool Held(Mobile npc) => Server.Mordhuo.Combat.MordhuoCombat.IsDown(npc) || npc.Frozen || npc.Paralyzed;

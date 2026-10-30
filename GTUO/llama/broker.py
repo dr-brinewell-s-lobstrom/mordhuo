@@ -123,8 +123,19 @@ ACTION_RULES = {
 ACT_RULE = re.compile(r"^act    ::= \((?:.|\n)*?\)\n", re.M)
 
 
-def grammar_for(grammar, actions):
-    """The TALK grammar with its act rule cut to these actions (the request's, already checked)."""
+TOWARD_SPEAKER = 'toward ::= ( "others" | "speaker" )'
+
+
+def speaker_token(speaker):
+    """The speaker's name as the mood's target may be written (talk.gbnf): letters, spaces, ' and - only."""
+    name = re.sub(r"[^A-Za-z '\-]", "", speaker or "").strip()
+    return name or "speaker"
+
+
+def grammar_for(grammar, actions, speaker=None):
+    """The TALK grammar with its act rule cut to these actions (the request's, already checked), and the mood's
+    target named: the speaker by name, or others."""
+    grammar = grammar.replace(TOWARD_SPEAKER, 'toward ::= ( "others" | "%s" )' % speaker_token(speaker))
     if not actions:
         return grammar
     if "none" not in actions:
@@ -274,7 +285,7 @@ class Broker:
             "stream": True,
             "max_tokens": self.cfg["max_tokens"],
             "cache_prompt": True,
-            "grammar": grammar_for(self.grammar, req.get("actions")),
+            "grammar": grammar_for(self.grammar, req.get("actions"), req.get("speaker")),
             # Each townsperson keeps one slot, so its conversation's prompt is reused turn to turn; the
             # last slot is kept for recall requests, whose prompt is a different one.
             "id_slot": zlib.crc32((req.get("conv") or "").encode()) % max(1, self.cfg["slots"] - 1),
@@ -332,10 +343,19 @@ class Broker:
             remember = remember or speech_memory(text)
         action = (labelled.get("action") or "").strip() or "none"
         mood = (labelled.get("mood") or "").strip() or None
+        # "furious, toward Bruno" or "furious, toward others" (talk.gbnf): the feeling and its target go apart, the
+        # target as "speaker" or "others", so a game server from before the target (the droplet until it is updated)
+        # still reads the feeling as it always did.
+        mood_at = None
+        if mood and ", toward " in mood:
+            mood, target = (x.strip() for x in mood.split(", toward ", 1))
+            mood_at = "others" if target.lower() == "others" else "speaker"
         self.flush_clauses(rid, speech, sent, final=True)
         done = {"t": "done", "id": rid, "action": action, "text": speech.strip()}
         if mood:
             done["mood"] = mood
+        if mood_at:
+            done["moodAt"] = mood_at
         if remember:
             done["remember"] = remember
         self.send(done)

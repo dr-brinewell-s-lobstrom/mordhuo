@@ -132,6 +132,13 @@ public static partial class Talkers
             }
         }
 
+        // The ruler's command to stand down carries like a shout, where other talk carries a few tiles.
+        if (CommandHearer(pm, text, addressed) is { } commanded)
+        {
+            Hear(commanded, pm, text, $"a command, {(int)pm.GetDistanceToSqrt(commanded.Npc)} tiles");
+            return;
+        }
+
         Talker named = null, partner = null, nearest = null;
         double namedDistance = double.MaxValue, nearestDistance = double.MaxValue;
 
@@ -282,6 +289,40 @@ public static partial class Talkers
         Hear(t, pm, $"({pm.Name} casts {name} on you)", "spell");
     }
 
+    // A throne's holder commanding a stand-down (CommandPattern: the fixed English list, not the model) is heard as far
+    // as a shout (Captain, 2026-10-30): by the townsperson named in it, else the nearest riled, fighting or running, within
+    // NameHeardTiles and in sight. A named one past LeaveRangeTiles used to be dropped unheard, so a command across a
+    // fight was lost (tuning/OBSERVE.md 3.3). Null when it isn't such a command, or nobody stirred is there to hear it.
+    private static Talker CommandHearer(PlayerMobile pm, string text, bool addressed)
+    {
+        if (S.Command?.IsMatch(text) != true || !Thrones.IsRuler(pm))
+        {
+            return null;
+        }
+
+        Talker best = null;
+        var bestDistance = double.MaxValue;
+
+        foreach (var m in pm.Map.GetMobilesInRange(pm.Location, S.NameHeardTiles))
+        {
+            if (!_talkers.TryGetValue(m, out var t) || !m.Alive || !Tempers.Stirred(m) || addressed && !Names(m.Name, text) ||
+                !pm.InLOS(m))
+            {
+                continue;
+            }
+
+            var d = pm.GetDistanceToSqrt(m);
+
+            if (d < bestDistance)
+            {
+                best = t;
+                bestDistance = d;
+            }
+        }
+
+        return best;
+    }
+
     // A deed put to a townsperson as a line, in parentheses (OnBeneficial): answered, not recalled.
     private static bool IsDeed(string line) => line is { Length: > 2 } && line[0] == '(' && line[^1] == ')';
 
@@ -340,7 +381,7 @@ public static partial class Talkers
         {
             var line = Persona.Pick(Walkers.Config.Defaults.Forgive);
             Say(t, line);
-            Remember(t, text, "action: none\nmood: calm\nsay: " + line);
+            Remember(t, text, "action: none\nsay: " + line + "\nmood: calm");
             AddMemory(t, $"{pm.Name} said sorry for a stray blow, and you forgave it.");
             Tempers.Forgive(t.Npc, pm);
             return;
@@ -360,7 +401,7 @@ public static partial class Talkers
         {
             var cry = Persona.Pick(t.Persona.Attacked) ?? Persona.Pick(t.Persona.Fallback) ?? "Help!";
             Say(t, cry);
-            Remember(t, text, "action: none\nmood: calm\nsay: " + cry);
+            Remember(t, text, "action: none\nsay: " + cry + "\nmood: calm");
             Trace.Note(t.Npc, pm, "answer", $"cries out (in danger, no broker): \"{cry}\"");
             return;
         }
@@ -369,7 +410,7 @@ public static partial class Talkers
         {
             var line = Persona.Pick(lines);
             Say(t, line);
-            Remember(t, text, "action: none\nmood: calm\nsay: " + line);
+            Remember(t, text, "action: none\nsay: " + line + "\nmood: calm");
             Trace.Note(t.Npc, pm, "answer", $"answers by router ({intent}): \"{line}\"");
 
             if (intent == "farewell")
@@ -386,7 +427,7 @@ public static partial class Talkers
         {
             var line = Persona.Pick(t.Persona.Fallback) ?? "Hm.";
             Say(t, line);
-            Remember(t, text, "action: none\nmood: calm\nsay: " + line);
+            Remember(t, text, "action: none\nsay: " + line + "\nmood: calm");
             Trace.Note(t.Npc, pm, "answer", $"answers from its fallback lines (no broker): \"{line}\"");
             return;
         }
@@ -560,7 +601,7 @@ public static partial class Talkers
             lines.Add(companion);
         }
 
-        if (Walkers.DeadLine(npc) is { } dead)
+        if (Walkers.DeadLine(npc, pm) is { } dead)
         {
             lines.Add(dead);
         }
@@ -1117,13 +1158,21 @@ public static partial class Talkers
                     }
 
                     // Riled (or calmed) by what was said to them (Tempers.cs): by the player, or in a chat, the other.
+                    // Only a mood toward the speaker: anger at others the speaker told of (Shela, furious at Test's
+                    // attackers, swung at Test; local, 2026-10-30) neither riles them at the speaker nor sours regard.
                     var mood = t.Tainted ? "calm" : m.Mood ?? "calm";
+                    var atOthers = mood != "calm" && m.MoodAt == "others";
+                    // In the history as the model writes it (talk.gbnf): toward the speaker by name, or others.
+                    var speakerName = (t.Chat != null ? t.Chat.Other(t).Npc : t.Partner)?.Name ?? "speaker";
+                    var moodLine = mood != "calm" && m.MoodAt is { Length: > 0 } at
+                        ? $"{mood}, toward {(at == "others" ? "others" : speakerName)}"
+                        : mood;
 
-                    if (t.Chat != null)
+                    if (!atOthers && t.Chat != null)
                     {
                         Tempers.Mood(t.Npc, t.Chat.Other(t).Npc, mood);
                     }
-                    else if (t.Partner != null)
+                    else if (!atOthers && t.Partner != null)
                     {
                         Tempers.Mood(t.Npc, t.Partner, mood);
                         Walkers.MoodRegard(t.Npc, t.Partner, mood);
@@ -1134,11 +1183,11 @@ public static partial class Talkers
                     {
                         t.PendingAction = "none";
                         t.ChatHandoff = speech;
-                        t.History.Add((t.PlayerLine, $"action: none\nmood: {mood}\nsay: {speech}"));
+                        t.History.Add((t.PlayerLine, $"action: none\nsay: {speech}\nmood: {moodLine}"));
                         var other = t.Chat.Other(t).Npc;
                         Trace.Note(
                             t.Npc, other, "chat",
-                            $"to {other.Name} (chat): {speech}{(mood != "calm" ? $" (mood {mood})" : "")} ({Core.TickCount - t.RequestStarted} ms)"
+                            $"to {other.Name} (chat): {speech}{(mood != "calm" ? $" (mood {moodLine})" : "")} ({Core.TickCount - t.RequestStarted} ms)"
                         );
                         return;
                     }
@@ -1154,7 +1203,7 @@ public static partial class Talkers
                         return;
                     }
 
-                    Remember(t, t.PlayerLine, $"action: {t.PendingAction}\nmood: {mood}\nsay: {speech}");
+                    Remember(t, t.PlayerLine, $"action: {t.PendingAction}\nsay: {speech}\nmood: {moodLine}");
 
                     // What she keeps from it, decided by its own small request after she has spoken (7.5); not for a
                     // deed done to her, "(Bruno casts Bless on you)", which the code remembered as it was (the model
@@ -1178,7 +1227,7 @@ public static partial class Talkers
 
                     Trace.Note(
                         t.Npc, t.Partner, "answer",
-                        $"answers {t.Partner?.Name ?? "no one"} \"{t.PlayerLine}\" by model: [{t.PendingAction}] mood {mood}: {speech} " +
+                        $"answers {t.Partner?.Name ?? "no one"} \"{t.PlayerLine}\" by model: [{t.PendingAction}] mood {moodLine}: {speech} " +
                         $"({Core.TickCount - t.RequestStarted} ms){(actionNote != null ? "; " + actionNote : "")}"
                     );
 
@@ -1222,7 +1271,7 @@ public static partial class Talkers
 
         var line = Persona.Pick(t.Persona.GiveUp) ?? "Forgive me, I've lost my thought.";
         Say(t, line);
-        Remember(t, t.PlayerLine, "action: none\nmood: calm\nsay: " + line);
+        Remember(t, t.PlayerLine, "action: none\nsay: " + line + "\nmood: calm");
         Trace.Note(
             t.Npc, t.Partner, "answer",
             $"gives up on \"{t.PlayerLine}\" after {Core.TickCount - t.RequestStarted} ms (no answer, or the broker failed): \"{line}\""
