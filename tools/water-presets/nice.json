@@ -1,0 +1,87 @@
+{
+  "Enabled": true,
+  "Model": "ocean",
+  "Randomize": true,
+  "RandomizeAmount": 1,
+  "RandomizeRate": 5,
+  "Chaos": 4.83,
+  "Subdivisions": 2,
+  "StepMs": 0,
+  "ShoreTiles": 4,
+  "CalmUnderStatics": false,
+  "LightGain": 1,
+  "AmplitudeScale": 1,
+  "SpeedScale": 1,
+  "SteepnessScale": 1,
+  "WavelengthScale": 1,
+  "VaryTiles": true,
+  "Patchiness": 0.4,
+  "PatchTiles": 40,
+  "PatchSpeed": 0.5,
+  "Graphics": [
+    "0x00A8-0x00AB",
+    "0x0136-0x0137"
+  ],
+  "StaticGraphics": [
+    "0x1797-0x179C"
+  ],
+  "HiddenOverWater": [
+    "0x1796"
+  ],
+  "Waves": [
+    {
+      "DirectionDegrees": 30,
+      "WavelengthTiles": 14,
+      "AmplitudeZ": 3,
+      "SpeedTilesPerSecond": 2,
+      "Steepness": 0.5,
+      "Phase": 0
+    },
+    {
+      "DirectionDegrees": 75,
+      "WavelengthTiles": 8,
+      "AmplitudeZ": 1.5,
+      "SpeedTilesPerSecond": 1.5,
+      "Steepness": 0.4,
+      "Phase": 1.3
+    },
+    {
+      "DirectionDegrees": -20,
+      "WavelengthTiles": 5,
+      "AmplitudeZ": 0.8,
+      "SpeedTilesPerSecond": 1.2,
+      "Steepness": 0.3,
+      "Phase": 2.9
+    }
+  ],
+  "Spectrum": {
+    "Count": 8,
+    "Seed": 7,
+    "SpreadDegrees": 60,
+    "MinWavelengthTiles": 3,
+    "MaxWavelengthTiles": 7,
+    "AmplitudeZ": 0.7,
+    "AmplitudePower": 1,
+    "SpeedAtMax": 1.4,
+    "Steepness": 0.35
+  },
+  "Ocean": {
+    "HeightZ": 8,
+    "PeakWavelengthTiles": 12,
+    "Choppiness": 1.87,
+    "SpreadPower": 2,
+    "AgainstWind": 0.15,
+    "SmallCutoffTiles": 0.46,
+    "PatchTiles": 61,
+    "DetailPatchTiles": 15.9,
+    "SplitWavelengthTiles": 4,
+    "DetailGain": 1,
+    "TimeScale": 0.3,
+    "Evolve": 0.08,
+    "FoamThreshold": 0.4,
+    "FoamWidth": 0.3,
+    "FoamSeconds": 2,
+    "FoamStrength": 0.6,
+    "LightGain": 2.5
+  }
+}

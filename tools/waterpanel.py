@@ -34,6 +34,8 @@ TARGETS = [
     os.path.join(ROOT, "repos", "ClassicUO", "bin", "Release", "net10.0", "mordhuo-water.json"),
 ]
 PRESETS = os.path.join(ROOT, "build-check", "water", "presets")
+# Presets that ship with the tool (the default look, "nice"): listed and loaded beside one's own, which win by name.
+SHIPPED = os.path.join(ROOT, "tools", "water-presets")
 _lock = threading.Lock()
 LIVE_PORT = 8771
 _live = {"values": None, "at": 0.0}
@@ -286,11 +288,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, json.dumps({"values": _live["values"], "age": age}))
         if self.path == "/api/presets":
             os.makedirs(PRESETS, exist_ok=True)
-            names = sorted(f[:-5] for f in os.listdir(PRESETS) if f.endswith(".json"))
+            names = sorted({f[:-5] for d in (PRESETS, SHIPPED) if os.path.isdir(d) for f in os.listdir(d) if f.endswith(".json")})
             return self.reply(200, json.dumps(names))
         m = re.fullmatch(r"/api/presets/([\w .-]+)", self.path.replace("%20", " "))
         if m:
             p = os.path.join(PRESETS, m.group(1) + ".json")
+            if not os.path.exists(p):
+                p = os.path.join(SHIPPED, m.group(1) + ".json")
             if os.path.exists(p):
                 with open(p, encoding="utf-8") as f:
                     return self.reply(200, f.read())

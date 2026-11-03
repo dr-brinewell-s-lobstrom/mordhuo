@@ -1,0 +1,122 @@
+# MORDHUO features
+
+Built and running, most significant first. One line each; kept current as features land.
+
+- Free 360° pixel-precise movement: momentum, skids, solid bodies; server-authoritative, client-predicted
+- Realtime melee: no autoswing, no hit rolls; blows land only where the blade actually reaches
+- Weapon trails (on by default; [WeaponTrails off for the session): every swing's real blade drawn as a filled arc, exactly where it can hit
+- Mordhau weapon timings: every UO weapon mapped to a Mordhau weapon's windup, release and recovery
+- Aimed attacks: click strike, wheel-up stab, wheel-down overhead, hold click for a charged heavy
+- Overheads come down in an arc: a near target is hit before a far one
+- Parry (right-tap) and riposte: a successful parry earns a faster counterattack
+- Feints (Q), morphs (switch attack type mid-windup) and combos (queue the next swing during a blow)
+- Chambers (block by starting the same attack just as theirs begins) and clashes (simultaneous blows cancel)
+- Mordhau stamina: whiffs cost, parried blows drain the defender, exhausted fighters get disarmed or stunned
+- Aimed archery: arrows fly and drop; lead your target, nothing homes
+- Aimed magery: bolts fly and can miss; cast while walking, full speed again the moment the cursor is up; Q breaks a cast, in peace or war mode
+- Couched lances: F at a gallop, joust other riders, unhorse them
+- A rider's swing reaches a quarter further than on foot: they hold the saddle and lean
+- E on anything in your pack puts it on, swapping out what's in the slot (a two-handed weapon clears both hands)
+- Jump (Space): over anyone in the way, on foot or mounted (a horse jumps higher), a shadow on the ground below
+- Ride a boat without snapping: walk the deck while it sails or turns, and it carries you; every boat deed in the arena chest
+- Take a boat's helm ("I have the bridge") and steer it like a horse; boats glide and bob, and burn coal from the hold
+- Boats have hulls: arrows, spells and torpedoes batter them; two torpedoes cripple one, three sink it with all aboard; "repair" mends it for 1000 gold
+- Torpedoes: "fire tube 1" to "4" (or "fire tubes 1 and 2") launches a torpedo from the hold, 40 tiles at 3 tiles a second, with the explosion on a hit; everyone it passes sees it
+- Boats fly: "take off", "ascend" and "descend" a storey at a time over water, land and roofs, with a shadow on the ground and double coal; the plank can't be boarded from the air
+- Walk off a flying boat's plank and you fall, drawn falling over your shadow: onto land it hurts (nothing from the lowest level), into the sea it kills in 2 seconds and the ghost is carried to the nearest shore, with a body and corpse that float half-submerged
+- Boats dive: "dive", "periscope depth", "surface"; a boat under is hidden from everyone not aboard, its crew see it dimmed, and a periscope shows at periscope depth ("lower periscope" and "raise periscope"); a torpedo at periscope depth forces it up, the deep is safe
+- A boat rides the waves: it rises and falls with the sea under it as your client draws it
+- Log out on a boat and you stay on its deck as it sails, flies or turns
+- A living sea: the classic water tiles rise and roll the way UO draws its hills, a wind-driven sea of thousands of waves that build into sets and cancel out, whitecaps where they meet, calm at the coast, never the same twice; `-water` in chat switches it off and on (`tools/waterpanel.py`: every knob as a live slider)
+- Mounts are yours while riding and 15 s after; then anyone may ride them, and they stand where they were left
+- Any spell may be cast in town, Summon Daemon included (`mordhuo.townSpells`)
+- Knockdowns: 3 s on the floor, can't be hurt, can be stepped over; parry queued for the get-up
+- F to shove people down
+- Punches knock down, likelier with Wrestling
+- Animals and monsters go down too, by HP left: dragons once worn below 100
+- Trample: gallop into people and creatures to run them down
+- Held shield block (R) and fist block
+- Throw weapons and bucklers at the cursor (R); drop (G) and pick up (E) with real item physics
+- Dodge: Space + WASD sidestep
+- Mounted strikes aim at the cursor; a gallop skids on so you can swing as you pass
+- Horses steer by heading, crash into walls head-on and rear, glance off them at a slant
+- A rearing horse lifts its rider with the saddle
+- Billhooks drag riders off; long weapons stop a charging horse
+- Blades bounce off walls, trees and solid objects
+- NPCs fight in realtime: telegraphed, parryable, dodgeable
+- Turn caps: a swing tracks the cursor only so fast
+- Glancing blows at a swing's edges; maces and hammers stop on what they hit
+- Zero stamina: a blow disarms, a punch stuns
+- Smooth NPCs: townsfolk and creatures glide at any angle, met where they're drawn, still fighting the classic way
+- Pre-T2A Britannia: era-curated world, no T2A or UO:R content
+- Shard rules: fast skill gain, death wipes skills, no guards
+- 60 Hz netcode: 200+ players on one screen without lag
+- Wilderness wildlife three times the stock density
+- Practice arena: supply chests, training dummies, two parry dummies (striking dummies is no crime)
+- WASD strafing and backpedalling, Ctrl crouch, footsteps in time with the stride
+- The war carrot: couchable
+- Live combat monitoring panel with to-scale attack timelines
+- Ready-to-run client download; Razor supported
+- Headless load-test bots
+- Ghosts pass through the living
+- Every spell reaches NPCs: area spells and fields hit innocent townsfolk too (a crime), paralysis holds them
+- Auto-open doors at any angle of approach, not only head-on
+- War-mode and targeting clicks never pull health bars off by accident
+- Client log of mobiles the server shows that the client lost (chasing invisible attackers)
+
+# GTUO features
+
+A companion project on top of MORDHUO (GTUO.md): GTA-style living towns.
+
+- Bustling Britain: the Director fills the streets around you with townsfolk on their errands
+- Idle and dead players are left alone: no townsfolk around ghosts or anyone who hasn't moved in 5 minutes, until they move
+- Talk to townsfolk: local-AI replies in character in under a second
+- 500 of Britain's people, each with a home, family, gossip and voice; they remember you, and the dead stay dead
+- The Britain Chronicle: a newspaper every player carries and two criers by the banks, printed the moment things happen; townsfolk read it edition by edition and gossip, so word goes round town over an hour or two; an editor folds events into stories ("A string of murders near the bank: ...")
+- One verdict on every death: the crowd, the wanted level, the witnesses' grudges and the paper agree on who killed whom and whether it was murder; self-defence is no murder anywhere
+- Townsfolk feel the tax by their stake in it: a merchant resents 90%, a beggar hardly notices, nobody grumbles at 0%
+- Take the throne: hold Lord British's or Lord Blackthorn's throne room a minute, then set its tax
+- Lord British's throne taxes all vendor trade to its holder's bank; Lord Blackthorn's takes a cut of every mugging, gold and goods
+- The town talks of whoever holds the thrones: their taxes, their doings, by name
+- Muggers: a cutpurse knocks you down, takes gold and an item or two, and runs; catch him to get it back
+- Townsfolk stop to chat with each other, and you can cut in
+- Shopkeepers talk too, each with a character of their own, and still trade on "vendor buy"
+- Ask the way and a townsperson walks you there; some will walk along with you
+- Townsfolk see what's happening: attack one and they cry for help, the timid run
+- Every townsperson has a temper, nerve and focus: twitchy or stoic, fight or flight, grudges that fade
+- Townsfolk hold grudges for life: strike one, fight one, or kill before their eyes, and they know you again on any later walk; the bold come for you, the meek run (death cleanses)
+- Townsfolk notice a kindness: Bless, heal or cure one and they remember it and answer in character, a kindness easing their anger
+- Townsfolk step around the training dummies instead of crowding them
+- A stable master stands behind the arena's chests; the dummies stand planted down the middle of the street
+- The town never empties: newcomers take the dead's places, and those with something to remember stay in Britain's pool
+- A townsperson killed in one blow is answered as a murder
+- A wanted level: a punch draws the victim and one more, a murder a mob of eight, a rampage the whole street; it cools out of sight and clears at death
+- Incognito hides you from those who hold a grudge; a monster's shape from Polymorph brings the town out against a monster
+- The colours of crime: strike a townsperson and you're gray, murder one and you're red; death clears both; nobody joins against an innocent
+- Street fights: the crowd scatters, some stand back to watch and talk it over, the bold pile in
+- Kill a townsperson in front of a crowd and you may be run out of town by a mob; the more join, the braver the rest
+- Insult a townsperson and they may swing at you: the local AI judges how what you said lands
+- Half the citizenry carry a weapon of their trade, drawn when they fight; some wear a little armour; all lootable
+- Witnesses chase down muggers
+- Townsfolk ease each other aside in a crush; they have places to be too
+- Push through a crowd on foot: walk into townsfolk and they give way like billiard balls, each into the next
+- Townsfolk off their errand say why: stopping for you, being shoved, the fight being over
+- [Gtuo: a staff panel of every crowd, fight, temper and talk setting, with sliders, live
+- [GtuoTrace and the broker's logs: what each townsperson heard, said and did, and why, readable on the dev machine wherever the shard runs
+- Townsfolk remember who told them what, across conversations and restarts
+- Townsfolk stop to let you speak; name one on screen and only they answer, even a Will or a Robin ("Will, what news?")
+- The trace says why every townsperson swings or runs: struck, a stray from another's fight, a murder seen, set on by the crowd
+- Automated town evaluation (`tuning/evaluate.py`): stage takes checked for reactions, the Chronicle, memories, news spreading and later re-encounters
+- Riders ease through crowds: townsfolk step aside, several deep in a doorway
+- Townsfolk call out to passers-by and steer off-topic talk back to their own business
+- 17 kinds of townsfolk, each dressed for its trade and walking to the shops it uses
+- Riot cries capped per neighbourhood: a mob is loud, never a wall of text
+- Staff-placed named townsfolk come home 10 minutes after being killed
+- Filming tools: hush and clear the crowd around named players
+- What townsfolk think of you sways whether they join a fight against you: the despised draw a bigger mob
+- A lord's "stand down!" carries like a shout, to the townsperson named or the nearest one riled, across a fight
+- Townsfolk who saw you fall know you've been raised, and still remember the death
+- Bystanders keep clear of everyone in a fight and run when a blade comes near, so fewer are cut down by blows meant for others
+- A townsperson's anger has a target: told "they attacked me", they're angry at your attackers, not at you
+- The town holds at 1,000 people: a newcomer who saw something takes the place of one who saw nothing
+- Town studies (`tuning/`): a high-density lag chase, Chronicle climates (tyrant, good lord, lawless) and bystander tests
