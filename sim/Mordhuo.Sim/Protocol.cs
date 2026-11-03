@@ -104,6 +104,9 @@ public static class Protocol
     /// </summary>
     public const byte Projectile = 0x83;
 
+    /// <summary>BoatState flags: the depth the boat is heading for (0 surface, 1 periscope, 2 deep) sits in the bits above BoatCaptained.</summary>
+    public const int BoatDepthShift = 1;
+
     /// <summary>Drawn turned along its flight (an arrow), not upright.</summary>
     public const byte ProjectileOriented = 0x01;
 

@@ -28,6 +28,10 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
   punch can floor them, likelier with Wrestling; a lowered (couched) point or a trampling horse floors
   anyone. Animals and monsters go down too, the likelier the more worn down they are (a dragon once
   below 100 hit points). Down for 3 s: nothing can hurt you, others step over you.
+- **New Boats:** take a boat's helm ("I have the bridge") and steer it like a horse; it fires torpedoes from the
+  hold, flies ("take off", "ascend", "descend") and dives ("dive", "periscope depth", "surface"), hidden from
+  everyone not aboard. Walking off a flying boat's plank is a fall. A boat rides the waves; `[NewBoats off` returns
+  boats to classic UO.
 - **Weapon trails:** `[WeaponTrails on` draws every swing's real blade as a filled arc over the
   world, exactly where it can hit.
 - **Faithful look:** UO's own animations, timed by the server so every client sees the same

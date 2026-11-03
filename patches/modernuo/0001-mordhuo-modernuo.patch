@@ -1,10 +1,10 @@
-From 487866cd3a74b7d5b7707827f800c68d6a5b562b Mon Sep 17 00:00:00 2001
+From 36480af23aa995aa3600e9c930b2f466df2a5c75 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Sun, 1 Nov 2026 12:59:20 -0800
+Date: Tue, 3 Nov 2026 12:54:09 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 172 commits on the mordhuo branch.
+Squashed from 173 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -59,15 +59,18 @@ Squashed from 172 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/AI/ArcherAI.cs     |    39 +-
  .../Mobiles/Animals/Mounts/BaseMount.cs       |    15 +-
  Projects/UOContent/Mobiles/BaseCreature.cs    |    18 +
- Projects/UOContent/Mobiles/PlayerMobile.cs    |    46 +-
+ Projects/UOContent/Mobiles/PlayerMobile.cs    |    54 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../Mobiles/Vendors/SBInfo/SBCook.cs          |     3 +
  .../Mobiles/Vendors/SBInfo/SBShipwright.cs    |     4 +
  .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   309 +
- .../UOContent/Mordhuo/Boats/BoatController.cs |   415 +
+ .../Mordhuo/Boats/BoatController.Dive.cs      |   440 +
+ .../Mordhuo/Boats/BoatController.Flight.cs    |   343 +
+ .../UOContent/Mordhuo/Boats/BoatController.cs |   430 +
  .../UOContent/Mordhuo/Boats/DockShipwright.cs |    91 +
- .../UOContent/Mordhuo/Boats/MordhuoBoats.cs   |   693 +
+ .../UOContent/Mordhuo/Boats/MordhuoBoats.cs   |  1077 +
+ .../Mordhuo/Boats/MordhuoTorpedoes.cs         |   336 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1277 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4528 ++++
@@ -80,6 +83,7 @@ Squashed from 172 commits on the mordhuo branch.
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
  .../UOContent/Mordhuo/Items/ChronicleBook.cs  |   139 +
  Projects/UOContent/Mordhuo/Items/Coal.cs      |    27 +
+ .../UOContent/Mordhuo/Items/PeriscopePart.cs  |    27 +
  Projects/UOContent/Mordhuo/Items/Torpedo.cs   |    23 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
  Projects/UOContent/Mordhuo/LoadTest.cs        |   308 +
@@ -93,13 +97,14 @@ Squashed from 172 commits on the mordhuo branch.
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
  .../Mordhuo/Movement/MordhuoMovement.cs       |   567 +
- .../Mordhuo/Movement/MovementController.cs    |   638 +
+ .../Mordhuo/Movement/MovementController.cs    |   641 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    71 +
  .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   219 +
  .../Mordhuo/Movement/ObserverSync.cs          |   202 +
  Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   212 +
- Projects/UOContent/Multis/Boats/BaseBoat.cs   |    52 +
+ Projects/UOContent/Multis/Boats/BaseBoat.cs   |    67 +-
+ Projects/UOContent/Multis/Boats/Plank.cs      |     7 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     7 +-
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
@@ -111,7 +116,7 @@ Squashed from 172 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 105 files changed, 90250 insertions(+), 64 deletions(-)
+ 110 files changed, 91826 insertions(+), 66 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -145,9 +150,12 @@ Squashed from 172 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaStableMaster.cs
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Boats/BoatController.Dive.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Boats/BoatController.Flight.cs
  create mode 100644 Projects/UOContent/Mordhuo/Boats/BoatController.cs
  create mode 100644 Projects/UOContent/Mordhuo/Boats/DockShipwright.cs
  create mode 100644 Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Boats/MordhuoTorpedoes.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
@@ -160,6 +168,7 @@ Squashed from 172 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/GmParryDummy.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/ChronicleBook.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/Coal.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Items/PeriscopePart.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/Torpedo.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/WarCarrot.cs
  create mode 100644 Projects/UOContent/Mordhuo/LoadTest.cs
@@ -77025,7 +77034,7 @@ index f0210d4f6..b5512bfad 100644
                  Controlled = true;
                  ControlTarget = null;
 diff --git a/Projects/UOContent/Mobiles/PlayerMobile.cs b/Projects/UOContent/Mobiles/PlayerMobile.cs
-index a138371ba..21192e663 100644
+index a138371ba..7b98573ef 100644
 --- a/Projects/UOContent/Mobiles/PlayerMobile.cs
 +++ b/Projects/UOContent/Mobiles/PlayerMobile.cs
 @@ -573,6 +573,33 @@ public override int HitsMax
@@ -77110,6 +77119,28 @@ index a138371ba..21192e663 100644
              var damageBonus = 1.0;
  
              if (EvilOmenSpell.EndEffect(this) && !ignoreEvilOmen)
+@@ -3238,6 +3280,11 @@ public override void Serialize(IGenericWriter writer)
+ 
+         public override bool CanSee(Mobile m)
+         {
++            if (Mordhuo.MordhuoBoats.HiddenFrom(m, this))
++            {
++                return false;
++            }
++
+             if (m is CharacterStatue statue)
+             {
+                 statue.OnRequestedAnimation(this);
+@@ -3280,7 +3327,8 @@ public virtual void CheckedAnimate(int action, int frameCount, int repeatCount,
+         }
+ 
+         public override bool CanSee(Item item) =>
+-            DesignContext?.Foundation.IsHiddenToCustomizer(item) != true && base.CanSee(item);
++            DesignContext?.Foundation.IsHiddenToCustomizer(item) != true && !Mordhuo.MordhuoBoats.HiddenFrom(item, this) &&
++            base.CanSee(item);
+ 
+         public override void OnAfterDelete()
+         {
 diff --git a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs b/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
 index 27f270648..c7d4617f2 100644
 --- a/Projects/UOContent/Mobiles/Vendors/BaseVendor.cs
@@ -77762,12 +77793,807 @@ index 000000000..bb8c30a90
 +    private static ArenaStockEntry E<T>(Func<T> create, int amount = 1) where T : Item =>
 +        new(typeof(T), amount, create);
 +}
+diff --git a/Projects/UOContent/Mordhuo/Boats/BoatController.Dive.cs b/Projects/UOContent/Mordhuo/Boats/BoatController.Dive.cs
+new file mode 100644
+index 000000000..418a1d51c
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Boats/BoatController.Dive.cs
+@@ -0,0 +1,440 @@
++using System;
++using System.Collections.Generic;
++using Mordhuo.Sim;
++using Server.Items;
++using Server.Multis;
++using Server.Network;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A boat's depth (BOATS.md B6): surface, periscope depth, deep, a level a command and LevelMs a level. The hull stays
++///     at the sea's Z: diving is a state. Once under it is hidden from everyone not aboard (MordhuoBoats.HiddenFrom), with
++///     its periscope showing at periscope depth; the crew's own clients draw it dimmed (Protocol.BoatState carries the
++///     depth the boat is heading for).
++/// </summary>
++public sealed partial class BoatController
++{
++    private int _depth;
++    private int _depthGoal;
++    private long _depthAt;
++    private bool _periscopeLowered;
++    private PeriscopePart _pole;
++    private PeriscopePart _glass;
++    private readonly HashSet<IEntity> _hiddenNow = new();
++    private readonly List<IEntity> _scratch = new();
++
++    /// <summary>0 on the surface, 1 at periscope depth, 2 deep: the last level reached.</summary>
++    public int Depth => _depth;
++
++    /// <summary>The level it is heading for.</summary>
++    public int DepthGoal => _depthGoal;
++
++    /// <summary>Under, or going under: it sails at the submerged speed and burns double coal.</summary>
++    public bool Submerged => _depth > 0 || _depthGoal > 0;
++
++    /// <summary>Gone from the sight of all who are not aboard: from the moment periscope depth is reached until the surface is.</summary>
++    public bool Hidden => _depth >= 1;
++
++    private BoatParams Handling => Submerged ? MordhuoBoats.SubParams : MordhuoBoats.Params;
++
++    /// <summary>"Dive": a level down. The tillerman's answer.</summary>
++    public string Dive()
++    {
++        if (Airborne || Landed)
++        {
++            return "Ar, we're not afloat!";
++        }
++
++        if (Incapacitated)
++        {
++            return "Ar, she's crippled! She'll not dive.";
++        }
++
++        if (_depthGoal >= 2)
++        {
++            return "Ar, we're as deep as she'll go!";
++        }
++
++        if (!DeepWater())
++        {
++            return "Ar, the water's too shallow here!";
++        }
++
++        StartStep();
++        _depthGoal++;
++        _forceSend = true;
++        return "Aye, diving!";
++    }
++
++    /// <summary>"Surface": all the way up.</summary>
++    public string Surface()
++    {
++        if (Airborne)
++        {
++            _goalZ = Math.Min(_goalZ, MordhuoBoats.Config.WaterZ);
++            return "Aye, down to the water!";
++        }
++
++        if (Landed)
++        {
++            return "Ar, we're aground, sir.";
++        }
++
++        if (!Submerged)
++        {
++            return "Ar, we're on the surface already.";
++        }
++
++        if (_depthGoal > 0)
++        {
++            StartStep();
++            _depthGoal = 0;
++        }
++
++        _forceSend = true;
++        return "Aye, surfacing!";
++    }
++
++    /// <summary>"Periscope depth": from the surface or from deep, to the level between.</summary>
++    public string PeriscopeDepth()
++    {
++        if (Airborne || Landed)
++        {
++            return "Ar, we're not afloat!";
++        }
++
++        if (Incapacitated)
++        {
++            return "Ar, she's crippled! She'll not dive.";
++        }
++
++        if (_depthGoal == 1)
++        {
++            return "Ar, we're at periscope depth already!";
++        }
++
++        if (_depthGoal == 0 && !DeepWater())
++        {
++            return "Ar, the water's too shallow here!";
++        }
++
++        StartStep();
++        _depthGoal = 1;
++        _forceSend = true;
++        return "Aye, periscope depth.";
++    }
++
++    /// <summary>"Ascend" under the water: a level up (deep to periscope depth, periscope depth to the surface).</summary>
++    public string Rise()
++    {
++        StartStep();
++        _depthGoal = Math.Max(0, _depthGoal - 1);
++        _forceSend = true;
++        return _depthGoal == 0 ? "Aye, surfacing!" : "Aye, up to periscope depth.";
++    }
++
++    /// <summary>"Lower periscope" / "raise periscope": at periscope depth only; the tillerman says why not otherwise.</summary>
++    public string Periscope(bool raise)
++    {
++        if (_depth == 0 && _depthGoal == 0)
++        {
++            return Airborne || Landed ? "Ar, we've no use for a periscope up here!" : "Ar, we're on the surface, sir. There's no periscope to work!";
++        }
++
++        if (_depth != 1 || _depthGoal != 1)
++        {
++            return _depth > 1 || _depthGoal > 1 ? "Ar, we're too deep for the periscope!" : "Ar, let her settle first!";
++        }
++
++        if (raise == !_periscopeLowered)
++        {
++            return raise ? "Ar, the periscope is raised already!" : "Ar, the periscope is lowered already!";
++        }
++
++        _periscopeLowered = !raise;
++
++        if (raise)
++        {
++            MakePeriscope();
++            return "Aye, periscope raised.";
++        }
++
++        RemovePeriscope();
++        return "Aye, periscope lowered.";
++    }
++
++    // The clock of a step starts when a boat that has settled is asked to move.
++    private void StartStep()
++    {
++        if (_depth == _depthGoal)
++        {
++            _depthAt = Core.TickCount + MordhuoBoats.Config.LevelMs;
++        }
++    }
++
++    /// <summary>A torpedo at periscope depth: up at once, as far as it goes.</summary>
++    public void ForceUp(string say)
++    {
++        if (_depthGoal > 0 || _depth > 0)
++        {
++            StartStep();
++            _depthGoal = 0;
++            _forceSend = true;
++            _boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x22, false, say);
++        }
++    }
++
++    /// <summary>Crippled (BOATS.md item 16): off the sky and off the deep, to lie on the surface.</summary>
++    public void Crippled()
++    {
++        ForceUp("Ar, she's crippled! Blowing the tanks!");
++
++        if (Airborne)
++        {
++            _goalZ = Math.Min(_goalZ, MordhuoBoats.Config.WaterZ);
++        }
++    }
++
++    // Every tick: the next level when its time has come; the boat shown or hidden as that stands.
++    private void DepthStep()
++    {
++        if (_depth != _depthGoal && Core.TickCount - _depthAt >= 0)
++        {
++            _depth += _depthGoal > _depth ? 1 : -1;
++            _depthAt = Core.TickCount + MordhuoBoats.Config.LevelMs;
++            _forceSend = true;
++
++            // A lowered periscope stays lowered until it is raised or the boat surfaces (the Captain: so as not to reveal
++            // the boat's position).
++            if (_depth == 0)
++            {
++                _periscopeLowered = false;
++            }
++
++            if (_depth == 1)
++            {
++                MakePeriscope();
++            }
++            else
++            {
++                RemovePeriscope();
++            }
++        }
++
++        UpdateHidden();
++    }
++
++    // Every tile of the footprint open ocean with nothing standing in it: deep enough to go under in.
++    private bool DeepWater()
++    {
++        var boat = _boat;
++        var comps = boat.Components;
++
++        for (var x = 0; x < comps.Width; x++)
++        {
++            for (var y = 0; y < comps.Height; y++)
++            {
++                if (comps.Tiles[x][y].Length == 0)
++                {
++                    continue;
++                }
++
++                if (!OpenOcean(boat.Map, boat.X + comps.Min.X + x, boat.Y + comps.Min.Y + y))
++                {
++                    return false;
++                }
++            }
++        }
++
++        return true;
++    }
++
++    /// <summary>Open ocean at a tile: water land, no statics on it (a harbour's floor and piers are statics).</summary>
++    public static bool OpenOcean(Map map, int x, int y)
++    {
++        var land = map.Tiles.GetLandTile(x, y);
++
++        if (!(land.ID is >= 168 and <= 171 or >= 310 and <= 311))
++        {
++            return false;
++        }
++
++        foreach (var _ in map.Tiles.GetStaticTiles(x, y))
++        {
++            return false;
++        }
++
++        return true;
++    }
++
++    /// <summary>Whether a whole footprint, the keel at p, lies over open ocean (for a submerged boat moving).</summary>
++    public bool FitsDeep(Point3D p, int itemID)
++    {
++        var comps = MultiData.GetComponents(itemID);
++
++        for (var x = 0; x < comps.Width; x++)
++        {
++            for (var y = 0; y < comps.Height; y++)
++            {
++                if (comps.Tiles[x][y].Length != 0 && !OpenOcean(_boat.Map, p.X + comps.Min.X + x, p.Y + comps.Min.Y + y))
++                {
++                    return false;
++                }
++            }
++        }
++
++        return true;
++    }
++
++    private void MakePeriscope()
++    {
++        RemovePeriscope();
++        var boat = _boat;
++
++        if (_periscopeLowered || boat.Map == null || boat.Map == Map.Internal)
++        {
++            return;
++        }
++
++        _pole = new PeriscopePart(0x1F3);
++        _pole.MoveToWorld(new Point3D(boat.X, boat.Y, boat.Z), boat.Map);
++        _glass = new PeriscopePart(GlassID());
++        _glass.MoveToWorld(new Point3D(boat.X, boat.Y, boat.Z + TileData.ItemTable[0x1F3].CalcHeight), boat.Map);
++    }
++
++    // The spyglass is drawn turned by the client so that its wide end faces the bow (MordhuoBoats.GlassAngle), whichever way the
++    // boat faces: only two arts exist, both along a diagonal, so a turn is the only way to point it along all four headings.
++    private static int GlassID() => 0x14F5;
++
++    private void RemovePeriscope()
++    {
++        if (_pole is { Deleted: false })
++        {
++            _pole.Delete();
++        }
++
++        if (_glass is { Deleted: false })
++        {
++            _glass.Delete();
++        }
++
++        _pole = _glass = null;
++    }
++
++    /// <summary>The boat is gone (sunk, deleted): its periscope and its hiding with it.</summary>
++    public void Dispose()
++    {
++        RemovePeriscope();
++
++        foreach (var e in _hiddenNow)
++        {
++            MordhuoBoats.Unhide(e);
++        }
++
++        _hiddenNow.Clear();
++    }
++
++    // What is hidden from those not aboard: the boat, its parts, and all that is on its deck; not the periscope.
++    // Those who lose sight of something are told it is gone; those who regain it are shown it.
++    private void UpdateHidden()
++    {
++        var boat = _boat;
++
++        if (!Hidden && _hiddenNow.Count == 0)
++        {
++            return;
++        }
++
++        var map = boat.Map;
++
++        if (map == null || map == Map.Internal)
++        {
++            return;
++        }
++
++        var want = new HashSet<IEntity>();
++
++        if (Hidden)
++        {
++            want.Add(boat);
++
++            foreach (var e in boat.GetMovingEntities(true))
++            {
++                if (e != _pole && e != _glass)
++                {
++                    want.Add(e);
++                }
++            }
++        }
++
++        _scratch.Clear();
++
++        foreach (var e in want)
++        {
++            if (_hiddenNow.Add(e))
++            {
++                MordhuoBoats.Hide(e, boat);
++                _scratch.Add(e);
++            }
++        }
++
++        foreach (var e in _scratch)
++        {
++            Tell(e, false);
++        }
++
++        _scratch.Clear();
++
++        foreach (var e in _hiddenNow)
++        {
++            if (!want.Contains(e))
++            {
++                _scratch.Add(e);
++            }
++        }
++
++        foreach (var e in _scratch)
++        {
++            _hiddenNow.Remove(e);
++            MordhuoBoats.Unhide(e);
++            Tell(e, true);
++        }
++
++        _scratch.Clear();
++    }
++
++    // Everyone in range hears of the change: gone to those who can no longer see it, there to those who now can.
++    private void Tell(IEntity e, bool shown)
++    {
++        var boat = _boat;
++
++        foreach (var ns in boat.Map.GetClientsInRange(boat.Location, boat.GetMaxUpdateRange()))
++        {
++            var viewer = ns.Mobile;
++
++            if (viewer == null)
++            {
++                continue;
++            }
++
++            var sees = viewer.CanSee(e);
++
++            if (!shown && !sees)
++            {
++                ns.SendRemoveEntity(e.Serial);
++            }
++            else if (shown && sees)
++            {
++                if (e is Item item)
++                {
++                    item.SendInfoTo(ns);
++                }
++                else if (e is Mobile mobile && mobile != viewer)
++                {
++                    ns.SendMobileIncoming(viewer, mobile);
++                }
++            }
++        }
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/Boats/BoatController.Flight.cs b/Projects/UOContent/Mordhuo/Boats/BoatController.Flight.cs
+new file mode 100644
+index 000000000..51efe1841
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Boats/BoatController.Flight.cs
+@@ -0,0 +1,343 @@
++using System;
++using Server.Multis;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A boat's altitude (BOATS.md B5). Levels stand LevelZ apart above the sea (WaterZ); "take off", "ascend" and
++///     "climb" go up a level, "descend" down one, at LevelMs a level. The multi and everything aboard move one Z at a
++///     time (BaseBoat.Teleport), so clients see it rise; clients draw each step as the server sends it.
++/// </summary>
++public sealed partial class BoatController
++{
++    // Players aboard while it flies, to see who goes over the side (the plank drop, BOATS.md item 18).
++    private readonly System.Collections.Generic.HashSet<Mobile> _riders = new();
++    private readonly System.Collections.Generic.HashSet<Mobile> _ridersNow = new();
++    private readonly System.Collections.Generic.List<Mobile> _left = new();
++
++    private int _goalZ;
++    private long _zAt;
++    private long _blockedSaid;
++
++    /// <summary>Off the water: it fits against what rises into its hull rather than against the sea (BaseBoat.CanFit).</summary>
++    public bool Airborne { get; private set; }
++
++    /// <summary>Come down on land: it sits where it is until it takes off again, and goes nowhere.</summary>
++    public bool Landed { get; private set; }
++
++    // A flight is not saved, but the boat's Z is: a controller made for a boat standing above the sea (after a restart)
++    // takes it to be hovering, or aground if there is nothing below it to sink into.
++    private void InferAltitude()
++    {
++        var boat = _boat;
++
++        if (boat.Z <= MordhuoBoats.Config.WaterZ || boat.Map == null || boat.Map == Map.Internal)
++        {
++            return;
++        }
++
++        _goalZ = boat.Z;
++
++        if (FitsAir(new Point3D(boat.X, boat.Y, boat.Z - 1), boat.Map, boat.ItemID))
++        {
++            Airborne = true;
++        }
++        else
++        {
++            Landed = true;
++        }
++    }
++
++    private static int Level(int z) => z - MordhuoBoats.Config.WaterZ;
++
++    /// <summary>"Take off" (only from the ground or the water), "ascend" or "climb": up a level. The tillerman's answer.</summary>
++    public string Up(bool takeOffOnly)
++    {
++        var cfg = MordhuoBoats.Config;
++
++        if (Incapacitated)
++        {
++            return "Ar, she's crippled! She'll not lift.";
++        }
++
++        if (Submerged)
++        {
++            return takeOffOnly ? "Ar, we can't take off while we're under!" : Rise();
++        }
++
++        if (takeOffOnly && Airborne)
++        {
++            return "Ar, we're in the air already!";
++        }
++
++        // Counted from the goal, so orders given while rising add up.
++        var from = Airborne || Landed ? _goalZ : _boat.Z;
++        var levels = Math.Max(0, Level(from)) / cfg.LevelZ + 1;
++
++        if (levels > cfg.MaxLevels)
++        {
++            return "Ar, we can climb no higher!";
++        }
++
++        _goalZ = cfg.WaterZ + levels * cfg.LevelZ;
++        Airborne = true;
++        Landed = false;
++        _zAt = Core.TickCount;
++        return "Aye, up we go!";
++    }
++
++    /// <summary>"Descend": down a level; from the lowest, onto the water, or onto land.</summary>
++    public string Down()
++    {
++        var cfg = MordhuoBoats.Config;
++
++        if (Submerged)
++        {
++            return Dive();
++        }
++
++        if (!Airborne)
++        {
++            return Landed ? "Ar, we're aground already." : "Ar, we're afloat already.";
++        }
++
++        var levels = (Level(_goalZ) - 1) / cfg.LevelZ;
++        _goalZ = cfg.WaterZ + Math.Max(0, levels) * cfg.LevelZ;
++        _zAt = Core.TickCount;
++        return "Aye, down we go.";
++    }
++
++    /// <summary>Each tick while airborne: who is aboard, and what becomes of those who walk off.</summary>
++    private void TrackRiders()
++    {
++        var boat = _boat;
++
++        if (!Airborne || boat.Map == null)
++        {
++            _riders.Clear();
++            return;
++        }
++
++        _ridersNow.Clear();
++
++        foreach (var e in boat.GetMovingEntities())
++        {
++            if (e is Mobile { Player: true, NetState: not null, Alive: true } m)
++            {
++                _ridersNow.Add(m);
++                _riders.Add(m);
++            }
++        }
++
++        _left.Clear();
++
++        foreach (var m in _riders)
++        {
++            if (_ridersNow.Contains(m))
++            {
++                continue;
++            }
++
++            // On the plank, level with the deck and beside it, still counts as aboard.
++            var onPlank = !m.Deleted && m.Map == boat.Map && m.Z >= boat.Z - 2 && m.InRange(boat.Location, 12);
++
++            if (!onPlank)
++            {
++                _left.Add(m);
++            }
++        }
++
++        foreach (var m in _left)
++        {
++            _riders.Remove(m);
++
++            if (!m.Deleted && m.Alive && m.Map == boat.Map && boat.Z - m.Z >= 5)
++            {
++                Fell(m);
++            }
++        }
++    }
++
++    // Over the side: onto another boat's deck, nothing; into the sea, the end in 2 s; onto land, a fixed FallDamage
++    // (Captain, 2026-11-01), none if the boat was at its lowest level.
++    private void Fell(Mobile m)
++    {
++        var boat = _boat;
++        var cfg = MordhuoBoats.Config;
++        var other = BaseBoat.FindBoatAt(m.Location, m.Map);
++
++        if (other != null && other != boat)
++        {
++            return;
++        }
++
++        if (MordhuoTorpedoes.WaterAt(m.Map, m.X, m.Y, cfg.WaterZ))
++        {
++            m.SendMessage("You fall into the sea!");
++            Timer.StartTimer(TimeSpan.FromSeconds(2), () =>
++            {
++                if (m.Alive && !m.Deleted && BaseBoat.FindBoatAt(m.Location, m.Map) == null &&
++                    MordhuoTorpedoes.WaterAt(m.Map, m.X, m.Y, cfg.WaterZ))
++                {
++                    m.Kill();
++
++                    // The corpse floats where it fell; the ghost is carried to the nearest shore (Captain, 2026-11-03).
++                    Timer.StartTimer(TimeSpan.FromMilliseconds(250), () =>
++                    {
++                        if (!m.Alive && !m.Deleted && m.Map != null && MordhuoBoats.NearestLand(m.Map, m.Location, out var shore))
++                        {
++                            m.MoveToWorld(shore, m.Map);
++                            m.SendMessage("Your spirit is drawn to the nearest shore.");
++                        }
++                    });
++                }
++            });
++            return;
++        }
++
++        if (boat.Z - cfg.WaterZ <= cfg.LevelZ)
++        {
++            return;
++        }
++
++        m.SendMessage("You land hard!");
++        m.Damage((int)Math.Ceiling(cfg.FallDamage));
++    }
++
++    // One Z a step toward the goal, LevelMs/LevelZ apart. Rising into something, or sinking onto it, stops there:
++    // sinking, that is a landing.
++    private void FlightStep()
++    {
++        if (!Airborne)
++        {
++            return;
++        }
++
++        var boat = _boat;
++        var cfg = MordhuoBoats.Config;
++
++        if (boat.Z == _goalZ)
++        {
++            if (boat.Z <= cfg.WaterZ)
++            {
++                Airborne = false;
++            }
++
++            return;
++        }
++
++        if (Core.TickCount - _zAt < 0)
++        {
++            return;
++        }
++
++        _zAt = Core.TickCount + Math.Max(10, cfg.LevelMs / cfg.LevelZ);
++        var dz = boat.Z < _goalZ ? 1 : -1;
++
++        if (boat.CanFit(new Point3D(boat.X, boat.Y, boat.Z + dz), boat.Map, boat.ItemID))
++        {
++            boat.Teleport(0, 0, dz);
++            _forceSend = true;
++            return;
++        }
++
++        _goalZ = boat.Z;
++
++        if (dz < 0)
++        {
++            Airborne = false;
++            Landed = true;
++            _state.Speed = 0;
++            boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Aye, we're down.");
++        }
++        else if (Core.TickCount - _blockedSaid >= 5000)
++        {
++            _blockedSaid = Core.TickCount;
++            boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Ar, something's in our way above!");
++        }
++    }
++
++    /// <summary>
++    ///     Whether the hull, with its keel at p.Z, clears the land and every static under its footprint: nothing may stand
++    ///     above the keel and below the deck's top (HullTopZ), the sea's own surface aside. Its own tiles count too (it
++    ///     must not sink into the ground), by the statics alone, as its own parts stand there.
++    /// </summary>
++    public bool FitsAir(Point3D p, Map map, int itemID)
++    {
++        var cfg = MordhuoBoats.Config;
++        var comps = MultiData.GetComponents(itemID);
++        var boat = _boat;
++
++        for (var x = 0; x < comps.Width; x++)
++        {
++            for (var y = 0; y < comps.Height; y++)
++            {
++                if (comps.Tiles[x][y].Length == 0)
++                {
++                    continue;
++                }
++
++                var tx = p.X + comps.Min.X + x;
++                var ty = p.Y + comps.Min.Y + y;
++                var land = map.Tiles.GetLandTile(tx, ty);
++                var seaLand = land.ID is >= 168 and <= 171 or >= 310 and <= 311;
++                int top;
++
++                if (seaLand)
++                {
++                    top = cfg.WaterZ;
++                }
++                else
++                {
++                    map.GetAverageZ(tx, ty, out _, out _, out top);
++                }
++
++                if (top > p.Z)
++                {
++                    return false;
++                }
++
++                if (boat.Contains(tx, ty))
++                {
++                    foreach (var tile in map.Tiles.GetStaticTiles(tx, ty))
++                    {
++                        if (Blocks(tile.ID, tile.Z, p.Z, cfg))
++                        {
++                            return false;
++                        }
++                    }
++                }
++                else
++                {
++                    foreach (var tile in map.Tiles.GetStaticAndMultiTiles(tx, ty))
++                    {
++                        if (Blocks(tile.ID, tile.Z, p.Z, cfg))
++                        {
++                            return false;
++                        }
++                    }
++                }
++            }
++        }
++
++        return true;
++    }
++
++    private static bool Blocks(int id, int z, int keel, BoatsConfig cfg)
++    {
++        // The sea's own statics (harbour water) are what it flies over.
++        if (id is >= 0x1796 and <= 0x17B2)
++        {
++            return false;
++        }
++
++        var data = TileData.ItemTable[id & TileData.MaxItemValue];
++
++        if (!data.Impassable && !data.Surface)
++        {
++            return false;
++        }
++
++        return z + data.CalcHeight > keel && z < keel + cfg.HullTopZ;
++    }
++}
 diff --git a/Projects/UOContent/Mordhuo/Boats/BoatController.cs b/Projects/UOContent/Mordhuo/Boats/BoatController.cs
 new file mode 100644
-index 000000000..9961f111b
+index 000000000..3543ff0f7
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Boats/BoatController.cs
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,430 @@
 +using System;
 +using System.Buffers;
 +using Mordhuo.Sim;
@@ -77783,7 +78609,7 @@ index 000000000..9961f111b
 +///     as the heading passes a quarter's boundary it is turned (BaseBoat.SetFacing). Clients draw it at the exact
 +///     point (Protocol.BoatState).
 +/// </summary>
-+public sealed class BoatController
++public sealed partial class BoatController
 +{
 +    private readonly BaseBoat _boat;
 +    private BoatState _state;
@@ -77804,6 +78630,7 @@ index 000000000..9961f111b
 +        _turnRetryAt = Core.TickCount;
 +        _outOfCoalSaid = Core.TickCount - 5000;
 +        _facing = (int)boat.Facing & 6;
++        InferAltitude();
 +        _state = new BoatState
 +        {
 +            X = Fixed.TileCenter(boat.X),
@@ -77923,6 +78750,10 @@ index 000000000..9961f111b
 +            _forceSend = true;
 +        }
 +
++        FlightStep();
++        TrackRiders();
++        DepthStep();
++
 +        var input = default(MovementInput);
 +
 +        if (Captain != null && MordhuoMovement.TryGetController(Captain, out var c))
@@ -77933,6 +78764,14 @@ index 000000000..9961f111b
 +        if (boat.Anchored)
 +        {
 +            input = default;
++            _state.Speed = 0;
++        }
++
++        // Aground on land it goes nowhere until it takes off again.
++        if (Landed)
++        {
++            input = default;
++            _orderDir = -1;
 +            _state.Speed = 0;
 +        }
 +
@@ -77949,7 +78788,7 @@ index 000000000..9961f111b
 +        if (Captain == null && _orderDir >= 0 && !boat.Anchored)
 +        {
 +            // An order: up to its speed along its way, the heading kept on the facing.
-+            var p = MordhuoBoats.Params;
++            var p = Handling;
 +            var want = _orderFast ? p.TopSpeed : p.TopSpeed / 2;
 +            _state.Speed = _state.Speed < want ? Math.Min(want, _state.Speed + p.Accel) : Math.Max(want, _state.Speed - p.Brake);
 +            _state.Heading = _facing * (Fixed.FullTurn / 8);
@@ -77957,7 +78796,7 @@ index 000000000..9961f111b
 +        }
 +        else
 +        {
-+            BoatSim.Steer(ref _state, input, MordhuoBoats.Params);
++            BoatSim.Steer(ref _state, input, Handling);
 +            Turn();
 +            moveAngle = _state.Heading;
 +        }
@@ -78024,7 +78863,9 @@ index 000000000..9961f111b
 +
 +        var boat = _boat;
 +
-+        if (!boat.CanFit(new Point3D(boat.X + sx, boat.Y + sy, boat.Z), boat.Map, boat.ItemID))
++        var ahead = new Point3D(boat.X + sx, boat.Y + sy, boat.Z);
++
++        if (!boat.CanFit(ahead, boat.Map, boat.ItemID) || _depth > 0 && !FitsDeep(ahead, boat.ItemID))
 +        {
 +            // Into a shore, a pier, another boat: it just stops (Captain, 2026-11-01: "just halts progression, no
 +            // damage"), at the edge of its tile.
@@ -78148,7 +78989,7 @@ index 000000000..9961f111b
 +        writer.Write((sbyte)boat.Z);
 +        writer.Write((ushort)boat.X);
 +        writer.Write((ushort)boat.Y);
-+        writer.Write((byte)(Captain != null ? Protocol.BoatCaptained : 0));
++        writer.Write((byte)((Captain != null ? Protocol.BoatCaptained : 0) | _depthGoal << Protocol.BoatDepthShift));
 +        writer.Write((byte)n);
 +
 +        for (var i = 0; i < n; i++)
@@ -78282,10 +79123,10 @@ index 000000000..9830d54f9
 +}
 diff --git a/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
 new file mode 100644
-index 000000000..74fc5f497
+index 000000000..241bc1bb9
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
-@@ -0,0 +1,693 @@
+@@ -0,0 +1,1077 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -78355,6 +79196,33 @@ index 000000000..74fc5f497
 +    public int RepairGold { get; set; } = 1000;
 +
 +    public int RepairMs { get; set; } = 60000;
++
++    /// <summary>A torpedo's speed (Captain, 2026-11-01: faster than any boat, so none overtakes its own).</summary>
++    public double TorpedoSpeedTilesPerSecond { get; set; } = 3.0;
++
++    /// <summary>Tiles a torpedo runs before it fades away.</summary>
++    public int TorpedoRangeTiles { get; set; } = 40;
++
++    /// <summary>One torpedo's damage to a hull: a GM Energy Bolt's average against a player with no Magic Resist.</summary>
++    public int TorpedoDamage { get; set; } = 156;
++
++    /// <summary>Torpedoes one boat may have in the water at once.</summary>
++    public int MaxTorpedoesInWater { get; set; } = 2;
++
++    /// <summary>The Z the sea sits at, where a boat floats and the first level of the sky counts from.</summary>
++    public int WaterZ { get; set; } = -5;
++
++    /// <summary>One storey of altitude (Captain, 2026-11-01): a wall's height.</summary>
++    public int LevelZ { get; set; } = 20;
++
++    /// <summary>Levels of sky above the water: the top keeps the boat under the Z ceiling of 127.</summary>
++    public int MaxLevels { get; set; } = 6;
++
++    /// <summary>A fall onto land costs this many hits (Captain, 2026-11-03: 75% less than the 50 first set); rounded up.</summary>
++    public double FallDamage { get; set; } = 12.5;
++
++    /// <summary>Time to rise or sink one level (Captain, 2026-11-01: 3 s a step).</summary>
++    public int LevelMs { get; set; } = 3000;
 +}
 +
 +/// <summary>
@@ -78378,6 +79246,9 @@ index 000000000..74fc5f497
 +
 +    /// <summary>The handling, per tick, on the water (BoatSim).</summary>
 +    public static BoatParams Params { get; private set; }
++
++    /// <summary>The same handling at the submerged top speed (Captain, 2026-11-01: 1 tile/s).</summary>
++    public static BoatParams SubParams { get; private set; }
 +
 +    // The tick rate Params was worked out for: boats.json is read before the movement tick rate is set
 +    // (MordhuoMovement.Configure), so Params is worked out again once the rate is known.
@@ -78429,6 +79300,138 @@ index 000000000..74fc5f497
 +        Apply(File.Exists(path) ? JsonConfig.Deserialize<BoatsConfig>(path) ?? new BoatsConfig() : new BoatsConfig(), false);
 +        CommandSystem.Register("NewBoats", AccessLevel.GameMaster, NewBoats_OnCommand);
 +        EventSink.Speech += OnSpeech;
++        EventSink.Logout += OnLogout;
++        EventSink.Connected += OnConnected;
++        EventSink.ServerStarted += FindOfflineRiders;
++    }
++
++    // ------------------------------------------------------------------ players logged out aboard
++
++    // A player who logs out is taken off the map and kept at a fixed LogoutLocation: a point, not "the boat". A boat that
++    // then moves (another character at the helm, a flight) left them behind, and they logged in miles away, over the
++    // sea or in the air (Captain, 2026-11-03). So those logged out on a deck have that point carried with the deck.
++    private static readonly HashSet<Mobile> _offline = new();
++    private static readonly HashSet<Mobile> _doomed = new();
++    private static readonly List<Mobile> _gone = new();
++
++    private static void OnLogout(Mobile m)
++    {
++        if (m.Player && m.Map != null && m.Map != Map.Internal && OnDeck(m.Location, m.Map) != null)
++        {
++            _offline.Add(m);
++        }
++    }
++
++    private static void OnConnected(Mobile m)
++    {
++        _offline.Remove(m);
++
++        if (_doomed.Remove(m))
++        {
++            Timer.StartTimer(TimeSpan.FromSeconds(2), () =>
++            {
++                if (m.Alive && !m.Deleted && m.NetState != null)
++                {
++                    m.SendMessage("Your ship went down while you were away.");
++                    m.Kill();
++                }
++            });
++        }
++    }
++
++    // After a restart the registry is rebuilt, once, from those already logged out on a boat's deck.
++    private static void FindOfflineRiders()
++    {
++        foreach (var m in World.Mobiles.Values)
++        {
++            if (m.Player && m.Map == Map.Internal && m.LogoutMap != null && OnDeck(m.LogoutLocation, m.LogoutMap) != null)
++            {
++                _offline.Add(m);
++            }
++        }
++    }
++
++    // The boat whose deck this point is on: inside its footprint, at the deck's height or above.
++    private static BaseBoat OnDeck(Point3D p, Map map)
++    {
++        var boat = BaseBoat.FindBoatAt(p, map);
++        return boat != null && p.Z >= boat.Z - 2 ? boat : null;
++    }
++
++    /// <summary>The deck moves (BaseBoat.Teleport, before it does): those logged out on it go with it.</summary>
++    public static void CarryOffline(BaseBoat boat, int dx, int dy, int dz)
++    {
++        if (_offline.Count == 0)
++        {
++            return;
++        }
++
++        foreach (var m in _offline)
++        {
++            if (Aboard(boat, m))
++            {
++                var p = m.LogoutLocation;
++                m.LogoutLocation = new Point3D(p.X + dx, p.Y + dy, p.Z + dz);
++            }
++        }
++
++        Sweep();
++    }
++
++    /// <summary>The deck turns (BaseBoat.SetFacing, before it does): so do those logged out on it, about the boat.</summary>
++    public static void RotateOffline(BaseBoat boat, int quarters)
++    {
++        if (_offline.Count == 0 || quarters == 0)
++        {
++            return;
++        }
++
++        foreach (var m in _offline)
++        {
++            if (Aboard(boat, m))
++            {
++                m.LogoutLocation = boat.Rotate(m.LogoutLocation, quarters);
++            }
++        }
++
++        Sweep();
++    }
++
++    private static bool Aboard(BaseBoat boat, Mobile m)
++    {
++        if (m.Map != Map.Internal || m.LogoutMap != boat.Map)
++        {
++            _gone.Add(m);
++            return false;
++        }
++
++        var p = m.LogoutLocation;
++        return boat.Contains(p.X, p.Y) && p.Z >= boat.Z - 2;
++    }
++
++    private static void Sweep()
++    {
++        foreach (var m in _gone)
++        {
++            _offline.Remove(m);
++        }
++
++        _gone.Clear();
++    }
++
++    // The boat goes down: those logged out aboard go with it, and learn it when they come back.
++    private static void DoomOffline(BaseBoat boat)
++    {
++        foreach (var m in _offline)
++        {
++            if (Aboard(boat, m))
++            {
++                _doomed.Add(m);
++                m.LogoutLocation = new Point3D(m.LogoutLocation.X, m.LogoutLocation.Y, Config.WaterZ);
++            }
++        }
++
++        Sweep();
 +    }
 +
 +    private static string FullPath => Path.Combine(Core.BaseDirectory, ConfigPath);
@@ -78440,6 +79443,7 @@ index 000000000..74fc5f497
 +        var was = Config.Enabled;
 +        Config = config;
 +        Params = BoatParams.ForTicks(config.TopSpeedTilesPerSecond, config.AccelTilesPerSecond2, config.BrakeTilesPerSecond2, config.TurnCircleMs);
++        SubParams = BoatParams.ForTicks(config.SubmergedTopSpeedTilesPerSecond, config.AccelTilesPerSecond2, config.BrakeTilesPerSecond2, config.TurnCircleMs);
 +        _paramsHz = Fixed.TicksPerSecond;
 +        QuarterHysteresis = (int)(config.QuarterHysteresisDegrees * Fixed.FullTurn / 360);
 +        JsonConfig.Serialize(FullPath, config);
@@ -78484,6 +79488,7 @@ index 000000000..74fc5f497
 +        {
 +            var c0 = Config;
 +            Params = BoatParams.ForTicks(c0.TopSpeedTilesPerSecond, c0.AccelTilesPerSecond2, c0.BrakeTilesPerSecond2, c0.TurnCircleMs);
++            SubParams = BoatParams.ForTicks(c0.SubmergedTopSpeedTilesPerSecond, c0.AccelTilesPerSecond2, c0.BrakeTilesPerSecond2, c0.TurnCircleMs);
 +            _paramsHz = Fixed.TicksPerSecond;
 +        }
 +
@@ -78491,6 +79496,8 @@ index 000000000..74fc5f497
 +        {
 +            FindBoatsNearPlayers();
 +        }
++
++        MordhuoTorpedoes.Tick();
 +
 +        if (_boats.Count == 0)
 +        {
@@ -78502,6 +79509,7 @@ index 000000000..74fc5f497
 +            if (boat.Deleted || boat.Map == null || boat.Map == Map.Internal)
 +            {
 +                c.ReleaseBridge();
++                c.Dispose();
 +                _ended.Add(boat);
 +                continue;
 +            }
@@ -78575,6 +79583,197 @@ index 000000000..74fc5f497
 +        c.StartRepair(() => boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Repairs done! She's sound again."));
 +    }
 +
++    // "Take off", "ascend", "climb" (a level up) and "descend" (a level down), by whoever may command the boat.
++    private static void FlightOrder(Mobile m, string text)
++    {
++        if (!Enabled || !m.Alive)
++        {
++            return;
++        }
++
++        var boat = BaseBoat.FindBoatAt(m.Location, m.Map);
++
++        if (boat?.TillerMan == null || !boat.CanCommand(m))
++        {
++            return;
++        }
++
++        var c = ControllerFor(boat);
++        var say = text switch
++        {
++            "descend" => c.Down(),
++            "dive" => c.Dive(),
++            "surface" => c.Surface(),
++            "periscope depth" => c.PeriscopeDepth(),
++            "lower periscope" => c.Periscope(false),
++            "raise periscope" => c.Periscope(true),
++            _ => c.Up(text == "take off")
++        };
++        boat.TillerMan.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, say);
++    }
++
++    /// <summary>For BaseBoat.CanFit: an airborne boat is fitted against what stands up into its hull, not against the sea.</summary>
++    public static bool TryAirFit(BaseBoat boat, Point3D p, Map map, int itemID, out bool fits)
++    {
++        fits = false;
++
++        if (!Enabled || !_boats.TryGetValue(boat, out var c) || !c.Airborne)
++        {
++            return false;
++        }
++
++        fits = c.FitsAir(p, map, itemID);
++        return true;
++    }
++
++    private static readonly int[] DirX = { 0, 1, 1, 1, 0, -1, -1, -1 };
++    private static readonly int[] DirY = { -1, -1, 0, 1, 1, 1, 0, -1 };
++
++    /// <summary>
++    ///     The plank drop (BOATS.md item 18): a step off a flying boat's deck or plank onto open sea, which UO's walk rules
++    ///     refuse. The mobile lands at the sea's level; BoatController.Flight sees what the fall costs.
++    /// </summary>
++    public static bool AirDrop(Mobile m, int dir, out int newZ)
++    {
++        newZ = Config.WaterZ;
++
++        if (!Enabled || m.Map == null || m.Map == Map.Internal || m.Z <= Config.WaterZ + 2)
++        {
++            return false;
++        }
++
++        var x = m.X + DirX[dir & 7];
++        var y = m.Y + DirY[dir & 7];
++
++        foreach (var (boat, c) in _boats)
++        {
++            if (!c.Airborne || boat.Map != m.Map || boat.Deleted || m.Z < boat.Z - 2 || m.Z > boat.Z + 30)
++            {
++                continue;
++            }
++
++            var mcl = boat.Components;
++
++            if (m.X < boat.X + mcl.Min.X - 2 || m.X > boat.X + mcl.Min.X + mcl.Width + 1 ||
++                m.Y < boat.Y + mcl.Min.Y - 2 || m.Y > boat.Y + mcl.Min.Y + mcl.Height + 1)
++            {
++                continue;
++            }
++
++            if (!boat.Contains(x, y) && MordhuoTorpedoes.WaterAt(m.Map, x, y, Config.WaterZ))
++            {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
++    /// <summary>
++    ///     The nearest dry ground a person can stand on, by rings outward from a point (to 150 tiles): where a ghost is
++    ///     carried from the sea.
++    /// </summary>
++    public static bool NearestLand(Map map, Point3D from, out Point3D shore)
++    {
++        shore = from;
++
++        for (var r = 1; r <= 150; r++)
++        {
++            var best = int.MaxValue;
++
++            for (var dx = -r; dx <= r; dx++)
++            {
++                for (var dy = -r; dy <= r; dy++)
++                {
++                    if (Math.Abs(dx) != r && Math.Abs(dy) != r)
++                    {
++                        continue;
++                    }
++
++                    var x = from.X + dx;
++                    var y = from.Y + dy;
++
++                    if (x < 0 || y < 0 || x >= map.Width || y >= map.Height || dx * dx + dy * dy >= best ||
++                        MordhuoTorpedoes.WaterAt(map, x, y, Config.WaterZ))
++                    {
++                        continue;
++                    }
++
++                    var avg = map.GetAverageZ(x, y);
++
++                    if (map.CanSpawnMobile(x, y, avg - 5, avg + 20, false, false, out var z))
++                    {
++                        best = dx * dx + dy * dy;
++                        shore = new Point3D(x, y, z);
++                    }
++                }
++            }
++
++            if (best != int.MaxValue)
++            {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
++    /// <summary>The plank drop's step itself: faces the way, and puts the mobile on the sea's level one tile on.</summary>
++    public static bool AirStep(Mobile m, Direction d)
++    {
++        var dir = (int)d & 7;
++
++        if (!AirDrop(m, dir, out var z))
++        {
++            return false;
++        }
++
++        m.Direction = d;
++        m.Location = new Point3D(m.X + DirX[dir], m.Y + DirY[dir], z);
++        return true;
++    }
++
++    /// <summary>The plank can't be reached from the water: the boat is up in the air, or aground above the sea.</summary>
++    public static bool TooHigh(BaseBoat boat) => Enabled && (IsAirborne(boat) || boat.Z > Config.WaterZ + 2);
++
++    /// <summary>A torpedo hit a boat at periscope depth: it is forced to the surface (BOATS.md item 13).</summary>
++    public static void TorpedoSurfaces(BaseBoat boat)
++    {
++        if (!boat.Deleted && _boats.TryGetValue(boat, out var c) && c.Depth == 1)
++        {
++            c.ForceUp("Ar, we're hit! Blowing the tanks!");
++        }
++    }
++
++    /// <summary>In the air or under the water: it burns double coal (Captain, 2026-11-01).</summary>
++    public static bool IsCostly(BaseBoat boat) => _boats.TryGetValue(boat, out var c) && (c.Airborne || c.Submerged);
++
++    // ------------------------------------------------------------------ a boat under the water is hidden
++
++    private static readonly Dictionary<IEntity, BaseBoat> _hiddenBy = new();
++
++    internal static void Hide(IEntity e, BaseBoat boat) => _hiddenBy[e] = boat;
++
++    internal static void Unhide(IEntity e) => _hiddenBy.Remove(e);
++
++    /// <summary>
++    ///     A boat under the water, and all that is aboard it, is out of sight of everyone not aboard (BOATS.md item 6); staff
++    ///     see all. Called from PlayerMobile.CanSee.
++    /// </summary>
++    public static bool HiddenFrom(IEntity e, Mobile viewer)
++    {
++        if (_hiddenBy.Count == 0 || !_hiddenBy.TryGetValue(e, out var boat) || viewer.AccessLevel > AccessLevel.Player ||
++            e == viewer)
++        {
++            return false;
++        }
++
++        return !(viewer.Map == boat.Map && boat.Contains(viewer.X, viewer.Y) && viewer.Z >= boat.Z - 2);
++    }
++
++    /// <summary>Whether the boat is under way in the air (BOATS.md B5).</summary>
++    public static bool IsAirborne(BaseBoat boat) => _boats.TryGetValue(boat, out var c) && c.Airborne;
++
 +    // Every boat near a MORDHUO player gets a controller, captained or not: its state reaches clients, so it bobs, and
 +    // where it lies within its tile is kept from then on.
 +    private static readonly HashSet<Mobile> _players = new();
@@ -78617,6 +79816,17 @@ index 000000000..74fc5f497
 +        if (text is "repair" or "damage report")
 +        {
 +            HullOrder(m, text);
++            return;
++        }
++
++        if (text is "take off" or "ascend" or "climb" or "descend" or "dive" or "surface" or "periscope depth" or "lower periscope" or "raise periscope")
++        {
++            FlightOrder(m, text);
++            return;
++        }
++
++        if (text != null && MordhuoTorpedoes.OnSpeech(m, text, ControllerFor))
++        {
 +            return;
 +        }
 +
@@ -78689,7 +79899,13 @@ index 000000000..74fc5f497
 +    ///     The boat whose hull a projectile at (x, y) in tiles, z in world Z, would strike: inside its footprint and below
 +    ///     HullTopZ above it, and not the boat the shooter stands on. Null with New Boats off.
 +    /// </summary>
-+    public static BaseBoat HullAt(Map map, double x, double y, double z, Mobile shooter)
++    public static BaseBoat HullAt(Map map, double x, double y, double z, Mobile shooter) => HullAt(map, x, y, z, shooter, false);
++
++    /// <summary>
++    ///     HullAt for a torpedo: a boat at periscope depth is struck, a deep one is safe (Captain, 2026-11-01). Nothing
++    ///     else can hit a boat that is under.
++    /// </summary>
++    public static BaseBoat HullAt(Map map, double x, double y, double z, Mobile shooter, bool torpedo)
 +    {
 +        if (!Enabled || map == null || map == Map.Internal)
 +        {
@@ -78700,6 +79916,11 @@ index 000000000..74fc5f497
 +        var boat = BaseBoat.FindBoatAt(p, map);
 +
 +        if (boat == null || z > boat.Z + Config.HullTopZ || z < boat.Z - 5)
++        {
++            return null;
++        }
++
++        if (_boats.TryGetValue(boat, out var c) && c.Submerged && (!torpedo || c.Depth != 1))
 +        {
 +            return null;
 +        }
@@ -78807,6 +80028,7 @@ index 000000000..74fc5f497
 +        if (crippled)
 +        {
 +            c.ClearOrder();
++            c.Crippled();
 +            boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x22, false, "Ar, she's crippled! We'll not move till she's mended.");
 +        }
 +        else
@@ -78835,6 +80057,8 @@ index 000000000..74fc5f497
 +    {
 +        c.ReleaseBridge();
 +        c.StopRepair();
++        c.Dispose();
++        DoomOffline(boat);
 +        var map = boat.Map;
 +        var aboard = new List<IEntity>();
 +
@@ -78925,7 +80149,7 @@ index 000000000..74fc5f497
 +            return true;
 +        }
 +
-+        var need = tiles * Config.CoalPerTile;
++        var need = tiles * Config.CoalPerTile * (IsCostly(boat) ? 2 : 1);
 +        return boat.Hold.GetAmount(typeof(Coal)) >= need && boat.Hold.ConsumeTotal(typeof(Coal), need);
 +    }
 +
@@ -78937,11 +80161,12 @@ index 000000000..74fc5f497
 +            return tiles;
 +        }
 +
-+        var can = Math.Min(tiles, boat.Hold.GetAmount(typeof(Coal)) / Config.CoalPerTile);
++        var per = Config.CoalPerTile * (IsAirborne(boat) ? 2 : 1);
++        var can = Math.Min(tiles, boat.Hold.GetAmount(typeof(Coal)) / per);
 +
 +        if (can > 0)
 +        {
-+            boat.Hold.ConsumeTotal(typeof(Coal), can * Config.CoalPerTile);
++            boat.Hold.ConsumeTotal(typeof(Coal), can * per);
 +        }
 +
 +        return can;
@@ -78977,6 +80202,348 @@ index 000000000..74fc5f497
 +        }
 +
 +        e.Mobile.SendMessage($"New Boats are {(Enabled ? "on" : "off")}.");
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/Boats/MordhuoTorpedoes.cs b/Projects/UOContent/Mordhuo/Boats/MordhuoTorpedoes.cs
+new file mode 100644
+index 000000000..6cc427bda
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Boats/MordhuoTorpedoes.cs
+@@ -0,0 +1,336 @@
++using System;
++using System.Buffers;
++using System.Collections.Generic;
++using System.Text.RegularExpressions;
++using Mordhuo.Sim;
++using Server.Items;
++using Server.Multis;
++using Server.Network;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     New Boats torpedoes (BOATS.md B4): "fire tube 1" to "fire tube 4", "fire tubes 1 and 2". Tubes 1 and 2 fire from
++///     the bow, 3 and 4 from the stern; each takes a Torpedo from the hold. A torpedo runs straight along the waterline
++///     at TorpedoSpeedTilesPerSecond for TorpedoRangeTiles, stopped by land, and does TorpedoDamage to the first hull it
++///     meets. Drawn as a projectile (Protocol.Projectile) with the rolling pin's art.
++/// </summary>
++public static partial class MordhuoTorpedoes
++{
++    private const int FirstId = 0x40000000;
++
++    // Lateral offset of the two tubes of a pair from the keel line, and how far past the hull's end a torpedo starts.
++    private const double TubeSpreadTiles = 0.35;
++    private const double MuzzleTiles = 0.75;
++
++    private static uint _nextId = FirstId;
++    private static readonly List<Run> _runs = new();
++    private static readonly List<Run> _done = new();
++
++    [GeneratedRegex(@"^fire tubes? ([1-4])(?: and ([1-4]))?$")]
++    private static partial Regex FireRegex();
++
++    private sealed class Run
++    {
++        public uint Id;
++        public BaseBoat Source;
++        public Mobile Firer;
++        public Map Map;
++        public double X, Y, Dx, Dy;
++        public double OriginX, OriginY;
++        public int Z;
++        public int Ticks, MaxTicks;
++    }
++
++    /// <summary>True if this speech was a firing order (handled, whether or not anything fired).</summary>
++    public static bool OnSpeech(Mobile m, string text, Func<BaseBoat, BoatController> controllerFor)
++    {
++        var match = FireRegex().Match(text);
++
++        if (!match.Success)
++        {
++            return false;
++        }
++
++        if (!MordhuoBoats.Enabled || !m.Alive)
++        {
++            return true;
++        }
++
++        var boat = BaseBoat.FindBoatAt(m.Location, m.Map);
++
++        if (boat?.TillerMan == null || !boat.CanCommand(m))
++        {
++            return true;
++        }
++
++        var tubes = new List<int> { int.Parse(match.Groups[1].Value) };
++
++        if (match.Groups[2].Success && int.Parse(match.Groups[2].Value) != tubes[0])
++        {
++            tubes.Add(int.Parse(match.Groups[2].Value));
++        }
++
++        Fire(boat, controllerFor(boat), m, tubes);
++        return true;
++    }
++
++    private static void Fire(BaseBoat boat, BoatController c, Mobile firer, List<int> tubes)
++    {
++        var tiller = boat.TillerMan;
++        var cfg = MordhuoBoats.Config;
++
++        if (c.Incapacitated)
++        {
++            tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Ar, she's crippled! The tubes won't answer.");
++            return;
++        }
++
++        if (c.Depth > 1 || c.DepthGoal > 1)
++        {
++            tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Ar, the tubes won't fire this deep!");
++            return;
++        }
++
++        if (c.Airborne || c.Landed)
++        {
++            tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Ar, the tubes lie at the waterline, and we're not afloat!");
++            return;
++        }
++
++        foreach (var tube in tubes)
++        {
++            if (Active(boat) >= cfg.MaxTorpedoesInWater)
++            {
++                tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Ar, {cfg.MaxTorpedoesInWater} are in the water already!");
++                return;
++            }
++
++            if (boat.Hold == null || boat.Hold.GetAmount(typeof(Torpedo)) < 1 || !boat.Hold.ConsumeTotal(typeof(Torpedo), 1))
++            {
++                tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Ar, there be no torpedoes in the hold!");
++                return;
++            }
++
++            Launch(boat, c, firer, tube);
++        }
++    }
++
++    private static int Active(BaseBoat boat)
++    {
++        var n = 0;
++
++        foreach (var r in _runs)
++        {
++            if (r.Source == boat)
++            {
++                n++;
++            }
++        }
++
++        return n;
++    }
++
++    private static void Launch(BaseBoat boat, BoatController c, Mobile firer, int tube)
++    {
++        var facing = (int)boat.Facing & 6;
++        var forward = tube <= 2;
++
++        // North is -y; the unit vector of the way the boat faces.
++        var (fx, fy) = facing switch { 0 => (0, -1), 2 => (1, 0), 4 => (0, 1), _ => (-1, 0) };
++
++        if (!forward)
++        {
++            (fx, fy) = (-fx, -fy);
++        }
++
++        // Starboard of the way the torpedo goes; tubes 1 and 3 on the port side, 2 and 4 on the starboard.
++        var side = tube % 2 == 0 ? TubeSpreadTiles : -TubeSpreadTiles;
++        var half = (fx != 0 ? boat.Components.Width : boat.Components.Height) / 2.0;
++        var cx = c.State.X / (double)Fixed.One;
++        var cy = c.State.Y / (double)Fixed.One;
++        var reach = half + MuzzleTiles;
++        var cfg = MordhuoBoats.Config;
++        var run = new Run
++        {
++            Id = ++_nextId,
++            Source = boat,
++            Firer = firer,
++            Map = boat.Map,
++            X = cx + fx * reach - fy * side,
++            Y = cy + fy * reach + fx * side,
++            OriginX = cx + fx * reach - fy * side,
++            OriginY = cy + fy * reach + fx * side,
++            Dx = fx * cfg.TorpedoSpeedTilesPerSecond / Fixed.TicksPerSecond,
++            Dy = fy * cfg.TorpedoSpeedTilesPerSecond / Fixed.TicksPerSecond,
++            Z = boat.Z,
++            MaxTicks = (int)Math.Ceiling(cfg.TorpedoRangeTiles / cfg.TorpedoSpeedTilesPerSecond * Fixed.TicksPerSecond)
++        };
++
++        _runs.Add(run);
++        Effects.PlaySound(boat.Location, boat.Map, 0x20E);
++        SendStart(run);
++    }
++
++    /// <summary>Each movement tick: every torpedo in the water runs on, or ends.</summary>
++    public static void Tick()
++    {
++        if (_runs.Count == 0)
++        {
++            return;
++        }
++
++        foreach (var r in _runs)
++        {
++            Advance(r);
++        }
++
++        foreach (var r in _done)
++        {
++            _runs.Remove(r);
++        }
++
++        _done.Clear();
++    }
++
++    private static void Advance(Run r)
++    {
++        if (!MordhuoBoats.Enabled || r.Map == null || r.Source.Deleted)
++        {
++            End(r, Protocol.EndDissipated);
++            return;
++        }
++
++        r.X += r.Dx;
++        r.Y += r.Dy;
++        r.Ticks++;
++
++        var hull = MordhuoBoats.HullAt(r.Map, r.X, r.Y, r.Z, null, true);
++
++        if (hull != null && hull != r.Source)
++        {
++            Explode(r);
++            MordhuoBoats.Damage(hull, MordhuoBoats.Config.TorpedoDamage, r.Firer);
++            MordhuoBoats.TorpedoSurfaces(hull);
++            End(r, Protocol.EndBody);
++            return;
++        }
++
++        if (!WaterAt(r.Map, (int)Math.Floor(r.X), (int)Math.Floor(r.Y), r.Z))
++        {
++            // Land stops it, with the blast of a hit.
++            Explode(r);
++            End(r, Protocol.EndWall);
++            return;
++        }
++
++        if (r.Ticks >= r.MaxTicks)
++        {
++            End(r, Protocol.EndExpired);
++        }
++    }
++
++    // Open water at the torpedo's depth: UO's own test for a boat's tile (BaseBoat.CanFit), without the multi's own parts.
++    internal static bool WaterAt(Map map, int x, int y, int z)
++    {
++        var land = map.Tiles.GetLandTile(x, y);
++        var hasWater = land.Z == z && (land.ID is >= 168 and <= 171 or >= 310 and <= 311);
++
++        foreach (var tile in map.Tiles.GetStaticAndMultiTiles(x, y))
++        {
++            var isWater = tile.ID >= 0x1796 && tile.ID <= 0x17B2;
++
++            if (tile.Z == z && isWater)
++            {
++                hasWater = true;
++            }
++            else if (tile.Z >= z && !isWater)
++            {
++                // A pier's planks and a boat's own parts are over the water, not in the torpedo's way below them.
++                if (tile.Z > z + 1)
++                {
++                    continue;
++                }
++
++                return false;
++            }
++        }
++
++        return hasWater;
++    }
++
++    // The Explosion spell's effect at the point of contact (BOATS.md item 11).
++    private static void Explode(Run r)
++    {
++        var at = new Point3D((int)Math.Floor(r.X), (int)Math.Floor(r.Y), r.Z + 5);
++        Effects.SendLocationEffect(at, r.Map, 0x36BD, 20);
++        Effects.PlaySound(at, r.Map, 0x307);
++    }
++
++    private static void End(Run r, byte reason)
++    {
++        _done.Add(r);
++        SendEnd(r, reason);
++    }
++
++    // Clients draw it from here at the same speed, on the waterline: no gravity and no ground plane, the end packet
++    // (or the range, as the stop) finishes it.
++    private static void SendStart(Run r)
++    {
++        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 2 + 2 + 8 + 8 + 4 * 5 + 1 + 2 + 2 + 1 + 1 + 4 + 8 + 8 + 4];
++        var writer = new SpanWriter(packet);
++        writer.Write(Protocol.PacketId);
++        writer.Write((ushort)packet.Length);
++        writer.Write(Protocol.Projectile);
++        writer.Write(r.Id);
++        writer.Write((ushort)0x1043);
++        writer.Write((ushort)0);
++        writer.Write((long)(r.X * Fixed.One));
++        writer.Write((long)(r.Y * Fixed.One));
++        writer.Write(0);
++        writer.Write((int)(r.Dx * Fixed.One));
++        writer.Write((int)(r.Dy * Fixed.One));
++        writer.Write(0);
++        writer.Write(0);
++        writer.Write((byte)0);
++        writer.Write((ushort)0);
++        writer.Write((ushort)0);
++        writer.Write((byte)(Protocol.ProjectileOriented | Protocol.ProjectileStops));
++        writer.Write((sbyte)Math.Clamp(r.Z, sbyte.MinValue, sbyte.MaxValue));
++        writer.Write((uint)(r.MaxTicks * 256));
++        writer.Write((long)((r.X + r.Dx * r.MaxTicks) * Fixed.One));
++        writer.Write((long)((r.Y + r.Dy * r.MaxTicks) * Fixed.One));
++        writer.Write(0);
++        Broadcast(r, packet);
++    }
++
++    private static void SendEnd(Run r, byte reason)
++    {
++        Span<byte> packet = stackalloc byte[3 + 1 + 4 + 8 + 8 + 1 + 4];
++        var writer = new SpanWriter(packet);
++        writer.Write(Protocol.PacketId);
++        writer.Write((ushort)packet.Length);
++        writer.Write(Protocol.ProjectileEnd);
++        writer.Write(r.Id);
++        writer.Write((long)(r.X * Fixed.One));
++        writer.Write((long)(r.Y * Fixed.One));
++        writer.Write(reason);
++        writer.Write(0);
++        Broadcast(r, packet);
++    }
++
++    private static void Broadcast(Run r, ReadOnlySpan<byte> packet)
++    {
++        // From where it was launched, out to the end of its run and a screen beyond: whoever it passes must hear of it.
++        var at = new Point3D((int)Math.Floor(r.OriginX), (int)Math.Floor(r.OriginY), r.Z);
++        var range = MordhuoBoats.Config.TorpedoRangeTiles + 24;
++
++        foreach (var ns in r.Map.GetClientsInRange(at, range))
++        {
++            if (ns.Mobile != null && MordhuoMovement.IsActive(ns.Mobile))
++            {
++                ns.Send(packet);
++            }
++        }
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
@@ -87497,6 +89064,39 @@ index 000000000..e98091630
 +
 +    public override string DefaultName => "coal";
 +}
+diff --git a/Projects/UOContent/Mordhuo/Items/PeriscopePart.cs b/Projects/UOContent/Mordhuo/Items/PeriscopePart.cs
+new file mode 100644
+index 000000000..50f7168bf
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Items/PeriscopePart.cs
+@@ -0,0 +1,27 @@
++using ModernUO.Serialization;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A submerged boat's periscope (BOATS.md item 21): the wooden pole (0x01F3) with the spyglass (0x14F5) on top, made
++///     and taken away by the boat as it dives and surfaces. Never kept: one found after a restart is deleted.
++/// </summary>
++[SerializationGenerator(0)]
++public partial class PeriscopePart : Item
++{
++    [Constructible]
++    public PeriscopePart() : base(0x1F3)
++    {
++        Movable = false;
++    }
++
++    public PeriscopePart(int itemID) : base(itemID)
++    {
++        Movable = false;
++    }
++
++    public override string DefaultName => "periscope";
++
++    [AfterDeserialization(false)]
++    private void AfterDeserialization() => Delete();
++}
 diff --git a/Projects/UOContent/Mordhuo/Items/Torpedo.cs b/Projects/UOContent/Mordhuo/Items/Torpedo.cs
 new file mode 100644
 index 000000000..44597ba0b
@@ -89787,10 +91387,10 @@ index 000000000..c248c0c49
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..4560734d6
+index 000000000..96c7d6d68
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,638 @@
+@@ -0,0 +1,641 @@
 +using System;
 +using System.Buffers;
 +using System.Buffers.Binary;
@@ -90250,7 +91850,8 @@ index 000000000..4560734d6
 +            return false;
 +        }
 +
-+        return m.Move(d) && m.X == _state.TileX && m.Y == _state.TileY;
++        // A step off a flying boat onto open sea is one the engine's own Move refuses (BOATS.md B5, the plank drop).
++        return (m.Move(d) || MordhuoBoats.AirStep(m, d)) && m.X == _state.TileX && m.Y == _state.TileY;
 +    }
 +
 +    private void Resync()
@@ -90425,8 +92026,10 @@ index 000000000..4560734d6
 +
 +        public ServerStepProvider(Mobile mobile) => _mobile = mobile;
 +
++        // MORDHUO: off a flying boat's plank over open sea is a step too (BOATS.md B5, the plank drop); the fall is
++        // resolved by the boat (BoatController.Flight).
 +        public bool CanStep(int x, int y, int z, int dir, out int newZ) =>
-+            _mobile.CheckMovement((Direction)dir, out newZ);
++            _mobile.CheckMovement((Direction)dir, out newZ) || MordhuoBoats.AirDrop(_mobile, dir, out newZ);
 +    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs b/Projects/UOContent/Mordhuo/Movement/NetcodeConfig.cs
@@ -91276,7 +92879,7 @@ index 000000000..eddcf4d34
 +    }
 +}
 diff --git a/Projects/UOContent/Multis/Boats/BaseBoat.cs b/Projects/UOContent/Multis/Boats/BaseBoat.cs
-index 743790a1e..64e129336 100644
+index 743790a1e..482e683d2 100644
 --- a/Projects/UOContent/Multis/Boats/BaseBoat.cs
 +++ b/Projects/UOContent/Multis/Boats/BaseBoat.cs
 @@ -1324,6 +1324,20 @@ public bool StartMove(Direction dir, int speed, int clientSpeed, TimeSpan interv
@@ -91321,7 +92924,20 @@ index 743790a1e..64e129336 100644
              if (_moveTimer?.Running == false)
              {
                  if (message)
-@@ -1707,6 +1735,19 @@ public bool Move(Direction dir, int speed, int clientSpeed, bool message)
+@@ -1420,6 +1448,12 @@ public bool CanFit(Point3D p, Map map, int itemID)
+                 return false;
+             }
+ 
++            // MORDHUO: in the air a boat fits against what rises into its hull, not against the sea (BOATS.md B5).
++            if (Mordhuo.MordhuoBoats.TryAirFit(this, p, map, itemID, out var airFits))
++            {
++                return airFits;
++            }
++
+             var newComponents = MultiData.GetComponents(itemID);
+ 
+             for (var x = 0; x < newComponents.Width; ++x)
+@@ -1707,6 +1741,19 @@ public bool Move(Direction dir, int speed, int clientSpeed, bool message)
                  }
              }
  
@@ -91341,7 +92957,7 @@ index 743790a1e..64e129336 100644
              var xOffset = speed * rx;
              var yOffset = speed * ry;
  
-@@ -1801,6 +1842,8 @@ public bool Move(Direction dir, int speed, int clientSpeed, bool message)
+@@ -1801,6 +1848,8 @@ public bool Move(Direction dir, int speed, int clientSpeed, bool message)
                      }
                      else if (e is Mobile m)
                      {
@@ -91350,7 +92966,17 @@ index 743790a1e..64e129336 100644
                          m.NoMoveHS = true;
                          m.Location = new Point3D(m.X + xOffset, m.Y + yOffset, m.Z);
                          m.NoMoveHS = false;
-@@ -1867,6 +1910,8 @@ public void Teleport(int xOffset, int yOffset, int zOffset)
+@@ -1851,6 +1900,9 @@ public bool Move(Direction dir, int speed, int clientSpeed, bool message)
+ 
+         public void Teleport(int xOffset, int yOffset, int zOffset)
+         {
++            // MORDHUO: players logged out aboard go with the deck (their saved spot is a point, not "the boat").
++            Mordhuo.MordhuoBoats.CarryOffline(this, xOffset, yOffset, zOffset);
++
+             using var queue = PooledRefQueue<IEntity>.Create(64);
+             foreach (var e in GetMovingEntities())
+             {
+@@ -1867,6 +1919,8 @@ public void Teleport(int xOffset, int yOffset, int zOffset)
                  }
                  else if (e is Mobile m)
                  {
@@ -91359,7 +92985,27 @@ index 743790a1e..64e129336 100644
                      m.Location = new Point3D(m.X + xOffset, m.Y + yOffset, m.Z + zOffset);
                  }
              }
-@@ -2080,6 +2125,13 @@ public bool SetFacing(Direction facing)
+@@ -1948,7 +2002,9 @@ public bool MoveNext()
+                     while (_mobiles.MoveNext())
+                     {
+                         var current = _mobiles.Current;
+-                        if (_boat.Contains(current))
++                        // MORDHUO: someone standing on the ground far below a flying boat isn't aboard it (the items'
++                        // test below); a little give for a rider's Z rounding.
++                        if (_boat.Contains(current) && current.Z >= _boat.Z - 2)
+                         {
+                             _current = current;
+                             return true;
+@@ -2061,6 +2117,8 @@ public bool SetFacing(Direction facing)
+ 
+             var count = ((_facing - old) & 0x7) / 2;
+ 
++            Mordhuo.MordhuoBoats.RotateOffline(this, count);
++
+             using var queue = PooledRefQueue<IEntity>.Create();
+             foreach (var e in GetMovingEntities())
+             {
+@@ -2080,6 +2138,13 @@ public bool SetFacing(Direction facing)
              while (queue.Count > 0)
              {
                  var e = queue.Dequeue();
@@ -91373,6 +93019,24 @@ index 743790a1e..64e129336 100644
                  e.Location = Rotate(e.Location, count);
              }
  
+diff --git a/Projects/UOContent/Multis/Boats/Plank.cs b/Projects/UOContent/Multis/Boats/Plank.cs
+index ce490f3e3..48d085843 100644
+--- a/Projects/UOContent/Multis/Boats/Plank.cs
++++ b/Projects/UOContent/Multis/Boats/Plank.cs
+@@ -282,6 +282,13 @@ public override void OnDoubleClick(Mobile from)
+             }
+             else
+             {
++                // MORDHUO: only from the water; a plank up in the air is out of reach.
++                if (IsOpen && Mordhuo.MordhuoBoats.TooHigh(Boat))
++                {
++                    from.SendMessage("The plank is too high to reach.");
++                    return;
++                }
++
+                 if (!IsOpen)
+                 {
+                     if (!Locked)
 diff --git a/Projects/UOContent/Network/Packets/IncomingMovementPackets.cs b/Projects/UOContent/Network/Packets/IncomingMovementPackets.cs
 index 380be80d6..30acf0c29 100644
 --- a/Projects/UOContent/Network/Packets/IncomingMovementPackets.cs

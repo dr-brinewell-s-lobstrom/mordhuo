@@ -367,6 +367,8 @@ the switch, a realtime player rides any boat without snapping to the tile's cent
 1,000 coal are in the arena's bandages-and-potions chest; shipwrights (one stands on Britain's east pier, kept there at
 startup) and the cook sell coal, and shipwrights sell torpedoes (100 gp).
 
+In game, besides the bridge: **"fire tube 1"** to **"4"** (or **"fire tubes 1 and 2"**) fires torpedoes from the hold (bow tubes 1 and 2, stern 3 and 4; at most two in the water per boat; not from the deep or the air). **"take off"**, **"ascend"** and **"descend"** fly the boat a level at a time (six levels, 20 Z each, 3 s a level), **"dive"**, **"periscope depth"** and **"surface"** take it down and up, **"lower periscope"** and **"raise periscope"** work the periscope at periscope depth. All of it needs New Boats on, and its numbers (torpedo speed, range, damage, the fall's damage, level height and time, the submerged speed) are in `boats.json` and the `[Gtuo` panel's Boats page.
+
 In game (not commands): **"I have the bridge"** within 2 tiles of the tillerman takes the helm: the right mouse steers
 the boat like a horse, and the captain stands still. **"Release bridge"** gives it up. Every tile sailed under New
 Boats burns coal from the hold, and the spoken orders (forward, left, slow back, one, stop...) sail smoothly. **"Repair"** with 1000 gold in the hold mends the hull in a

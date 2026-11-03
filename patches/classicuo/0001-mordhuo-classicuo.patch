@@ -1,10 +1,10 @@
-From e1d57f9662777a56cbe3fa2a4762a9b30e3359f1 Mon Sep 17 00:00:00 2001
+From b3210beccd58d6784ee40c34431ccc2b059130a8 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Mon, 2 Nov 2026 21:17:46 -0800
+Date: Tue, 3 Nov 2026 12:54:09 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 113 commits on the mordhuo branch.
+Squashed from 114 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |   16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |   10 +
@@ -18,25 +18,27 @@ Squashed from 113 commits on the mordhuo branch.
  .../Game/GameObjects/MordhuoCarrotHold.cs     |  190 ++
  .../Game/GameObjects/PlayerMobile.cs          |   32 +-
  .../Game/GameObjects/Views/GameEffectView.cs  |   18 +
+ .../Game/GameObjects/Views/ItemView.cs        |   68 +-
  .../Game/GameObjects/Views/LandView.cs        |    6 +
- .../Game/GameObjects/Views/MobileView.cs      |   86 +-
+ .../Game/GameObjects/Views/MobileView.cs      |  130 +-
  .../Game/GameObjects/Views/StaticView.cs      |   17 +
  .../Game/GameObjects/Views/View.cs            |   15 +
  .../Game/Managers/CommandManager.cs           |    5 +
- .../Game/Managers/MordhuoBoats.cs             |  414 +++++
+ .../Game/Managers/MordhuoBoats.cs             |  705 ++++++++
  .../Game/Managers/MordhuoCamera.cs            |  167 ++
  .../Game/Managers/MordhuoDeathWatch.cs        |  233 +++
+ .../Game/Managers/MordhuoFloat.cs             |   70 +
  .../Game/Managers/MordhuoInputFeed.cs         |  105 ++
- .../Game/Managers/MordhuoJumps.cs             |  207 +++
+ .../Game/Managers/MordhuoJumps.cs             |  256 +++
  .../Game/Managers/MordhuoMountRear.cs         |   65 +
- .../Game/Managers/MordhuoMovement.cs          |  938 ++++++++++
+ .../Game/Managers/MordhuoMovement.cs          |  940 ++++++++++
  .../Game/Managers/MordhuoOcean.cs             |  471 +++++
  .../Game/Managers/MordhuoPerf.cs              |  176 ++
  .../Game/Managers/MordhuoPluginData.cs        |  152 ++
- .../Game/Managers/MordhuoProjectiles.cs       |  557 ++++++
+ .../Game/Managers/MordhuoProjectiles.cs       |  562 ++++++
  .../Game/Managers/MordhuoRemoteMovement.cs    |  429 +++++
  .../Game/Managers/MordhuoUnseen.cs            |  125 ++
- .../Game/Managers/MordhuoWater.cs             | 1577 +++++++++++++++++
+ .../Game/Managers/MordhuoWater.cs             | 1603 +++++++++++++++++
  .../Game/Managers/MordhuoZones.cs             |  415 +++++
  .../Game/Managers/UIManager.cs                |    7 +
  src/ClassicUO.Client/Game/Map/ChunkMesh.cs    |   19 +
@@ -59,12 +61,13 @@ Squashed from 113 commits on the mordhuo branch.
  src/ClassicUO.Renderer/ShaderHueTranslator.cs |    2 +
  .../shaders/IsometricWorld.fx                 |   11 +
  .../shaders/IsometricWorld.fxc                |  Bin 4712 -> 4844 bytes
- 53 files changed, 7908 insertions(+), 60 deletions(-)
+ 55 files changed, 8440 insertions(+), 83 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoDeathWatch.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoFloat.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
@@ -1227,6 +1230,106 @@ index 4b3508540..c3026fc02 100644
              ushort hue = Hue;
  
              if (ProfileManager.CurrentProfile.NoColorObjectsOutOfRange && Distance > World.ClientViewRange)
+diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs
+index 9c634618f..a4db2644f 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs
+@@ -148,6 +148,31 @@ namespace ClassicUO.Game.GameObjects
+                 hueVec.Z = 0.5f;
+             }
+ 
++            // MORDHUO: a periscope's spyglass turned to face the bow of its boat.
++            if (Graphic == 0x14F5 && MordhuoBoats.GlassAngle(World, this, out float glassAngle))
++            {
++                ref readonly var art = ref Client.Game.UO.Arts.GetArt(graphic);
++
++                if (art.Texture != null)
++                {
++                    float cx = posX - ((art.UV.Width >> 1) - 22) + art.UV.Width / 2f;
++                    float cy = posY - (art.UV.Height - 44) + art.UV.Height / 2f;
++                    batcher.Draw(
++                        art.Texture,
++                        new Vector2(cx, cy),
++                        art.UV,
++                        hueVec,
++                        glassAngle,
++                        new Vector2(art.UV.Width / 2f, art.UV.Height / 2f),
++                        1f,
++                        SpriteEffects.None,
++                        depth + 0.5f
++                    );
++                }
++
++                return true;
++            }
++
+             DrawStaticAnimated(batcher, graphic, posX, posY, hueVec, false, depth);
+ 
+             return true;
+@@ -169,6 +194,15 @@ namespace ClassicUO.Game.GameObjects
+             posX += 22;
+             posY += 22;
+ 
++            // MORDHUO: a corpse in the open sea floats, half submerged, bobbing.
++            bool afloat = MordhuoFloat.Afloat(World, X, Y, Z, Serial, out float swell);
++
++            if (afloat)
++            {
++                posY += (int)MathF.Round(swell);
++                MordhuoFloat.Begin(posY - MordhuoFloat.CorpseAbovePx);
++            }
++
+             byte direction = (byte)((byte)Layer & 0x7F & 7);
+             Client.Game.UO.Animations.GetAnimDirection(ref direction, ref IsFlipped);
+ 
+@@ -242,6 +276,11 @@ namespace ClassicUO.Game.GameObjects
+                 );
+             }
+ 
++            if (afloat)
++            {
++                MordhuoFloat.End();
++            }
++
+             return true;
+         }
+ 
+@@ -425,18 +464,23 @@ namespace ClassicUO.Game.GameObjects
+                     //hueVec.Y = 1;
+                     //hueVec.X = 0x44 + (i * 20);
+ 
+-                    batcher.Draw(
+-                        spriteInfo.Texture,
+-                        pos,
+-                        rect,
+-                        hueVec,
+-                        0f,
+-                        Vector2.Zero,
+-                        1f,
+-                        flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
+-                        depth + 1f + (i * tiles)
+-                    //depth + (i * tiles) + (owner.PriorityZ * 0.001f)
+-                    );
++                    Rectangle slice = rect;
++
++                    if (MordhuoFloat.Clip(pos.Y, ref slice))
++                    {
++                        batcher.Draw(
++                            spriteInfo.Texture,
++                            pos,
++                            slice,
++                            hueVec,
++                            0f,
++                            Vector2.Zero,
++                            1f,
++                            flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
++                            depth + 1f + (i * tiles)
++                        //depth + (i * tiles) + (owner.PriorityZ * 0.001f)
++                        );
++                    }
+ 
+                     pos.Y += rect.Height;
+                     rect.Y += rect.Height;
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/LandView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/LandView.cs
 index 71e39fb2b..fb0f3fb0b 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Views/LandView.cs
@@ -1245,7 +1348,7 @@ index 71e39fb2b..fb0f3fb0b 100644
              if (hue != 0)
              {
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
-index 3fe3530f7..d3eecfbd4 100644
+index 3fe3530f7..1b79e06cf 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
 @@ -3,6 +3,7 @@
@@ -1269,7 +1372,7 @@ index 3fe3530f7..d3eecfbd4 100644
              bool charSitting = false;
              ushort overridedHue = 0;
  
-@@ -149,8 +156,22 @@ namespace ClassicUO.Game.GameObjects
+@@ -149,8 +156,34 @@ namespace ClassicUO.Game.GameObjects
              }
  
              ProcessSteps(out byte dir);
@@ -1280,7 +1383,7 @@ index 3fe3530f7..d3eecfbd4 100644
 +            drawY -= MordhuoFallOffset();
 +
 +            // MORDHUO: a jump: raised over a shadow left on the ground (UO's own skewed shadow would rise with it).
-+            int jump = MordhuoJumps.Offset(this);
++            int jump = MordhuoJumps.Offset(this) + MordhuoJumps.FallOffset(this);
 +
 +            if (jump > 0)
 +            {
@@ -1289,10 +1392,22 @@ index 3fe3530f7..d3eecfbd4 100644
 +                drawY -= jump;
 +            }
 +
++            // MORDHUO: afloat in the open sea (a drop from a flying boat): half submerged, bobbing.
++            float swell = 0f;
++            bool afloat = IsHuman && FindItemByLayer(Layer.Mount) == null &&
++                          MordhuoFloat.Afloat(World, X, Y, Z, Serial, out swell);
++
++            if (afloat)
++            {
++                hasShadow = false;
++                drawY += (int)MathF.Round(swell);
++                MordhuoFloat.Begin(drawY - MordhuoFloat.PersonAbovePx);
++            }
++
              Client.Game.UO.Animations.GetAnimDirection(ref dir, ref IsFlipped);
  
              ushort graphic = GetGraphicForAnimation();
-@@ -175,6 +196,38 @@ namespace ClassicUO.Game.GameObjects
+@@ -175,6 +208,38 @@ namespace ClassicUO.Game.GameObjects
                          mountOffsetY = mountInfo.OffsetY;
                      }
  
@@ -1331,7 +1446,7 @@ index 3fe3530f7..d3eecfbd4 100644
                      if (hasShadow)
                      {
                          DrawInternal(
-@@ -200,7 +253,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -200,7 +265,7 @@ namespace ClassicUO.Game.GameObjects
                              charSitting
                          );
  
@@ -1340,7 +1455,7 @@ index 3fe3530f7..d3eecfbd4 100644
  
                          DrawInternal(
                              batcher,
-@@ -210,7 +263,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -210,7 +275,7 @@ namespace ClassicUO.Game.GameObjects
                              drawY,
                              hueVec,
                              IsFlipped,
@@ -1349,7 +1464,7 @@ index 3fe3530f7..d3eecfbd4 100644
                              true,
                              mountGraphic,
                              animGroupMount,
-@@ -227,7 +280,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -227,7 +292,7 @@ namespace ClassicUO.Game.GameObjects
                      }
                      else
                      {
@@ -1358,7 +1473,7 @@ index 3fe3530f7..d3eecfbd4 100644
                      }
  
                      DrawInternal(
-@@ -238,7 +291,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -238,7 +303,7 @@ namespace ClassicUO.Game.GameObjects
                          drawY,
                          hueVec,
                          IsFlipped,
@@ -1367,7 +1482,7 @@ index 3fe3530f7..d3eecfbd4 100644
                          false,
                          mountGraphic,
                          animGroupMount,
-@@ -254,6 +307,22 @@ namespace ClassicUO.Game.GameObjects
+@@ -254,6 +319,22 @@ namespace ClassicUO.Game.GameObjects
                      );
  
                      drawY += mountOffsetY;
@@ -1390,7 +1505,7 @@ index 3fe3530f7..d3eecfbd4 100644
                  }
              }
              else
-@@ -377,6 +446,14 @@ namespace ClassicUO.Game.GameObjects
+@@ -377,6 +458,14 @@ namespace ClassicUO.Game.GameObjects
                              continue;
                          }
  
@@ -1405,7 +1520,53 @@ index 3fe3530f7..d3eecfbd4 100644
                          if (item.ItemData.AnimID != 0)
                          {
                              graphic = item.ItemData.AnimID;
-@@ -996,6 +1073,7 @@ namespace ClassicUO.Game.GameObjects
+@@ -485,6 +574,11 @@ namespace ClassicUO.Game.GameObjects
+             FrameInfo.Width = FrameInfo.X + FrameInfo.Width;
+             FrameInfo.Height = FrameInfo.Y + FrameInfo.Height;
+ 
++            if (afloat)
++            {
++                MordhuoFloat.End();
++            }
++
+             return true;
+         }
+ 
+@@ -796,17 +890,22 @@ namespace ClassicUO.Game.GameObjects
+ 
+                         for (int i = 0; i < count; ++i)
+                         {
+-                            batcher.Draw(
+-                                spriteInfo.Texture,
+-                                pos,
+-                                rect,
+-                                hueVec,
+-                                0f,
+-                                Vector2.Zero,
+-                                1f,
+-                                mirror ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
+-                                depth + 1f + (i * tiles)
+-                            );
++                            Rectangle slice = rect;
++
++                            if (MordhuoFloat.Clip(pos.Y, ref slice))
++                            {
++                                batcher.Draw(
++                                    spriteInfo.Texture,
++                                    pos,
++                                    slice,
++                                    hueVec,
++                                    0f,
++                                    Vector2.Zero,
++                                    1f,
++                                    mirror ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
++                                    depth + 1f + (i * tiles)
++                                );
++                            }
+ 
+                             pos.Y += rect.Height;
+                             rect.Y += rect.Height;
+@@ -996,6 +1095,7 @@ namespace ClassicUO.Game.GameObjects
              var animations = Client.Game.UO.Animations;
  
              ProcessSteps(out byte dir);
@@ -1488,10 +1649,10 @@ index e1730446f..37cf06ce9 100644
                  "info",
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
 new file mode 100644
-index 000000000..cfcf93682
+index 000000000..bc26babb5
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,705 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO New Boats (BOATS.md). A boat's multi stands on whole tiles on the server; its exact position arrives as
@@ -1504,6 +1665,8 @@ index 000000000..cfcf93682
 +using System.Collections.Generic;
 +using ClassicUO.Game.GameObjects;
 +using ClassicUO.IO;
++using ClassicUO.Renderer;
++using Microsoft.Xna.Framework;
 +using Mordhuo.Sim;
 +
 +namespace ClassicUO.Game.Managers
@@ -1515,7 +1678,128 @@ index 000000000..cfcf93682
 +        // The bob (BOATS.md item 0: "subtle but visible"): pixels up and down, and the time for one (Captain,
 +        // 2026-11-01: 3000 ms, then "increase bobbing oscillation speed 3x").
 +        private const float BobPixels = 2f;
++
++        // Riding the waves instead: the boat rises and falls with the sea under its centre, by this share of the sea's height and
++        // never more than this many pixels either way (a crest would otherwise throw it clear of the picture).
++        private const float WaveFollow = 0.8f;
++        private const float WaveBobMaxPx = 14f;
++
++        private static World _world;
 +        private const double BobPeriodMs = 1000;
++
++        /// <summary>
++        ///     A periscope's spyglass (graphic 0x14F5) on a boat: how far to turn its art so that its wide end faces the bow.
++        ///     The art lies along a diagonal, wide end at the bottom left of the screen; a boat's facing is in its multi graphic
++        ///     (north, east, south, west are consecutive, four to a type).
++        /// </summary>
++        public static bool GlassAngle(World world, Item glass, out float angle)
++        {
++            angle = 0f;
++
++            foreach (var (serial, track) in _tracks)
++            {
++                if (Array.IndexOf(track.Aboard, glass.Serial) < 0)
++                {
++                    continue;
++                }
++
++                Item boat = world.Items.Get(serial);
++
++                if (boat == null)
++                {
++                    return false;
++                }
++
++                angle = (boat.Graphic & 3) switch
++                {
++                    0 => (float)-Math.PI,
++                    1 => (float)(-Math.PI / 2),
++                    2 => 0f,
++                    _ => (float)(Math.PI / 2)
++                };
++                return true;
++            }
++
++            return false;
++        }
++
++        private static readonly int[] DirX = { 0, 1, 1, 1, 0, -1, -1, -1 };
++        private static readonly int[] DirY = { -1, -1, 0, 1, 1, 1, 0, -1 };
++
++        /// <summary>
++        ///     The plank drop's step (the server's MordhuoBoats.AirDrop): off a flying boat's deck or plank onto open sea,
++        ///     which UO's walk rules refuse. The player lands at the sea's level.
++        /// </summary>
++        public static bool AirDrop(World world, int x, int y, int z, int dir, out int newZ)
++        {
++            newZ = SeaZ;
++
++            if (z <= SeaZ + 2 || world.Map == null)
++            {
++                return false;
++            }
++
++            int nx = x + DirX[dir & 7];
++            int ny = y + DirY[dir & 7];
++
++            foreach (var (serial, track) in _tracks)
++            {
++                Item boat = world.Items.Get(serial);
++
++                if (boat == null || boat.IsDestroyed || boat.Z - SeaZ < ShadowMinHeight || z < boat.Z - 2 || z > boat.Z + 30 ||
++                    !world.HouseManager.TryGetHouse(serial, out House house))
++                {
++                    continue;
++                }
++
++                bool near = false;
++                bool inside = false;
++
++                foreach (Multi c in house.Components)
++                {
++                    near |= Math.Abs(c.X - x) <= 2 && Math.Abs(c.Y - y) <= 2;
++                    inside |= c.X == nx && c.Y == ny;
++                }
++
++                if (near && !inside && IsSea(world, nx, ny))
++                {
++                    return true;
++                }
++            }
++
++            return false;
++        }
++
++        // Open sea at the sea's level: water land or harbour water, nothing else standing there.
++        internal static bool IsSea(World world, int x, int y)
++        {
++            bool water = false;
++
++            for (GameObject o = world.Map.GetTile(x, y, false); o != null; o = o.TNext)
++            {
++                switch (o)
++                {
++                    case Land land:
++                        water |= land.Graphic is >= 168 and <= 171 or >= 310 and <= 311;
++                        break;
++                    case Multi:
++                        return false;
++                    case Static st:
++                        if (st.Graphic is >= 0x1796 and <= 0x17B2)
++                        {
++                            water = true;
++                        }
++                        else if (st.Z >= SeaZ && st.Z <= SeaZ + 1 && (st.ItemData.IsImpassable || st.ItemData.IsSurface))
++                        {
++                            return false;
++                        }
++
++                        break;
++                }
++            }
++
++            return water;
++        }
 +
 +        // A boat whose state stops coming (out of range, gone) is let go after this.
 +        private const uint DropAfterMs = 3000;
@@ -1544,7 +1828,20 @@ index 000000000..cfcf93682
 +            public long DrawX;
 +            public long DrawY;
 +            public float Bob;
++
++            // Under the water, or going: the depth the server says it is heading for, and how far the dimming has come (0 to 1).
++            public int DepthGoal;
++            public float Sub;
++            public uint SubAt;
++
++            // The airborne boat's shadow: a dark diamond on the ground under each tile of its footprint.
++            public readonly Dictionary<int, MordhuoBoatShadow> Shadows = new Dictionary<int, MordhuoBoatShadow>();
 +        }
++
++        // Off the water by at least this many Z, a boat casts a shadow (the sea's Z is -5: BoatsConfig.WaterZ).
++        private const int ShadowMinHeight = 6;
++        private const sbyte SeaZ = -5;
++        private static readonly List<int> _stale = new List<int>();
 +
 +        private static readonly Dictionary<uint, Track> _tracks = new Dictionary<uint, Track>();
 +        private static readonly Dictionary<uint, uint> _riderBoat = new Dictionary<uint, uint>();
@@ -1558,13 +1855,80 @@ index 000000000..cfcf93682
 +
 +        public static void Reset()
 +        {
++            foreach (Track t in _tracks.Values)
++            {
++                ClearShadows(t);
++            }
++
 +            _tracks.Clear();
 +            _riderBoat.Clear();
 +            _ownBoat = 0;
 +        }
 +
++        private static void ClearShadows(Track track)
++        {
++            foreach (MordhuoBoatShadow s in track.Shadows.Values)
++            {
++                s.Destroy();
++            }
++
++            track.Shadows.Clear();
++        }
++
++        // A dark diamond on the ground straight below each tile of the footprint while the boat is up in the air: the
++        // highest surface under it (the sea, a beach, a roof), as the projectiles' shadows lie.
++        private static void CastShadow(World world, Item boat, Track track, float ox, float oy)
++        {
++            if (boat.Z - SeaZ < ShadowMinHeight || !world.HouseManager.TryGetHouse(boat.Serial, out House house))
++            {
++                ClearShadows(track);
++                return;
++            }
++
++            foreach (Multi c in house.Components)
++            {
++                int key = (c.X << 16) | c.Y;
++                double x = c.X + 0.5 + ox;
++                double y = c.Y + 0.5 + oy;
++                double ground = Math.Max(MordhuoProjectiles.SurfaceBelow(world, x, y, boat.Z - 2) ?? SeaZ, SeaZ);
++
++                if (boat.Z - ground < ShadowMinHeight)
++                {
++                    continue;
++                }
++
++                if (!track.Shadows.TryGetValue(key, out MordhuoBoatShadow shadow))
++                {
++                    shadow = new MordhuoBoatShadow(world);
++                    track.Shadows[key] = shadow;
++                }
++
++                shadow.Seen = true;
++                shadow.Place(x, y, ground);
++            }
++
++            _stale.Clear();
++
++            foreach (var (key, shadow) in track.Shadows)
++            {
++                if (!shadow.Seen)
++                {
++                    shadow.Destroy();
++                    _stale.Add(key);
++                }
++
++                shadow.Seen = false;
++            }
++
++            foreach (int key in _stale)
++            {
++                track.Shadows.Remove(key);
++            }
++        }
++
 +        public static void OnBoatState(World world, ref StackDataReader p)
 +        {
++            _world = world;
 +            uint serial = p.ReadUInt32BE();
 +            uint tick = p.ReadUInt32BE();
 +            long x = p.ReadInt64BE();
@@ -1572,7 +1936,7 @@ index 000000000..cfcf93682
 +            p.ReadInt8();
 +            int tileX = p.ReadUInt16BE();
 +            int tileY = p.ReadUInt16BE();
-+            p.ReadUInt8();
++            byte flags = p.ReadUInt8();
 +            int n = p.ReadUInt8();
 +
 +            if (!_tracks.TryGetValue(serial, out Track track))
@@ -1614,6 +1978,7 @@ index 000000000..cfcf93682
 +            }
 +
 +            track.Aboard = aboard;
++            track.DepthGoal = (flags >> Protocol.BoatDepthShift) & 3;
 +
 +            foreach (uint s in aboard)
 +            {
@@ -1730,9 +2095,11 @@ index 000000000..cfcf93682
 +                {
 +                    _dropped.Add(serial);
 +
++                    ClearShadows(track);
++
 +                    if (boat != null && !boat.IsDestroyed)
 +                    {
-+                        Place(world, boat, 0, 0, 0, 0, 0, false, track);
++                        Place(world, boat, 0, 0, 0, 0, 0, false, track, 255);
 +                    }
 +
 +                    continue;
@@ -1747,7 +2114,8 @@ index 000000000..cfcf93682
 +                long sy = track.DrawY - Fixed.TileCenter(boat.Y);
 +                float ox = (float)(sx / (double)Fixed.One);
 +                float oy = (float)(sy / (double)Fixed.One);
-+                Place(world, boat, (ox - oy) * HalfTilePixels, (ox + oy) * HalfTilePixels, track.Bob, Ahead(sx), Ahead(sy), true, track);
++                Place(world, boat, (ox - oy) * HalfTilePixels, (ox + oy) * HalfTilePixels, track.Bob, Ahead(sx), Ahead(sy), true, track, DimAlpha(track, now));
++                CastShadow(world, boat, track, ox, oy);
 +            }
 +
 +            foreach (uint serial in _dropped)
@@ -1779,8 +2147,23 @@ index 000000000..cfcf93682
 +        // Z offset: drawn as a screen offset the same as Y, but ClassicUO's draw order (View.CalculateDepthZ) reads the
 +        // signs of X and Y, so a bob in Y swinging across 0 sent every part two tiles deeper and back, twice a second,
 +        // drawing it over what it should be under (Captain, 2026-11-01: "boat art is corrupted during bobbing").
-+        private static void Place(World world, Item boat, float px, float py, float bob, int aheadX, int aheadY, bool live, Track track)
++        // Under the water the crew's clients see the boat dimmed, an outline of what is below (the server shows it to no one
++        // else): eased over a level's time toward the depth it is heading for, 0.7 of the way at periscope depth.
++        private const float DimMax = 0.65f;
++        private const float LevelSeconds = 3f;
++
++        private static byte DimAlpha(Track track, uint now)
 +        {
++            float target = track.DepthGoal switch { 0 => 0f, 1 => 0.7f, _ => 1f };
++            float step = track.SubAt == 0 ? 1f : (now - track.SubAt) / (LevelSeconds * 1000f);
++            track.SubAt = now;
++            track.Sub += Math.Clamp(target - track.Sub, -step, step);
++            return (byte)Math.Round(255f * (1f - DimMax * track.Sub));
++        }
++
++        private static void Place(World world, Item boat, float px, float py, float bob, int aheadX, int aheadY, bool live, Track track, byte alpha)
++        {
++            boat.AlphaHue = alpha;
 +            boat.Offset.X = px;
 +            boat.Offset.Y = py;
 +            boat.Offset.Z = bob;
@@ -1790,6 +2173,7 @@ index 000000000..cfcf93682
 +            {
 +                foreach (Multi c in house.Components)
 +                {
++                    c.AlphaHue = alpha;
 +                    c.Offset.X = px;
 +                    c.Offset.Y = py;
 +                    c.Offset.Z = bob;
@@ -1819,6 +2203,11 @@ index 000000000..cfcf93682
 +
 +                // Laid out against the boat's tile as the client has it now: parts and boat move in one breath. A mobile is
 +                // drawn at Y - Z where an item is drawn at Y + Z.
++                if (e is Item part)
++                {
++                    part.AlphaHue = alpha;
++                }
++
 +                e.Offset.X = px;
 +                e.Offset.Y = py;
 +                e.Offset.Z = e is Mobile ? -bob : bob;
@@ -1881,7 +2270,17 @@ index 000000000..cfcf93682
 +            // Up from where it rests and back, never below (0 to -2 x BobPixels, an item's Z being drawn downward): a Z
 +            // offset below rest raises the draw order of a part offset east or south (View.CalculateDepthZ), and at
 +            // the bottom of the swing the deck's floor boards came up over the parts around them (Captain, 2026-11-01).
-+            track.Bob = (float)((Math.Sin(now * (2 * Math.PI / BobPeriodMs) + phase) - 1) * BobPixels);
++            // The sea under the boat's centre as this client draws it; failing that (waves off) the old swing. An item's Z is
++            // drawn downward, so a rising sea is a negative Z.
++            if (_world != null && MordhuoWater.HeightPx(_world, track.DrawX / (double)Fixed.One, track.DrawY / (double)Fixed.One, out float seaPx))
++            {
++                track.Bob = -Math.Clamp(seaPx * WaveFollow, -WaveBobMaxPx, WaveBobMaxPx);
++            }
++            else
++            {
++                track.Bob = (float)((Math.Sin(now * (2 * Math.PI / BobPeriodMs) + phase) - 1) * BobPixels);
++            }
++
 +            track.Frame = now;
 +            return true;
 +        }
@@ -1903,6 +2302,59 @@ index 000000000..cfcf93682
 +
 +            tx = s[0].TileX;
 +            ty = s[0].TileY;
++        }
++    }
++
++    /// <summary>One tile of a flying boat's shadow: a flat dark diamond at a continuous position on the ground.</summary>
++    internal sealed class MordhuoBoatShadow : GameEffect
++    {
++        private const float HalfTilePixels = 22f;
++        private const float ShadowAlpha = 0.3f;
++
++        public bool Seen;
++
++        public MordhuoBoatShadow(World world)
++            : base(world, world.Effects, 0x1043, 0, 0, 0)
++        {
++            AnimationGraphic = 0x1043;
++            IsEnabled = false;
++        }
++
++        public void Place(double x, double y, double z)
++        {
++            int tileX = (int)Math.Floor(x);
++            int tileY = (int)Math.Floor(y);
++            sbyte tz = (sbyte)Math.Clamp(Math.Floor(z), sbyte.MinValue, sbyte.MaxValue);
++
++            if (X != tileX || Y != tileY || Z != tz)
++            {
++                SetSource((ushort)tileX, (ushort)tileY, tz);
++            }
++
++            float fx = (float)(x - tileX - 0.5);
++            float fy = (float)(y - tileY - 0.5);
++            Offset.X = (fx - fy) * HalfTilePixels;
++            Offset.Y = (fx + fy) * HalfTilePixels - (float)(z - tz) * 4f;
++        }
++
++        public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
++        {
++            if (IsDestroyed || !AllowedToDraw)
++            {
++                return false;
++            }
++
++            var texture = SolidColorTextureCache.GetTexture(Color.Black);
++            Vector3 hue = ShaderHueTranslator.GetHueVector(0, false, ShadowAlpha);
++            float cx = posX + HalfTilePixels + Offset.X;
++            float cy = posY + HalfTilePixels + Offset.Y;
++            var top = new Vector2(cx, cy - HalfTilePixels);
++            var right = new Vector2(cx + HalfTilePixels, cy);
++            var bottom = new Vector2(cx, cy + HalfTilePixels);
++            var left = new Vector2(cx - HalfTilePixels, cy);
++            batcher.DrawTriangle(texture, top, right, bottom, hue, hue, hue, depth + 0.5f);
++            batcher.DrawTriangle(texture, top, bottom, left, hue, hue, hue, depth + 0.5f);
++            return true;
 +        }
 +    }
 +}
@@ -2318,6 +2770,82 @@ index 000000000..e8d70cf86
 +        }
 +    }
 +}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoFloat.cs b/src/ClassicUO.Client/Game/Managers/MordhuoFloat.cs
+new file mode 100644
+index 000000000..6d6999dea
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoFloat.cs
+@@ -0,0 +1,70 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO: a body or corpse in the open sea floats half-submerged, bobbing (BOATS.md item 18, the plank drop into the
++// sea): drawn clipped at the waterline, so the lower half is gone, riding a slow swell. A person who has dropped from a
++// flying boat has 2 s of it before they die; the corpse stays afloat.
++
++using System;
++using ClassicUO.Game.GameObjects;
++using ClassicUO.IO;
++using Microsoft.Xna.Framework;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoFloat
++    {
++        private const sbyte SeaZ = -5;
++        private const float BobPixels = 2f;
++        private const double BobPeriodMs = 1500;
++
++        // Pixels of a standing body that stay above the water (feet to waist), and of a corpse lying down.
++        public const float PersonAbovePx = 26f;
++        public const float CorpseAbovePx = 9f;
++
++        /// <summary>Screen Y below which what is being drawn is cut away (the waterline); NaN: nothing is.</summary>
++        public static float ClipY = float.NaN;
++
++        /// <summary>Open sea at the sea's level under this: the body floats. The swell lifts and lowers it by the pixels given.</summary>
++        public static bool Afloat(World world, int x, int y, int z, uint serial, out float bob)
++        {
++            bob = 0f;
++
++            if (z > SeaZ || world.Map == null || !MordhuoBoats.IsSea(world, x, y))
++            {
++                return false;
++            }
++
++            double phase = (serial % 997) / 997.0 * 2 * Math.PI;
++            bob = (float)(Math.Sin(Time.Ticks * (2 * Math.PI / BobPeriodMs) + phase) * BobPixels);
++            return true;
++        }
++
++        public static void Begin(float waterlineY) => ClipY = waterlineY;
++
++        public static void End() => ClipY = float.NaN;
++
++        /// <summary>
++        ///     Cuts a slice of a sprite drawn with its top at topY to the waterline: false if it is wholly below it, else
++        ///     its source rectangle is shortened to what is above.
++        /// </summary>
++        public static bool Clip(float topY, ref Rectangle rect)
++        {
++            if (float.IsNaN(ClipY))
++            {
++                return true;
++            }
++
++            if (topY >= ClipY)
++            {
++                return false;
++            }
++
++            if (topY + rect.Height > ClipY)
++            {
++                rect.Height = Math.Max(1, (int)(ClipY - topY));
++            }
++
++            return true;
++        }
++    }
++}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs b/src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
 new file mode 100644
 index 000000000..d020a75c9
@@ -2431,10 +2959,10 @@ index 000000000..d020a75c9
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs b/src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs
 new file mode 100644
-index 000000000..97849f3da
+index 000000000..cbf8120bb
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,256 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO jumps (Space; MORDHUO.md 4.37). The shared sim keeps the player's own jump in its state; other
@@ -2604,6 +3132,55 @@ index 000000000..97849f3da
 +            return top;
 +        }
 +
++        // A drop of this many Z or more in a frame, with no move of more than two tiles, is a fall (off a flying boat's
++        // plank, a ledge): the sim puts the body on the ground at once, so it is drawn falling to it, over its shadow.
++        private const int FallMinZ = 5;
++        private const float FallPxPerZ = 4f;
++        private const float FallMsPerRootZ = 90f;
++
++        private struct Fall
++        {
++            public uint Start;
++            public int Ms;
++            public float Px;
++        }
++
++        private static readonly Dictionary<uint, Fall> _falls = new Dictionary<uint, Fall>();
++        private static readonly Dictionary<uint, (int X, int Y, int Z)> _lastSeen = new Dictionary<uint, (int, int, int)>();
++
++        /// <summary>Pixels above the ground a mobile that has just dropped is drawn at; accelerates down to 0. Call once a frame.</summary>
++        public static int FallOffset(Mobile m)
++        {
++            if (_lastSeen.Count > 2000)
++            {
++                _lastSeen.Clear();
++            }
++
++            if (_lastSeen.TryGetValue(m.Serial, out var last) && last.Z - m.Z >= FallMinZ &&
++                Math.Abs(m.X - last.X) <= 2 && Math.Abs(m.Y - last.Y) <= 2)
++            {
++                int drop = last.Z - m.Z;
++                _falls[m.Serial] = new Fall { Start = Time.Ticks, Ms = (int)(FallMsPerRootZ * MathF.Sqrt(drop)), Px = drop * FallPxPerZ };
++            }
++
++            _lastSeen[m.Serial] = (m.X, m.Y, m.Z);
++
++            if (!_falls.TryGetValue(m.Serial, out Fall fall))
++            {
++                return 0;
++            }
++
++            float t = (Time.Ticks - fall.Start) / (float)fall.Ms;
++
++            if (t >= 1f)
++            {
++                _falls.Remove(m.Serial);
++                return 0;
++            }
++
++            return (int)MathF.Round(fall.Px * (1f - t * t));
++        }
++
 +        /// <summary>The ground shadow under a jumping mobile, centred on its feet as drawn on the ground.</summary>
 +        public static void DrawShadow(UltimaBatcher2D batcher, Mobile m, float footX, float footY, float depth)
 +        {
@@ -2715,10 +3292,10 @@ index 000000000..672f32a03
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..64040645d
+index 000000000..bfa4b51a9
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,938 @@
+@@ -0,0 +1,940 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -3652,7 +4229,9 @@ index 000000000..64040645d
 +                bool ok = pathfinder.CanWalk(ref direction, ref nx, ref ny, ref nz) && (int)direction == dir;
 +                pathfinder.IgnoreGameCharacters = false;
 +                newZ = nz;
-+                return ok;
++
++                // The plank drop: off a flying boat onto open sea, as the server allows it.
++                return ok || MordhuoBoats.AirDrop(_world, x, y, z, dir, out newZ);
 +            }
 +        }
 +    }
@@ -4476,10 +5055,10 @@ index 000000000..0f10430b6
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
 new file mode 100644
-index 000000000..dcf1d0ca7
+index 000000000..c564ecb9c
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
-@@ -0,0 +1,557 @@
+@@ -0,0 +1,562 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO thrown items (MORDHUO.md Phase 4). The server sends a thrown item's launch numbers
@@ -4513,7 +5092,7 @@ index 000000000..dcf1d0ca7
 +        private const ushort ShadowHue = 1;
 +
 +        // Without an end (the item left range), give up after this long.
-+        private const uint MaxFlightMs = 10000;
++        private const uint MaxFlightMs = 30000;
 +
 +        // Out of reach in the air: it carries on along its path, fading out over this long.
 +        private const uint FadeMs = 500;
@@ -4531,6 +5110,10 @@ index 000000000..dcf1d0ca7
 +            public bool Dissipating;
 +            public bool Oriented;
 +            public float Angle, ShadowAngle;
++
++            // Turned about its art's own direction: the moving-effect angle suits art lying horizontally, and the
++            // torpedo's rolling pin lies along a diagonal.
++            public float AngleOffset;
 +            public double EndX, EndY, EndH;
 +            public uint EndedAt;
 +
@@ -4582,6 +5165,7 @@ index 000000000..dcf1d0ca7
 +
 +            byte flags = p.Remaining >= 1 ? p.ReadUInt8() : (byte)0;
 +            f.Oriented = (flags & Protocol.ProjectileOriented) != 0;
++            f.AngleOffset = graphic == 0x1043 ? (float)(Math.PI / 4) : 0f;
 +
 +            if (p.Remaining >= 1)
 +            {
@@ -4757,8 +5341,8 @@ index 000000000..dcf1d0ca7
 +                    double vz = f.VZ - f.G * t;
 +                    double sx = (f.VX - f.VY) * 22;
 +                    double gy = (f.VX + f.VY) * 22;
-+                    f.Angle = (float)Math.Atan2(-(gy - vz * 44), -sx);
-+                    f.ShadowAngle = (float)Math.Atan2(-gy, -sx);
++                    f.Angle = (float)Math.Atan2(-(gy - vz * 44), -sx) + f.AngleOffset;
++                    f.ShadowAngle = (float)Math.Atan2(-gy, -sx) + f.AngleOffset;
 +                }
 +            }
 +
@@ -4790,7 +5374,7 @@ index 000000000..dcf1d0ca7
 +        // The top of the highest surface at a point at or just under a height: the land (its slope taken from
 +        // the tile's four corners), and any static, multi part or item that is a surface, a roof or impassable.
 +        // Null where the client has nothing there.
-+        private static double? SurfaceBelow(World world, double x, double y, double height)
++        internal static double? SurfaceBelow(World world, double x, double y, double height)
 +        {
 +            int tileX = (int)Math.Floor(x);
 +            int tileY = (int)Math.Floor(y);
@@ -5605,10 +6189,10 @@ index 000000000..8ee01ceb2
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoWater.cs b/src/ClassicUO.Client/Game/Managers/MordhuoWater.cs
 new file mode 100644
-index 000000000..f052f46c8
+index 000000000..f947fd8ba
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoWater.cs
-@@ -0,0 +1,1577 @@
+@@ -0,0 +1,1603 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO waves (WATER.md). The ocean drawn the way UO draws its hills: each water tile is a quad
@@ -6804,6 +7388,32 @@ index 000000000..f052f46c8
 +            }
 +
 +            return a * a * (3 - 2 * a);
++        }
++
++        /// <summary>
++        ///     The sea's height at a world point (tiles, fractions allowed) in screen pixels, up positive, as this client draws it:
++        ///     the same field, calmed the same way toward the coast. False when the waves aren't drawn. Boats ride it
++        ///     (MordhuoBoats): every client has its own sea, and each boat follows the one its client shows.
++        /// </summary>
++        public static bool HeightPx(World world, double x, double y, out float px)
++        {
++            px = 0f;
++
++            if (!Enabled)
++            {
++                return false;
++            }
++
++            float calm = TileOpen(world, (int)Math.Floor(x), (int)Math.Floor(y));
++
++            if (calm <= 0f)
++            {
++                return true;
++            }
++
++            Field(x - _cx, y - _cy, out float h, out _, out _, out _, out _, out _);
++            px = h * calm * 4f;
++            return true;
 +        }
 +
 +        // 0 on anything that isn't open water, rising linearly to 1 at ShoreTiles of water from the coast.
