@@ -1,67 +1,81 @@
-From 5c05ba8ed9a8cb344edb9e7b9a16bf04b0ea0c81 Mon Sep 17 00:00:00 2001
+From e1d57f9662777a56cbe3fa2a4762a9b30e3359f1 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Wed, 28 Oct 2026 14:01:00 -0700
+Date: Mon, 2 Nov 2026 21:17:46 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 99 commits on the mordhuo branch.
+Squashed from 113 commits on the mordhuo branch.
 ---
- src/ClassicUO.Assets/ProfessionLoader.cs      |  16 +-
- src/ClassicUO.Assets/SkillsLoader.cs          |  10 +
- src/ClassicUO.Bootstrap/src/Program.cs        |   4 +-
- src/ClassicUO.Client/CUOEnviroment.cs         |   9 +-
- src/ClassicUO.Client/ClassicUO.Client.csproj  |   2 +
- src/ClassicUO.Client/Game/GameActions.cs      |   7 +-
- .../Game/GameObjects/Mobile.cs                | 521 +++++++++++
- .../Game/GameObjects/MobileAnimation.cs       |   8 +
- .../Game/GameObjects/MordhuoCarrot.cs         | 106 +++
- .../Game/GameObjects/MordhuoCarrotHold.cs     | 190 ++++
- .../Game/GameObjects/PlayerMobile.cs          |  32 +-
- .../Game/GameObjects/Views/GameEffectView.cs  |  18 +
- .../Game/GameObjects/Views/MobileView.cs      |  86 +-
- .../Game/Managers/CommandManager.cs           |   2 +
- .../Game/Managers/MordhuoCamera.cs            | 167 ++++
- .../Game/Managers/MordhuoDeathWatch.cs        | 233 +++++
- .../Game/Managers/MordhuoInputFeed.cs         | 105 +++
- .../Game/Managers/MordhuoJumps.cs             | 207 +++++
- .../Game/Managers/MordhuoMountRear.cs         |  65 ++
- .../Game/Managers/MordhuoMovement.cs          | 875 ++++++++++++++++++
- .../Game/Managers/MordhuoPerf.cs              | 176 ++++
- .../Game/Managers/MordhuoPluginData.cs        | 152 +++
- .../Game/Managers/MordhuoProjectiles.cs       | 557 +++++++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    | 398 ++++++++
- .../Game/Managers/MordhuoUnseen.cs            | 125 +++
- .../Game/Managers/MordhuoZones.cs             | 415 +++++++++
- .../Game/Managers/UIManager.cs                |   7 +
- src/ClassicUO.Client/Game/Pathfinder.cs       |   8 +-
- src/ClassicUO.Client/Game/Scenes/GameScene.cs |  52 +-
- .../Game/Scenes/GameSceneInputHandler.cs      | 460 ++++++++-
- .../Game/UI/Gumps/PaperdollGump.cs            |   8 +-
- .../Game/UI/Gumps/WorldViewportGump.cs        |   9 +
- src/ClassicUO.Client/Game/World.cs            |  19 +-
- src/ClassicUO.Client/GameController.cs        |  19 +-
- src/ClassicUO.Client/Main.cs                  |  83 +-
- src/ClassicUO.Client/Network/NetClient.cs     |   2 +-
- .../Network/PacketHandlers.cs                 |  74 +-
- src/ClassicUO.Client/Network/Plugin.cs        |   3 +-
- .../Network/Socket/TcpSocketWrapper.cs        |   2 +
- src/ClassicUO.Client/PluginHost.cs            |   3 +-
- src/ClassicUO.Renderer/Batcher2D.cs           |  31 +
- src/ClassicUO.Renderer/Camera.cs              |  22 +-
- 42 files changed, 5230 insertions(+), 58 deletions(-)
+ src/ClassicUO.Assets/ProfessionLoader.cs      |   16 +-
+ src/ClassicUO.Assets/SkillsLoader.cs          |   10 +
+ src/ClassicUO.Bootstrap/src/Program.cs        |    4 +-
+ src/ClassicUO.Client/CUOEnviroment.cs         |    9 +-
+ src/ClassicUO.Client/ClassicUO.Client.csproj  |    2 +
+ src/ClassicUO.Client/Game/GameActions.cs      |    7 +-
+ .../Game/GameObjects/Mobile.cs                |  521 ++++++
+ .../Game/GameObjects/MobileAnimation.cs       |    8 +
+ .../Game/GameObjects/MordhuoCarrot.cs         |  106 ++
+ .../Game/GameObjects/MordhuoCarrotHold.cs     |  190 ++
+ .../Game/GameObjects/PlayerMobile.cs          |   32 +-
+ .../Game/GameObjects/Views/GameEffectView.cs  |   18 +
+ .../Game/GameObjects/Views/LandView.cs        |    6 +
+ .../Game/GameObjects/Views/MobileView.cs      |   86 +-
+ .../Game/GameObjects/Views/StaticView.cs      |   17 +
+ .../Game/GameObjects/Views/View.cs            |   15 +
+ .../Game/Managers/CommandManager.cs           |    5 +
+ .../Game/Managers/MordhuoBoats.cs             |  414 +++++
+ .../Game/Managers/MordhuoCamera.cs            |  167 ++
+ .../Game/Managers/MordhuoDeathWatch.cs        |  233 +++
+ .../Game/Managers/MordhuoInputFeed.cs         |  105 ++
+ .../Game/Managers/MordhuoJumps.cs             |  207 +++
+ .../Game/Managers/MordhuoMountRear.cs         |   65 +
+ .../Game/Managers/MordhuoMovement.cs          |  938 ++++++++++
+ .../Game/Managers/MordhuoOcean.cs             |  471 +++++
+ .../Game/Managers/MordhuoPerf.cs              |  176 ++
+ .../Game/Managers/MordhuoPluginData.cs        |  152 ++
+ .../Game/Managers/MordhuoProjectiles.cs       |  557 ++++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    |  429 +++++
+ .../Game/Managers/MordhuoUnseen.cs            |  125 ++
+ .../Game/Managers/MordhuoWater.cs             | 1577 +++++++++++++++++
+ .../Game/Managers/MordhuoZones.cs             |  415 +++++
+ .../Game/Managers/UIManager.cs                |    7 +
+ src/ClassicUO.Client/Game/Map/ChunkMesh.cs    |   19 +
+ src/ClassicUO.Client/Game/Pathfinder.cs       |    8 +-
+ src/ClassicUO.Client/Game/Scenes/GameScene.cs |   57 +-
+ .../Game/Scenes/GameSceneDrawingSorting.cs    |    7 +-
+ .../Game/Scenes/GameSceneInputHandler.cs      |  460 ++++-
+ .../Game/UI/Gumps/PaperdollGump.cs            |    8 +-
+ .../Game/UI/Gumps/WorldViewportGump.cs        |    9 +
+ src/ClassicUO.Client/Game/World.cs            |   19 +-
+ src/ClassicUO.Client/GameController.cs        |   19 +-
+ src/ClassicUO.Client/Main.cs                  |   83 +-
+ src/ClassicUO.Client/Network/NetClient.cs     |    2 +-
+ .../Network/PacketHandlers.cs                 |   74 +-
+ src/ClassicUO.Client/Network/Plugin.cs        |    3 +-
+ .../Network/Socket/TcpSocketWrapper.cs        |    2 +
+ src/ClassicUO.Client/PluginHost.cs            |    3 +-
+ src/ClassicUO.Renderer/Batcher2D.cs           |   70 +
+ src/ClassicUO.Renderer/Camera.cs              |   22 +-
+ src/ClassicUO.Renderer/ShaderHueTranslator.cs |    2 +
+ .../shaders/IsometricWorld.fx                 |   11 +
+ .../shaders/IsometricWorld.fxc                |  Bin 4712 -> 4844 bytes
+ 53 files changed, 7908 insertions(+), 60 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoDeathWatch.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoInputFeed.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoJumps.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMountRear.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoOcean.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPerf.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoPluginData.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoProjectiles.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoUnseen.cs
+ create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoWater.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
 
 diff --git a/src/ClassicUO.Assets/ProfessionLoader.cs b/src/ClassicUO.Assets/ProfessionLoader.cs
@@ -1213,6 +1227,23 @@ index 4b3508540..c3026fc02 100644
              ushort hue = Hue;
  
              if (ProfileManager.CurrentProfile.NoColorObjectsOutOfRange && Distance > World.ClientViewRange)
+diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/LandView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/LandView.cs
+index 71e39fb2b..fb0f3fb0b 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/Views/LandView.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/Views/LandView.cs
+@@ -38,6 +38,12 @@ namespace ClassicUO.Game.GameObjects
+                 hue = Constants.DEAD_RANGE_COLOR;
+             }
+ 
++            // MORDHUO waves: ocean tiles drawn as rising and falling terrain (MordhuoWater).
++            if (Managers.MordhuoWater.Handles(this))
++            {
++                return Managers.MordhuoWater.DrawLand(this, batcher, posX, posY, depth, hue);
++            }
++
+             Vector3 hueVec;
+             if (hue != 0)
+             {
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
 index 3fe3530f7..d3eecfbd4 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Views/MobileView.cs
@@ -1382,19 +1413,499 @@ index 3fe3530f7..d3eecfbd4 100644
              bool isFlipped = IsFlipped;
              animations.GetAnimDirection(ref dir, ref isFlipped);
  
+diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/StaticView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/StaticView.cs
+index 6c512dea0..4c65dbff9 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/Views/StaticView.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/Views/StaticView.cs
+@@ -60,6 +60,23 @@ namespace ClassicUO.Game.GameObjects
+                 partial = false;
+             }
+ 
++            // MORDHUO waves: harbour and lake water drawn as rising and falling terrain (MordhuoWater).
++            if (Managers.MordhuoWater.HandlesStatic(graphic)
++                && Managers.MordhuoWater.DrawStatic(this, batcher, posX, posY, depth, hue, AlphaHue / 255f))
++            {
++                return true;
++            }
++
++            if (Managers.MordhuoWater.Hidden(this))
++            {
++                return false;
++            }
++
++            if (Managers.MordhuoWater.Submerged(this))
++            {
++                depth -= Managers.MordhuoWater.DepthShift(World, X, Y);
++            }
++
+             bool isTree = StaticFilters.IsTree(graphic, out _);
+ 
+             // Trees and foliage stay visible inside CoT circle
+diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/View.cs b/src/ClassicUO.Client/Game/GameObjects/Views/View.cs
+index dca534c36..4b6d0498a 100644
+--- a/src/ClassicUO.Client/Game/GameObjects/Views/View.cs
++++ b/src/ClassicUO.Client/Game/GameObjects/Views/View.cs
+@@ -31,9 +31,24 @@ namespace ClassicUO.Game.GameObjects
+ 
+         public abstract bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth);
+ 
++        /// <summary>
++        ///     MORDHUO: the tile to sort by, set each frame for a gliding boat's parts and everything aboard
++        ///     (MordhuoBoats): the guess below from the offset's direction suits a walker's step, not a deck at any
++        ///     angle and any point within its tile, which let the ocean's tiles draw over the deck.
++        /// </summary>
++        public bool MordhuoDepth;
++
++        public int MordhuoDepthX;
++        public int MordhuoDepthY;
++
+         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+         public float CalculateDepthZ()
+         {
++            if (MordhuoDepth)
++            {
++                return (MordhuoDepthX + MordhuoDepthY) + (127 + PriorityZ) * 0.01f;
++            }
++
+             int x = X;
+             int y = Y;
+             int z = PriorityZ;
 diff --git a/src/ClassicUO.Client/Game/Managers/CommandManager.cs b/src/ClassicUO.Client/Game/Managers/CommandManager.cs
-index e1730446f..1fcb4b67c 100644
+index e1730446f..37cf06ce9 100644
 --- a/src/ClassicUO.Client/Game/Managers/CommandManager.cs
 +++ b/src/ClassicUO.Client/Game/Managers/CommandManager.cs
-@@ -22,6 +22,8 @@ namespace ClassicUO.Game.Managers
+@@ -22,6 +22,11 @@ namespace ClassicUO.Game.Managers
  
          public void Initialize()
          {
 +            MordhuoDeathWatch.Register(_world);
 +
++            // MORDHUO waves: -water [on|off|smooth N|step MS|reload|status]
++            Register("water", s => MordhuoWater.Command(_world, s));
++
              Register
              (
                  "info",
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
+new file mode 100644
+index 000000000..cfcf93682
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
+@@ -0,0 +1,414 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO New Boats (BOATS.md). A boat's multi stands on whole tiles on the server; its exact position arrives as
++// Protocol.BoatState, every tick while it moves. The boat, its parts and everything aboard are drawn at that exact
++// point, on the clock other players are drawn by (MordhuoRemoteMovement), so a deck glides instead of stepping and
++// the people on it glide with it: their tile positions are offset by where the deck is drawn against the tile it
++// stood on when they were placed. Every boat bobs gently, and everything on it with it.
++
++using System;
++using System.Collections.Generic;
++using ClassicUO.Game.GameObjects;
++using ClassicUO.IO;
++using Mordhuo.Sim;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoBoats
++    {
++        private const float HalfTilePixels = 22f;
++
++        // The bob (BOATS.md item 0: "subtle but visible"): pixels up and down, and the time for one (Captain,
++        // 2026-11-01: 3000 ms, then "increase bobbing oscillation speed 3x").
++        private const float BobPixels = 2f;
++        private const double BobPeriodMs = 1000;
++
++        // A boat whose state stops coming (out of range, gone) is let go after this.
++        private const uint DropAfterMs = 3000;
++
++        private const int History = 16;
++
++        private struct Sample
++        {
++            public uint Tick;
++            public long X;
++            public long Y;
++            public int TileX;
++            public int TileY;
++        }
++
++        private sealed class Track
++        {
++            public uint Serial;
++            public readonly Sample[] Samples = new Sample[History];
++            public int Count;
++            public uint[] Aboard = Array.Empty<uint>();
++            public uint LastReceived;
++
++            // This frame: where the boat is drawn, and the bob.
++            public uint Frame;
++            public long DrawX;
++            public long DrawY;
++            public float Bob;
++        }
++
++        private static readonly Dictionary<uint, Track> _tracks = new Dictionary<uint, Track>();
++        private static readonly Dictionary<uint, uint> _riderBoat = new Dictionary<uint, uint>();
++        private static readonly List<uint> _dropped = new List<uint>();
++
++        // The tile of the boat the player's own predicted position is laid out against (each state's tile, moved
++        // with a carry the moment it comes, so the two never disagree).
++        private static uint _ownBoat;
++        private static int _ownTileX;
++        private static int _ownTileY;
++
++        public static void Reset()
++        {
++            _tracks.Clear();
++            _riderBoat.Clear();
++            _ownBoat = 0;
++        }
++
++        public static void OnBoatState(World world, ref StackDataReader p)
++        {
++            uint serial = p.ReadUInt32BE();
++            uint tick = p.ReadUInt32BE();
++            long x = p.ReadInt64BE();
++            long y = p.ReadInt64BE();
++            p.ReadInt8();
++            int tileX = p.ReadUInt16BE();
++            int tileY = p.ReadUInt16BE();
++            p.ReadUInt8();
++            int n = p.ReadUInt8();
++
++            if (!_tracks.TryGetValue(serial, out Track track))
++            {
++                track = new Track { Serial = serial };
++                _tracks[serial] = track;
++            }
++
++            uint[] before = track.Aboard;
++            var aboard = new uint[n];
++
++            for (int i = 0; i < n; i++)
++            {
++                aboard[i] = p.ReadUInt32BE();
++            }
++
++            // Whatever left the deck (a pet that walked off, an item picked up) is drawn and sorted as itself again.
++            foreach (uint old in before)
++            {
++                if (Array.IndexOf(aboard, old) >= 0)
++                {
++                    continue;
++                }
++
++                if (_riderBoat.TryGetValue(old, out uint b) && b == serial)
++                {
++                    _riderBoat.Remove(old);
++                }
++
++                Entity e = world.Get(old);
++
++                if (e != null && !e.IsDestroyed && (world.Player == null || old != world.Player.Serial) && !MordhuoRemoteMovement.IsTracked(old))
++                {
++                    e.Offset.X = 0;
++                    e.Offset.Y = 0;
++                    e.Offset.Z = 0;
++                    e.MordhuoDepth = false;
++                }
++            }
++
++            track.Aboard = aboard;
++
++            foreach (uint s in aboard)
++            {
++                _riderBoat[s] = serial;
++            }
++
++            if (track.Count > 0 && tick <= track.Samples[track.Count - 1].Tick)
++            {
++                // A repeat of a tick already held (or older): the newest word stands.
++                track.Count--;
++            }
++
++            if (track.Count == History)
++            {
++                Array.Copy(track.Samples, 1, track.Samples, 0, History - 1);
++                track.Count--;
++            }
++
++            track.Samples[track.Count++] = new Sample { Tick = tick, X = x, Y = y, TileX = tileX, TileY = tileY };
++            track.LastReceived = Time.Ticks;
++
++            if (world.Player != null && _riderBoat.TryGetValue(world.Player.Serial, out uint mine) && mine == serial)
++            {
++                _ownBoat = serial;
++                _ownTileX = tileX;
++                _ownTileY = tileY;
++            }
++            else if (_ownBoat == serial)
++            {
++                _ownBoat = 0;
++            }
++        }
++
++        /// <summary>The player was carried by a deck (Protocol.Carried): the tile their position is laid out against moves too.</summary>
++        public static void OnOwnCarried(int dx, int dy)
++        {
++            _ownTileX += dx;
++            _ownTileY += dy;
++        }
++
++        /// <summary>
++        ///     The player's own predicted position, moved to where their deck is drawn: false if they're on no boat
++        ///     with a state.
++        /// </summary>
++        public static bool ShiftOwn(ref long x, ref long y, out float bob, out int depthX, out int depthY)
++        {
++            bob = 0;
++            depthX = depthY = 0;
++
++            if (_ownBoat == 0 || !_tracks.TryGetValue(_ownBoat, out Track track) || !Prepare(track))
++            {
++                return false;
++            }
++
++            Shift(track, _ownTileX, _ownTileY, ref x, ref y, out depthX, out depthY);
++            bob = track.Bob;
++            return true;
++        }
++
++        // Moves a tile-grid position to where the deck is drawn, and gives the tile it sorts by: its own tile on the
++        // deck's grid, one further each way the deck is drawn past it, as the deck's own parts sort (Place).
++        private static void Shift(Track track, int tileX, int tileY, ref long x, ref long y, out int depthX, out int depthY)
++        {
++            long sx = track.DrawX - Fixed.TileCenter(tileX);
++            long sy = track.DrawY - Fixed.TileCenter(tileY);
++            depthX = Fixed.Tile(x) + Ahead(sx);
++            depthY = Fixed.Tile(y) + Ahead(sy);
++            x += sx;
++            y += sy;
++        }
++
++        // Whole tiles to sort a drawn-past position by: rounded up, so a deck reaching into the next tile east or south
++        // sorts in front of that tile's ground (the ocean showed through it).
++        private static int Ahead(long shift) => (int)Math.Ceiling(shift / (double)Fixed.One);
++
++        /// <summary>
++        ///     Another player's (or a gliding NPC's) position at renderTick, moved to where their deck is drawn: their
++        ///     tile position is laid out against the deck's tile at that same tick.
++        /// </summary>
++        public static bool ShiftRider(uint serial, double renderTick, ref long x, ref long y, out float bob, out int depthX, out int depthY)
++        {
++            bob = 0;
++            depthX = depthY = 0;
++
++            if (!_riderBoat.TryGetValue(serial, out uint boat) || !_tracks.TryGetValue(boat, out Track track) || !Prepare(track))
++            {
++                return false;
++            }
++
++            TileAt(track, renderTick, out int tx, out int ty);
++            Shift(track, tx, ty, ref x, ref y, out depthX, out depthY);
++            bob = track.Bob;
++            return true;
++        }
++
++        /// <summary>
++        ///     Just before the world is drawn: every boat with a state, its parts and whatever else is aboard, placed at
++        ///     the deck's drawn point (the players on it are placed by their own movement, ShiftOwn and ShiftRider).
++        /// </summary>
++        public static void Present(World world)
++        {
++            if (_tracks.Count == 0)
++            {
++                return;
++            }
++
++            uint now = Time.Ticks;
++
++            foreach (var (serial, track) in _tracks)
++            {
++                Item boat = world.Items.Get(serial);
++
++                if (boat == null || boat.IsDestroyed || now - track.LastReceived > DropAfterMs)
++                {
++                    _dropped.Add(serial);
++
++                    if (boat != null && !boat.IsDestroyed)
++                    {
++                        Place(world, boat, 0, 0, 0, 0, 0, false, track);
++                    }
++
++                    continue;
++                }
++
++                if (!Prepare(track))
++                {
++                    continue;
++                }
++
++                long sx = track.DrawX - Fixed.TileCenter(boat.X);
++                long sy = track.DrawY - Fixed.TileCenter(boat.Y);
++                float ox = (float)(sx / (double)Fixed.One);
++                float oy = (float)(sy / (double)Fixed.One);
++                Place(world, boat, (ox - oy) * HalfTilePixels, (ox + oy) * HalfTilePixels, track.Bob, Ahead(sx), Ahead(sy), true, track);
++            }
++
++            foreach (uint serial in _dropped)
++            {
++                if (_tracks.TryGetValue(serial, out Track track))
++                {
++                    foreach (uint s in track.Aboard)
++                    {
++                        if (_riderBoat.TryGetValue(s, out uint b) && b == serial)
++                        {
++                            _riderBoat.Remove(s);
++                        }
++                    }
++                }
++
++                _tracks.Remove(serial);
++
++                if (_ownBoat == serial)
++                {
++                    _ownBoat = 0;
++                }
++            }
++
++            _dropped.Clear();
++        }
++
++        // The boat's multi, its parts, and what's aboard that isn't moved by MORDHUO movement (the tillerman, the hold,
++        // the planks, items on deck, a pet standing still), offset alike; 0, 0, 0 puts them back. The bob goes in the
++        // Z offset: drawn as a screen offset the same as Y, but ClassicUO's draw order (View.CalculateDepthZ) reads the
++        // signs of X and Y, so a bob in Y swinging across 0 sent every part two tiles deeper and back, twice a second,
++        // drawing it over what it should be under (Captain, 2026-11-01: "boat art is corrupted during bobbing").
++        private static void Place(World world, Item boat, float px, float py, float bob, int aheadX, int aheadY, bool live, Track track)
++        {
++            boat.Offset.X = px;
++            boat.Offset.Y = py;
++            boat.Offset.Z = bob;
++            SortBy(boat, aheadX, aheadY, live);
++
++            if (world.HouseManager.TryGetHouse(boat.Serial, out House house))
++            {
++                foreach (Multi c in house.Components)
++                {
++                    c.Offset.X = px;
++                    c.Offset.Y = py;
++                    c.Offset.Z = bob;
++                    SortBy(c, aheadX, aheadY, live);
++                }
++            }
++
++            foreach (uint s in track.Aboard)
++            {
++                if (world.Player != null && s == world.Player.Serial || MordhuoRemoteMovement.IsTracked(s))
++                {
++                    continue;
++                }
++
++                Entity e = world.Get(s);
++
++                if (e == null || e.IsDestroyed)
++                {
++                    continue;
++                }
++
++                // A walking mobile's offset is its step's; it joins the deck again when it stands.
++                if (e is Mobile m && m.Steps.Count > 0)
++                {
++                    continue;
++                }
++
++                // Laid out against the boat's tile as the client has it now: parts and boat move in one breath. A mobile is
++                // drawn at Y - Z where an item is drawn at Y + Z.
++                e.Offset.X = px;
++                e.Offset.Y = py;
++                e.Offset.Z = e is Mobile ? -bob : bob;
++                SortBy(e, aheadX, aheadY, live);
++            }
++        }
++
++        // The tile a part of the deck sorts by while drawn away from its tile (View.CalculateDepthZ, MordhuoDepth).
++        private static void SortBy(GameObject o, int aheadX, int aheadY, bool live)
++        {
++            o.MordhuoDepth = live;
++            o.MordhuoDepthX = o.X + aheadX;
++            o.MordhuoDepthY = o.Y + aheadY;
++        }
++
++        // Where the boat is drawn this frame (once a frame): interpolated on the boat clock, and the bob.
++        private static bool Prepare(Track track)
++        {
++            uint now = Time.Ticks;
++
++            if (track.Frame == now && track.Count > 0)
++            {
++                return true;
++            }
++
++            if (track.Count == 0)
++            {
++                return false;
++            }
++
++            Sample[] s = track.Samples;
++            int last = track.Count - 1;
++
++            if (!MordhuoRemoteMovement.TryGetBoatRenderTick(out double tick) || tick >= s[last].Tick)
++            {
++                // At or past the newest word, held there: a boat changes speed slowly, and the next state is a tick off.
++                track.DrawX = s[last].X;
++                track.DrawY = s[last].Y;
++            }
++            else if (tick <= s[0].Tick)
++            {
++                track.DrawX = s[0].X;
++                track.DrawY = s[0].Y;
++            }
++            else
++            {
++                for (int i = last - 1; i >= 0; i--)
++                {
++                    if (s[i].Tick <= tick)
++                    {
++                        double t = (tick - s[i].Tick) / (s[i + 1].Tick - s[i].Tick);
++                        track.DrawX = s[i].X + (long)((s[i + 1].X - s[i].X) * t);
++                        track.DrawY = s[i].Y + (long)((s[i + 1].Y - s[i].Y) * t);
++                        break;
++                    }
++                }
++            }
++
++            double phase = (track.Serial % 997) / 997.0 * 2 * Math.PI;
++            // Up from where it rests and back, never below (0 to -2 x BobPixels, an item's Z being drawn downward): a Z
++            // offset below rest raises the draw order of a part offset east or south (View.CalculateDepthZ), and at
++            // the bottom of the swing the deck's floor boards came up over the parts around them (Captain, 2026-11-01).
++            track.Bob = (float)((Math.Sin(now * (2 * Math.PI / BobPeriodMs) + phase) - 1) * BobPixels);
++            track.Frame = now;
++            return true;
++        }
++
++        // The boat's tile at a server tick: the latest state at or before it.
++        private static void TileAt(Track track, double tick, out int tx, out int ty)
++        {
++            Sample[] s = track.Samples;
++
++            for (int i = track.Count - 1; i >= 0; i--)
++            {
++                if (s[i].Tick <= tick)
++                {
++                    tx = s[i].TileX;
++                    ty = s[i].TileY;
++                    return;
++                }
++            }
++
++            tx = s[0].TileX;
++            ty = s[0].TileY;
++        }
++    }
++}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs b/src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
 new file mode 100644
 index 000000000..e411ef75c
@@ -2204,10 +2715,10 @@ index 000000000..672f32a03
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
 new file mode 100644
-index 000000000..fa11fd52e
+index 000000000..64040645d
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoMovement.cs
-@@ -0,0 +1,875 @@
+@@ -0,0 +1,938 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement, client side (MORDHUO.md Phase 2).
@@ -2280,7 +2791,9 @@ index 000000000..fa11fd52e
 +        public static void Reset()
 +        {
 +            Active = false;
++            _bridge = false;
 +            InputDirection = -1;
++            MordhuoBoats.Reset();
 +            MordhuoRemoteMovement.Reset();
 +            MordhuoProjectiles.Reset();
 +            MordhuoZones.Reset();
@@ -2329,7 +2842,47 @@ index 000000000..fa11fd52e
 +                case Protocol.Jump:
 +                    MordhuoJumps.OnJump(ref p);
 +                    break;
++                case Protocol.Carried:
++                    OnCarried(world, ref p);
++                    break;
++                case Protocol.BoatState:
++                    MordhuoBoats.OnBoatState(world, ref p);
++                    break;
++                case Protocol.Bridge:
++                    OnBridge(world, ref p);
++                    break;
 +            }
++        }
++
++        // A boat moved the player with its deck (a step or a quarter turn): the prediction goes the same way, as the
++        // server's state did, so riding is no teleport. The drawn position goes too: the deck jumps, and so do they.
++        private static void OnCarried(World world, ref StackDataReader p)
++        {
++            uint serial = p.ReadUInt32BE();
++
++            if (!Active || world.Player == null || serial != world.Player.Serial)
++            {
++                return;
++            }
++
++            int dx = p.ReadInt16BE();
++            int dy = p.ReadInt16BE();
++            int dz = p.ReadInt8();
++            int turns = p.ReadUInt8();
++            int pivotX = p.ReadUInt16BE();
++            int pivotY = p.ReadUInt16BE();
++            DeckCarry.Apply(ref _state, dx, dy, dz, turns, pivotX, pivotY);
++            DeckCarry.Apply(ref _previous, dx, dy, dz, turns, pivotX, pivotY);
++            MordhuoBoats.OnOwnCarried(dx, dy);
++        }
++
++        // On a boat's bridge (BOATS.md item 3): the movement input steers the boat, and the body stands still, as the
++        // server keeps it.
++        private static bool _bridge;
++
++        private static void OnBridge(World world, ref StackDataReader p)
++        {
++            _bridge = p.ReadUInt32BE() != 0;
 +        }
 +
 +        private static void OnWelcome(World world, ref StackDataReader p)
@@ -2862,8 +3415,19 @@ index 000000000..fa11fd52e
 +                    _jumpPending = false;
 +                }
 +
-+                _history[_seq % HistorySize] = tickInput;
-+                MovementSim.Step(ref _state, tickInput, _params, _provider, _bodies.AsSpan(0, _bodyCount));
++                // On the bridge the input goes to the server to steer the boat; the body, there as here, stays still.
++                var simInput = tickInput;
++
++                if (_bridge)
++                {
++                    simInput.DirX = 0;
++                    simInput.DirY = 0;
++                    simInput.Run = false;
++                    simInput.Jump = false;
++                }
++
++                _history[_seq % HistorySize] = simInput;
++                MovementSim.Step(ref _state, simInput, _params, _provider, _bodies.AsSpan(0, _bodyCount));
 +                SendInput(_seq, tickInput);
 +
 +                // Which way a ridden horse last turned (live steps only: a correction isn't a turn).
@@ -2889,6 +3453,7 @@ index 000000000..fa11fd52e
 +            if (Active && _rawParams != null)
 +            {
 +                MordhuoRemoteMovement.Present(world, _rawParams.WalkSpeed / 1000.0, RunPoseSpeedFactor);
++                MordhuoBoats.Present(world);
 +            }
 +        }
 +
@@ -3012,6 +3577,12 @@ index 000000000..fa11fd52e
 +
 +            long x = _previous.X + (long)((_state.X - _previous.X) * alpha);
 +            long y = _previous.Y + (long)((_state.Y - _previous.Y) * alpha);
++
++            // On a gliding deck: drawn where the deck is drawn, bobbing with it (BOATS.md).
++            bool aboard = MordhuoBoats.ShiftOwn(ref x, ref y, out float bob, out int depthX, out int depthY);
++            player.MordhuoDepth = aboard;
++            player.MordhuoDepthX = depthX;
++            player.MordhuoDepthY = depthY;
 +            int tileX = Fixed.Tile(x);
 +            int tileY = Fixed.Tile(y);
 +
@@ -3027,7 +3598,10 @@ index 000000000..fa11fd52e
 +            float oy = (float)((y - Fixed.TileCenter(tileY)) / (double)Fixed.One);
 +            player.Offset.X = (ox - oy) * HalfTilePixels;
 +            player.Offset.Y = (ox + oy) * HalfTilePixels;
-+            player.Offset.Z = 0;
++
++            // The deck's bob in Z, which leaves the draw order alone (MordhuoBoats.Place); a mobile and the camera both
++            // read Y - Z, so the sign turns, and the camera rides the deck.
++            player.Offset.Z = aboard ? -bob : 0;
 +            player.Direction = (Direction)_state.Facing;
 +
 +            long speed = Fixed.Length(_state.VX, _state.VY);
@@ -3080,6 +3654,483 @@ index 000000000..fa11fd52e
 +                newZ = nz;
 +                return ok;
 +            }
++        }
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoOcean.cs b/src/ClassicUO.Client/Game/Managers/MordhuoOcean.cs
+new file mode 100644
+index 000000000..2f6a38f96
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoOcean.cs
+@@ -0,0 +1,471 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO waves, the ocean model (WATER.md): a statistical sea after Tessendorf ("Simulating Ocean
++// Water", 2001), the method film and game oceans have used since. Instead of a handful of clean
++// sines (whose regular interference reads as a lattice, "an oscilloscope"), thousands of waves at
++// once, each with a random strength drawn from a wind-sea spectrum, all moving at deep water's
++// speed for their length. Groups of them build into sets and cancel out again; where the surface
++// is squeezed together (its Jacobian falls), the water is whitened into foam that lingers and fades.
++//
++// Two cascades, square patches of 64 x 64 samples that tile the sea: a large one (about 61 tiles)
++// for the waves, a small one (about 16) for the chop, sizes chosen not to share a period so neither
++// repeat is seen. Each holds the wavelengths of its own band. Every frame: the spectrum advanced,
++// four inverse FFTs per cascade (two real fields packed in each complex one), eight fields out:
++// height, its two slopes, the two sideways displacements and their three derivatives.
++//
++// The sea never repeats: each wave's random strength is a blend of two random sets, cos a * A +
++// sin a * B, and a turns slowly (Evolve); the blend has the same statistics at every angle, so the
++// sea changes without ever looking different in kind. At a quarter turn B becomes A and a new B is
++// drawn. Speeds can change without a jump: each wave's phase is integrated, not computed from the
++// clock.
++//
++// Units: lengths in tiles, height carried in tiles and handed out in Z (ZTiles a Z), time in seconds.
++
++using System;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoOcean
++    {
++        public const double ZTiles = 0.1; // one Z of height, in tiles (a person is 16 Z, about 1.8 m; a tile about 1.2 m)
++        private const int N = 64;
++        private const double Gravity = 8.0; // tiles/s^2 (9.8 m/s^2 at ~1.23 m a tile)
++
++        public struct Settings
++        {
++            public double WindDegrees, HeightZ, PeakWavelength, Choppiness, SpreadPower, AgainstWind, SmallCutoff;
++            public double PatchTiles, DetailPatchTiles, SplitWavelength, DetailGain, TimeScale, Evolve;
++            public double FoamThreshold, FoamWidth, FoamSeconds, GridPerTile;
++        }
++
++        private sealed class Cascade
++        {
++            public double L;
++            public bool Detail;
++            public readonly float[] Kx = new float[N * N], Ky = new float[N * N], K = new float[N * N];
++            public readonly float[] Amp = new float[N * N];
++            public readonly double[] Theta = new double[N * N];
++            public readonly float[] R1 = new float[N * N], I1 = new float[N * N], R2 = new float[N * N], I2 = new float[N * N];
++
++            // Outputs, real fields over the patch.
++            public readonly float[] H = new float[N * N], Gx = new float[N * N], Gy = new float[N * N];
++            public readonly float[] Dx = new float[N * N], Dy = new float[N * N];
++            public readonly float[] Dxx = new float[N * N], Dyy = new float[N * N], Dxy = new float[N * N];
++
++            public readonly float[] Re = new float[N * N], Im = new float[N * N];
++        }
++
++        private static readonly Cascade _big = new(), _detail = new() { Detail = true };
++        private static readonly Cascade[] _cascades = { _big, _detail };
++        private static readonly Random _rng = new();
++        private static double _angle;
++        private static bool _ready;
++        private static Settings _s;
++        private static double _norm = 1;
++
++        // Lingering foam, on the big cascade's grid.
++        private static readonly float[] _foam = new float[N * N];
++
++        private static readonly float[] _cos = new float[N / 2], _sin = new float[N / 2];
++        private static readonly int[] _rev = new int[N];
++        private static readonly float[] _colRe = new float[N], _colIm = new float[N];
++
++        static MordhuoOcean()
++        {
++            int bits = (int)Math.Log2(N);
++
++            for (int i = 0; i < N; i++)
++            {
++                int r = 0;
++
++                for (int b = 0; b < bits; b++)
++                {
++                    r |= ((i >> b) & 1) << (bits - 1 - b);
++                }
++
++                _rev[i] = r;
++            }
++
++            for (int i = 0; i < N / 2; i++)
++            {
++                _cos[i] = (float)Math.Cos(2 * Math.PI * i / N);
++                _sin[i] = (float)Math.Sin(2 * Math.PI * i / N);
++            }
++
++            Draw(_big);
++            Draw(_detail);
++        }
++
++        private static void Draw(Cascade c)
++        {
++            for (int i = 0; i < N * N; i++)
++            {
++                c.R1[i] = (float)Gauss();
++                c.I1[i] = (float)Gauss();
++                c.R2[i] = (float)Gauss();
++                c.I2[i] = (float)Gauss();
++            }
++        }
++
++        private static double Gauss()
++        {
++            double u1 = 1 - _rng.NextDouble();
++            double u2 = _rng.NextDouble();
++
++            return Math.Sqrt(-2 * Math.Log(u1)) * Math.Cos(2 * Math.PI * u2);
++        }
++
++        // Most the surface can rise (or sink) from rest, in pixels: for the depth shift and the view's margin.
++        public static double RisePx(in Settings s) => s.HeightZ * 0.75 * 4 + Math.Max(0, s.Choppiness) * s.HeightZ / 4 * ZTiles * 3 * 22;
++
++        // One frame: the spectrum for these settings, every phase advanced, the eight fields out, foam.
++        public static void Step(in Settings s, double dt)
++        {
++            _s = s;
++
++            // The sea evolves: turn the blend of the two random sets; at a quarter turn draw anew.
++            _angle += s.Evolve * dt;
++
++            if (_angle >= Math.PI / 2)
++            {
++                _angle -= Math.PI / 2;
++
++                foreach (var c in _cascades)
++                {
++                    Array.Copy(c.R2, c.R1, N * N);
++                    Array.Copy(c.I2, c.I1, N * N);
++
++                    for (int i = 0; i < N * N; i++)
++                    {
++                        c.R2[i] = (float)Gauss();
++                        c.I2[i] = (float)Gauss();
++                    }
++                }
++            }
++
++            _big.L = Math.Max(4, s.PatchTiles);
++            _detail.L = Math.Max(2, s.DetailPatchTiles);
++
++            double variance = Spectrum(_big, s) + Spectrum(_detail, s);
++
++            // Scaled so the significant height (4 standard deviations, as oceanographers count it) is HeightZ.
++            double sigma = Math.Max(0, s.HeightZ) / 4 * ZTiles;
++            _norm = variance > 0 ? sigma / Math.Sqrt(variance) : 0;
++
++            Evaluate(_big, s, dt);
++            Evaluate(_detail, s, dt);
++
++            // Foam: where the big waves squeeze the surface now, and still fading where they did (the
++            // chop's own foam is added where it's drawn, not kept: its patch doesn't share this grid).
++            double keep = s.FoamSeconds > 0 ? Math.Exp(-dt / s.FoamSeconds) : 0;
++
++            for (int idx = 0; idx < N * N; idx++)
++            {
++                double f = FoamAt(_big.Dxx[idx], _big.Dyy[idx], _big.Dxy[idx]);
++                _foam[idx] = (float)Math.Max(_foam[idx] * keep, f);
++            }
++
++            _ready = true;
++        }
++
++        private static double FoamAt(double dxx, double dyy, double dxy)
++        {
++            double l = _s.Choppiness;
++            double jac = (1 + l * dxx) * (1 + l * dyy) - l * l * dxy * dxy;
++
++            // Eased in and out: faint foam stays faint, and the edge of a whitecap has no crease.
++            double f = _s.FoamWidth > 0 ? Math.Clamp((_s.FoamThreshold - jac) / _s.FoamWidth, 0, 1) : 0;
++
++            return f * f * (3 - 2 * f);
++        }
++
++        // Each wave's strength for these settings; returns the cascade's height variance before scaling.
++        private static double Spectrum(Cascade c, in Settings s)
++        {
++            double rad = s.WindDegrees * Math.PI / 180.0;
++            double wx = Math.Cos(rad), wy = Math.Sin(rad);
++
++            // Phillips: peak at k = 1 / (Lw sqrt 2), so Lw from the peak wavelength.
++            double lw = Math.Max(0.1, s.PeakWavelength) / (2 * Math.PI * Math.Sqrt(2));
++            double cut = Math.Max(0, s.SmallCutoff);
++            double split = Math.Max(0.5, s.SplitWavelength);
++            double grid = Math.Max(0.5, s.GridPerTile);
++            double variance = 0;
++
++            for (int j = 0; j < N; j++)
++            {
++                int m = j < N / 2 ? j : j - N;
++
++                for (int i = 0; i < N; i++)
++                {
++                    int n = i < N / 2 ? i : i - N;
++                    int idx = j * N + i;
++                    double kx = 2 * Math.PI * n / c.L, ky = 2 * Math.PI * m / c.L;
++                    double k = Math.Sqrt(kx * kx + ky * ky);
++                    c.Kx[idx] = (float)kx;
++                    c.Ky[idx] = (float)ky;
++                    c.K[idx] = (float)k;
++
++                    if (k < 1e-6 || n == -N / 2 || m == -N / 2)
++                    {
++                        c.Amp[idx] = 0;
++
++                        continue;
++                    }
++
++                    double len = 2 * Math.PI / k;
++
++                    // Each cascade its own band: the big one long waves, the small one the rest.
++                    if (c.Detail ? len >= split : len < split)
++                    {
++                        c.Amp[idx] = 0;
++
++                        continue;
++                    }
++
++                    double kl = k * lw;
++                    double p = Math.Exp(-1 / (kl * kl)) / (k * k * k * k);
++                    double d = (kx * wx + ky * wy) / k;
++                    p *= Math.Pow(Math.Abs(d), Math.Max(0, s.SpreadPower)) * (d < 0 ? Math.Clamp(s.AgainstWind, 0, 1) : 1);
++                    p *= Math.Exp(-k * k * cut * cut);
++
++                    if (c.Detail)
++                    {
++                        p *= s.DetailGain * s.DetailGain;
++                    }
++
++                    // Too short for the drawn grid: fades out between three and two grid points a wave.
++                    double fade = Math.Clamp(len * grid - 2, 0, 1);
++                    fade = fade * fade * (3 - 2 * fade);
++
++                    double a = Math.Sqrt(p) * fade;
++                    c.Amp[idx] = (float)a;
++                    variance += 2 * a * a;
++                }
++            }
++
++            return variance;
++        }
++
++        private static void Evaluate(Cascade c, in Settings s, double dt)
++        {
++            double ca = Math.Cos(_angle), sa = Math.Sin(_angle);
++            float norm = (float)(_norm / Math.Sqrt(2));
++            double timeScale = s.TimeScale;
++
++            for (int j = 0; j < N; j++)
++            {
++                int jm = (N - j) % N;
++
++                for (int i = 0; i < N; i++)
++                {
++                    int idx = j * N + i;
++                    int midx = jm * N + (N - i) % N; // -k
++
++                    double k = c.K[idx];
++                    c.Theta[idx] += Math.Sqrt(Gravity * k) * timeScale * dt;
++
++                    // h0(k) and h0(-k), from the blended random sets.
++                    double a0 = c.Amp[idx] * norm, a1 = c.Amp[midx] * norm;
++                    double h0r = a0 * (ca * c.R1[idx] + sa * c.R2[idx]);
++                    double h0i = a0 * (ca * c.I1[idx] + sa * c.I2[idx]);
++                    double m0r = a1 * (ca * c.R1[midx] + sa * c.R2[midx]);
++                    double m0i = a1 * (ca * c.I1[midx] + sa * c.I2[midx]);
++
++                    // h(k, t) = h0(k) e^(i theta) + conj(h0(-k)) e^(-i theta)
++                    double th = c.Theta[idx];
++                    double co = Math.Cos(th), si = Math.Sin(th);
++                    double hr = h0r * co - h0i * si + m0r * co - m0i * si;
++                    double hi = h0r * si + h0i * co - (m0r * si + m0i * co);
++
++                    // i kx h, i ky h; -i kx/k h, -i ky/k h; kx^2/k h, ky^2/k h, kx ky/k h.
++                    double kx = c.Kx[idx], ky = c.Ky[idx];
++                    double ik = k > 1e-6 ? 1 / k : 0;
++                    double gxr = -kx * hi, gxi = kx * hr;
++                    double gyr = -ky * hi, gyi = ky * hr;
++                    double dxr = kx * ik * hi, dxi = -kx * ik * hr;
++                    double dyr = ky * ik * hi, dyi = -ky * ik * hr;
++                    double xx = kx * kx * ik, yy = ky * ky * ik, xy = kx * ky * ik;
++
++                    // Four complex transforms, two real fields each: a + i b.
++                    Pack(c, 0, idx, hr, hi, gxr, gxi);
++                    Pack(c, 1, idx, gyr, gyi, dxr, dxi);
++                    Pack(c, 2, idx, dyr, dyi, xx * hr, xx * hi);
++                    Pack(c, 3, idx, yy * hr, yy * hi, xy * hr, xy * hi);
++                }
++            }
++
++            Transform(c, 0, c.H, c.Gx);
++            Transform(c, 1, c.Gy, c.Dx);
++            Transform(c, 2, c.Dy, c.Dxx);
++            Transform(c, 3, c.Dyy, c.Dxy);
++        }
++
++        // The packed spectra, kept per transform.
++        private static readonly float[][] _packRe = { new float[N * N], new float[N * N], new float[N * N], new float[N * N] };
++        private static readonly float[][] _packIm = { new float[N * N], new float[N * N], new float[N * N], new float[N * N] };
++
++        private static void Pack(Cascade c, int which, int idx, double ar, double ai, double br, double bi)
++        {
++            // (ar + i ai) + i (br + i bi)
++            _packRe[which][idx] = (float)(ar - bi);
++            _packIm[which][idx] = (float)(ai + br);
++        }
++
++        private static void Transform(Cascade c, int which, float[] outA, float[] outB)
++        {
++            Array.Copy(_packRe[which], c.Re, N * N);
++            Array.Copy(_packIm[which], c.Im, N * N);
++
++            for (int row = 0; row < N; row++)
++            {
++                Fft(c.Re, c.Im, row * N, 1);
++            }
++
++            for (int col = 0; col < N; col++)
++            {
++                Fft(c.Re, c.Im, col, N);
++            }
++
++            Array.Copy(c.Re, outA, N * N);
++            Array.Copy(c.Im, outB, N * N);
++        }
++
++        // In place, inverse (e^{+i}), unscaled: radix 2 over N values starting at off, stride apart.
++        private static void Fft(float[] re, float[] im, int off, int stride)
++        {
++            for (int i = 0; i < N; i++)
++            {
++                _colRe[_rev[i]] = re[off + i * stride];
++                _colIm[_rev[i]] = im[off + i * stride];
++            }
++
++            for (int size = 2; size <= N; size <<= 1)
++            {
++                int half = size >> 1;
++                int step = N / size;
++
++                for (int start = 0; start < N; start += size)
++                {
++                    for (int k = 0; k < half; k++)
++                    {
++                        float wr = _cos[k * step], wi = _sin[k * step];
++                        int a = start + k, b = a + half;
++                        float tr = _colRe[b] * wr - _colIm[b] * wi;
++                        float ti = _colRe[b] * wi + _colIm[b] * wr;
++                        _colRe[b] = _colRe[a] - tr;
++                        _colIm[b] = _colIm[a] - ti;
++                        _colRe[a] += tr;
++                        _colIm[a] += ti;
++                    }
++                }
++            }
++
++            for (int i = 0; i < N; i++)
++            {
++                re[off + i * stride] = _colRe[i];
++                im[off + i * stride] = _colIm[i];
++            }
++        }
++
++        // ------------------------------------------------------------------ sampling
++
++        private static void Bilinear(Cascade c, double x, double y, out int i00, out int i10, out int i01, out int i11,
++            out float fx, out float fy)
++        {
++            double u = x / c.L * N, v = y / c.L * N;
++            u -= Math.Floor(u / N) * N;
++            v -= Math.Floor(v / N) * N;
++            int i0 = (int)u, j0 = (int)v;
++            fx = (float)(u - i0);
++            fy = (float)(v - j0);
++            i0 %= N;
++            j0 %= N;
++            int i1 = (i0 + 1) % N, j1 = (j0 + 1) % N;
++            i00 = j0 * N + i0;
++            i10 = j0 * N + i1;
++            i01 = j1 * N + i0;
++            i11 = j1 * N + i1;
++        }
++
++        private static float Mix(float[] f, int i00, int i10, int i01, int i11, float fx, float fy)
++        {
++            float top = f[i00] + (f[i10] - f[i00]) * fx;
++            float bottom = f[i01] + (f[i11] - f[i01]) * fx;
++
++            return top + (bottom - top) * fy;
++        }
++
++        // Catmull-Rom over the 4 x 4 samples around a point: smooth where bilinear has kinks at every
++        // cell edge (those kinks drew foam with right-angled corners).
++        private static void Cubic(Cascade c, double x, double y, out int i0, out int j0, out float fx, out float fy)
++        {
++            double u = x / c.L * N, v = y / c.L * N;
++            u -= Math.Floor(u / N) * N;
++            v -= Math.Floor(v / N) * N;
++            i0 = (int)u;
++            j0 = (int)v;
++            fx = (float)(u - i0);
++            fy = (float)(v - j0);
++        }
++
++        private static float CatmullRom(float a, float b, float c, float d, float t) =>
++            0.5f * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
++
++        private static float SmoothAt(float[] f, int i0, int j0, float fx, float fy)
++        {
++            Span<float> col = stackalloc float[4];
++
++            for (int r = 0; r < 4; r++)
++            {
++                int row = ((j0 - 1 + r) % N + N) % N * N;
++                float a = f[row + ((i0 - 1) % N + N) % N];
++                float b = f[row + i0 % N];
++                float c = f[row + (i0 + 1) % N];
++                float d = f[row + (i0 + 2) % N];
++                col[r] = CatmullRom(a, b, c, d, fx);
++            }
++
++            return CatmullRom(col[0], col[1], col[2], col[3], fy);
++        }
++
++        // The sea at a world point: height and its slopes in Z (Z a tile), the sideways shift in tiles,
++        // and foam 0..1.
++        public static void Sample(double x, double y, out float h, out float gx, out float gy, out float hx, out float hy, out float foam)
++        {
++            if (!_ready)
++            {
++                h = gx = gy = hx = hy = foam = 0;
++
++                return;
++            }
++
++            double sh = 0, sgx = 0, sgy = 0, sdx = 0, sdy = 0, xx = 0, yy = 0, xy = 0;
++
++            foreach (var c in _cascades)
++            {
++                Bilinear(c, x, y, out int a, out int b, out int cc, out int d, out float fx, out float fy);
++                sh += Mix(c.H, a, b, cc, d, fx, fy);
++                sgx += Mix(c.Gx, a, b, cc, d, fx, fy);
++                sgy += Mix(c.Gy, a, b, cc, d, fx, fy);
++                sdx += Mix(c.Dx, a, b, cc, d, fx, fy);
++                sdy += Mix(c.Dy, a, b, cc, d, fx, fy);
++                Cubic(c, x, y, out int ci, out int cj, out float cfx, out float cfy);
++                xx += SmoothAt(c.Dxx, ci, cj, cfx, cfy);
++                yy += SmoothAt(c.Dyy, ci, cj, cfx, cfy);
++                xy += SmoothAt(c.Dxy, ci, cj, cfx, cfy);
++            }
++
++            Cubic(_big, x, y, out int fi, out int fj, out float ffx, out float ffy);
++            double lingering = Math.Clamp(SmoothAt(_foam, fi, fj, ffx, ffy), 0, 1);
++
++            double l = _s.Choppiness;
++            h = (float)(sh / ZTiles);
++            gx = (float)(sgx / ZTiles);
++            gy = (float)(sgy / ZTiles);
++            hx = (float)(l * sdx);
++            hy = (float)(l * sdy);
++            foam = (float)Math.Max(lingering, FoamAt(xx, yy, xy));
 +        }
 +    }
 +}
@@ -3988,10 +5039,10 @@ index 000000000..dcf1d0ca7
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 new file mode 100644
-index 000000000..72222d0c0
+index 000000000..0e3c4f3ec
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
-@@ -0,0 +1,398 @@
+@@ -0,0 +1,429 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement for other players (MORDHUO.md Phase 2, 2.5).
@@ -4094,6 +5145,24 @@ index 000000000..72222d0c0
 +
 +            tick = 0;
 +            return false;
++        }
++
++        /// <summary>
++        ///     The server tick to draw boats at now (MordhuoBoats): the delay a nearby player is drawn behind (cadence 1),
++        ///     so a boat and the players on it are drawn on the same clock.
++        /// </summary>
++        public static bool TryGetBoatRenderTick(out double tick)
++        {
++            tick = 0;
++
++            if (!_clockKnown)
++            {
++                return false;
++            }
++
++            double delay = TickMs + Math.Max(_jitterMs, TickMs) + DelayMarginMs;
++            tick = (Time.Ticks - _clockOffsetMs - delay) / TickMs;
++            return true;
 +        }
 +
 +        public static int TrackedCount => _tracks.Count;
@@ -4298,7 +5367,20 @@ index 000000000..72222d0c0
 +
 +                double renderTick = (now - _clockOffsetMs - track.DelayMs) / TickMs;
 +                Sample(track, renderTick, out long x, out long y, out Snap at);
++
++                // On a moving deck: drawn where the deck is drawn (BOATS.md), bobbing with it.
++                bool aboard = MordhuoBoats.ShiftRider(serial, renderTick, ref x, ref y, out float bob, out int depthX, out int depthY);
 +                Apply(world, mobile, x, y, at, walkTilesPerSecond, runPoseFactor);
++                mobile.MordhuoDepth = aboard;
++                mobile.MordhuoDepthX = depthX;
++                mobile.MordhuoDepthY = depthY;
++
++                // The bob in Z, as the deck's (MordhuoBoats.Place): it leaves the draw order alone. A mobile is drawn at
++                // Y - Z where an item is drawn at Y + Z, so the sign turns to move with the deck.
++                if (aboard)
++                {
++                    mobile.Offset.Z = -bob;
++                }
 +                track.DrawnX = x;
 +                track.DrawnY = y;
 +                track.Drawn = true;
@@ -4519,6 +5601,1589 @@ index 000000000..8ee01ceb2
 +            {
 +            }
 +        }
++    }
++}
+diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoWater.cs b/src/ClassicUO.Client/Game/Managers/MordhuoWater.cs
+new file mode 100644
+index 000000000..f052f46c8
+--- /dev/null
++++ b/src/ClassicUO.Client/Game/Managers/MordhuoWater.cs
+@@ -0,0 +1,1577 @@
++// SPDX-License-Identifier: BSD-2-Clause
++
++// MORDHUO waves (WATER.md). The ocean drawn the way UO draws its hills: each water tile is a quad
++// whose corners rise and fall, the original 44x44 water art stretched across it with nearest-pixel
++// sampling, lit by the same normals stretched land uses (shader mode WATER: stretched-land lighting
++// rescaled so a flat tile keeps the art's own brightness). Nothing new is drawn: only the classic
++// pixels, moved.
++//
++// - The height field is a sum of waves (WATER.md's Gerstner model): each has a direction, a
++//   wavelength, an amplitude in Z (4 px each, as land), a speed and a steepness (the sideways
++//   bunching toward crests that sharpens them). Two sets, summed: the hand-set Waves (the swell)
++//   and a generated Spectrum (chop: waves spread around the wind, wavelengths spaced through a
++//   range, height growing with wavelength, seeded). The wind blows from -70 degrees, locked (the
++//   Captain, 2026-11-02: any other direction shows the whole sea sliding one way, which gives the
++//   algorithm away). Waves too short for the drawn grid fade out instead of aliasing.
++// - The randomizer (Randomize): every knob wanders on its own around the value set for it, a
++//   random walk pulled back harder the further it strays, with now and then a gust that throws it
++//   somewhere else for a few seconds, so the sea is never the same twice. Continuous knobs drift
++//   every frame; the discrete ones (subdivisions, stepped motion, tile variety, the spectrum's seed)
++//   change now and then and come back. Docks calming the water is never randomized. Nothing jumps: phases are
++//   integrated over time and measured from the player (with the offset carried exactly when the
++//   player moves), so a wave's speed or length can change mid-flight; spectrum waves fade in and
++//   out as the count moves; a new seed crossfades the old sea into the new.
++// - Wind patches: the waves' height is modulated by a slow, drifting pattern many tiles across.
++// - Tile variety: each water tile's art is mirrored one of four ways, chosen by its position, so
++//   the art's own speckle no longer repeats every tile (VaryTiles).
++// - Ocean is land water (0xA8-0xAB); harbours and lakes are water statics laid over a sea floor
++//   (which isn't drawn under them) or the land. The full ones (0x1797-0x179C) are drawn here,
++//   sharing corners with the ocean; the shoreline edge pieces are drawn as UO draws them, and count
++//   as coast.
++// - Wave water out at sea is drawn a little deeper than its tile (_depthK, none at the coast), so a
++//   raised crest never covers a dock, a boat or a person standing north of it; statics below the
++//   water on their tile (a pier's supports) go as deep, and stay under it. The view draws tiles far
++//   enough past its edges that a crest rising from beyond them is never missing (CullMarginPx).
++// - Calm at the coast: height eases to nothing over ShoreTiles of water from any tile that isn't
++//   water. Distances to the coast are kept per tile, so ShoreTiles and CalmUnderStatics can change
++//   freely.
++// - Water tiles leave the chunk mesh and are drawn each frame, Subdivisions x Subdivisions quads a
++//   tile. Each grid point's waves are worked out once a frame and shared by the tiles around it.
++// - Settings in mordhuo-water.json beside the exe, re-read within a tenth of a second of being saved
++//   (written with defaults when missing, so deleting it resets them); tools/waterpanel.py edits it
++//   live with sliders. In game: -water [on|off|smooth N|step MS|reload|status].
++// - Client-only and visual: nothing reaches the server, and each client's sea is its own.
++
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Text;
++using System.Text.Json;
++using ClassicUO.Game.GameObjects;
++using ClassicUO.Renderer;
++using ClassicUO.Utility.Logging;
++using Microsoft.Xna.Framework;
++
++namespace ClassicUO.Game.Managers
++{
++    internal static class MordhuoWater
++    {
++        // The wind's direction, locked (header).
++        public const double WindDegrees = -70;
++
++        private const int MaxSubdivisions = 8;
++        private const int PoolSize = 32;
++        private const int CoastSearch = 10; // tiles searched for the coast; ShoreTiles stays under it
++        private const string FileName = "mordhuo-water.json";
++
++        // ------------------------------------------------------------------ knobs
++
++        // One setting as the randomizer sees it: the value set for it (Base), the value in use (Value),
++        // how far it may go (Lo, Hi), how far it usually wanders (Spread, a standard deviation) and how
++        // long it takes to come back (Tau, seconds).
++        private sealed class Knob
++        {
++            public double Base, Value, Target, Gust, Lo, Hi, Spread, Tau;
++            private bool _set;
++
++            public void Set(double b, double lo, double hi, double spread, double tau)
++            {
++                if (_set)
++                {
++                    // A slider moved: follow it at once, wandering on from there.
++                    Value += b - Base;
++                    Target += b - Base;
++                }
++                else
++                {
++                    Value = Target = b;
++                    _set = true;
++                }
++
++                Base = b;
++                Lo = Math.Min(lo, b);
++                Hi = Math.Max(hi, b);
++                Spread = spread;
++                Tau = tau;
++                Value = Math.Clamp(Value, Lo, Hi);
++                Target = Math.Clamp(Target, Lo, Hi);
++            }
++
++            public double Step(double dt)
++            {
++                double amount = _randomize ? _randomizeAmount : 0;
++
++                if (amount <= 0 || Spread <= 0)
++                {
++                    Target = Value += (Base - Value) * Math.Min(1, dt * 6);
++                    Gust = 0;
++
++                    return Value;
++                }
++
++                double rate = Math.Max(0.05, _randomizeRate);
++                double tau = Tau / rate;
++                double spread = Spread * amount;
++
++                // A gust: now and then the knob is thrown somewhere else, and drawn back over seconds.
++                if (_rng.NextDouble() < dt * _chaos / 240.0)
++                {
++                    Gust = spread * (_rng.NextDouble() * 5 - 2.5);
++                }
++
++                Gust *= Math.Exp(-dt / 6);
++
++                // The random walk moves the target; pulled back in proportion, and much harder the
++                // further out it is: extremes are visited, not lived in.
++                double dev = Target - (Base + Gust);
++                double far = Math.Min(10, 1 + dev * dev / (4 * spread * spread));
++                double sigma = spread * Math.Sqrt(2 / tau);
++                Target += -dev / tau * far * dt + sigma * Math.Sqrt(dt) * Gauss();
++
++                if (Target < Lo)
++                {
++                    Target = Math.Min(Hi, Lo + (Lo - Target));
++                }
++                else if (Target > Hi)
++                {
++                    Target = Math.Max(Lo, Hi - (Target - Hi));
++                }
++
++                // The value follows the target smoothly: a random walk is rough from frame to frame,
++                // and that roughness read as jitter.
++                double smooth = Math.Max(1.5, tau / 4);
++                Value += (Target - Value) * Math.Min(1, dt / smooth);
++
++                return Value;
++            }
++        }
++
++        // A setting that only takes some values: held, now and then replaced, and brought back.
++        private sealed class Flip
++        {
++            public double Base, Value;
++            private double _until;
++
++            // every: mean seconds between changes; pick: what to change to; hold: (min, max) seconds.
++            public double Step(double now, double every, Func<double> pick, double holdMin, double holdMax)
++            {
++                if (!_randomize || _randomizeAmount <= 0)
++                {
++                    _until = 0;
++
++                    return Value = Base;
++                }
++
++                if (now >= _until)
++                {
++                    if (Value != Base)
++                    {
++                        Value = Base; // back home for a while
++                        _until = now + every * (0.5 + _rng.NextDouble()) / Math.Max(0.05, _randomizeRate);
++                    }
++                    else if (_rng.NextDouble() < 0.5 * Math.Max(0.1, _chaos))
++                    {
++                        Value = pick();
++                        _until = now + holdMin + (holdMax - holdMin) * _rng.NextDouble();
++                    }
++                    else
++                    {
++                        _until = now + every * (0.5 + _rng.NextDouble()) / Math.Max(0.05, _randomizeRate);
++                    }
++                }
++
++                return Value;
++            }
++        }
++
++        private static readonly Random _rng = new();
++
++        private static double Gauss()
++        {
++            double u1 = 1 - _rng.NextDouble();
++            double u2 = _rng.NextDouble();
++
++            return Math.Sqrt(-2 * Math.Log(u1)) * Math.Cos(2 * Math.PI * u2);
++        }
++
++        public static bool Enabled { get; private set; } = true;
++
++        // Bumped whenever which tiles leave the chunk mesh changes; a mesh built under another
++        // version is rebuilt (GameScene).
++        public static int MeshVersion { get; private set; } = 1;
++
++        private static bool _randomize = true;
++        private static double _randomizeAmount = 1, _randomizeRate = 1, _chaos = 1;
++
++        private static readonly Knob _amplitudeScale = new(), _speedScale = new(), _steepnessScale = new(),
++            _wavelengthScale = new(), _lightGain = new(), _patchiness = new(), _patchTiles = new(), _patchSpeed = new(),
++            _shoreTiles = new();
++
++        private static readonly Knob _spCount = new(), _spSpread = new(), _spMin = new(), _spMax = new(), _spAmp = new(),
++            _spPower = new(), _spSpeed = new(), _spSteep = new();
++
++        // The ocean model (MordhuoOcean); its patch sizes and band split are fixed, not randomized.
++        private static bool _oceanModel = true;
++
++        private static readonly Knob _ocHeight = new(), _ocPeak = new(), _ocChop = new(), _ocSpread = new(), _ocAgainst = new(),
++            _ocCutoff = new(), _ocTime = new(), _ocEvolve = new(), _ocFoamThreshold = new(), _ocFoamWidth = new(),
++            _ocFoamSeconds = new(), _ocFoamStrength = new(), _ocDetail = new(), _ocLight = new();
++
++        private static double _ocPatch = 61, _ocDetailPatch = 15.9, _ocSplit = 4, _gridEff = 1;
++        private static float _foamStrength;
++
++        private static readonly Knob[] _knobs =
++        {
++            _amplitudeScale, _speedScale, _steepnessScale, _wavelengthScale, _lightGain, _patchiness, _patchTiles,
++            _patchSpeed, _shoreTiles, _spCount, _spSpread, _spMin, _spMax, _spAmp, _spPower, _spSpeed, _spSteep,
++            _ocHeight, _ocPeak, _ocChop, _ocSpread, _ocAgainst, _ocCutoff, _ocTime, _ocEvolve, _ocFoamThreshold,
++            _ocFoamWidth, _ocFoamSeconds, _ocFoamStrength, _ocDetail, _ocLight
++        };
++
++        private static readonly Flip _subdivisions = new(), _stepMs = new(), _varyTiles = new(), _calmUnderStatics = new(), _seed = new();
++
++        private static readonly bool[] _isWave = new bool[0x10000];
++        private static readonly bool[] _isWaveStatic = new bool[0x10000];
++        private static readonly bool[] _isHiddenOverWater = new bool[0x10000];
++
++        // ------------------------------------------------------------------ waves
++
++        private sealed class Wave
++        {
++            // Hand-set waves: one knob a parameter. Spectrum waves: their gene.
++            public Knob Dir = new(), Len = new(), Amp = new(), Speed = new(), Steep = new(), Phase = new();
++            public double GeneU, GeneDir, GenePhase, GeneJitter;
++
++            // State carried from frame to frame.
++            public double Theta, ThetaShown, Sigma, Weight;
++
++            // This frame's.
++            public double K, Dx, Dy, A, Q, Omega, Ph;
++        }
++
++        private sealed class Pool
++        {
++            public int Seed;
++            public readonly Wave[] Waves = new Wave[PoolSize];
++            public double Mix; // 0..1, crossfading in (the current pool) or out (the last one)
++        }
++
++        private static readonly List<Wave> _manual = new();
++        private static Pool _pool, _oldPool;
++        private static Wave[] _live = Array.Empty<Wave>();
++        private static int _liveCount;
++
++        // The reference point every wave's phase is measured from (the player's tile): its moves are
++        // carried into each wave's Sigma, so the sea stays put under it, while a wave's length or
++        // direction changing reshapes it about the player rather than about a far-off map origin.
++        private static double _cx, _cy;
++        private static bool _haveRef;
++
++        private static double _patchTheta, _patchThetaShown, _patchSigmaA, _patchSigmaB;
++
++        private static double _now, _risePx;
++        private static uint _lastTick;
++        private static long _stepIndex = -1;
++        private static int _drawSubdivisions = 1;
++        private static bool _drawVary = true;
++        private static double _drawShore = 4;
++        private static bool _drawCalmUnderStatics;
++
++        // A crest drawn raised reaches over the tiles north of it, whose depth is lower: everything on
++        // them (dock planks, boats, people) would be drawn under it. So wave water is drawn deeper than its
++        // tile, by up to this many tiles (the most a crest can rise, 22 px a tile of x + y, plus one), in
++        // proportion to how open the tile is: none at the coast, where nothing rises and the land around
++        // (a beach's sea-floor slope, the sand) must keep classic order with it, the whole of it out at
++        // sea.
++        private static double _depthK = 1;
++
++        // How far past the view's edges water must be drawn: the most a crest can rise, or a trough sink.
++        public static int CullMarginPx => Enabled ? (int)Math.Ceiling(_risePx) + 8 : 0;
++
++        private static uint _lastPoll;
++        private static DateTime _fileStamp;
++        private static bool _loaded;
++
++        // Distances (tiles) from each water tile to the coast: to land, and to land or a static over
++        // the water; 0 on a tile that isn't open water.
++        private struct Coast
++        {
++            public float Land, All;
++        }
++
++        private static readonly Dictionary<long, Coast> _coast = new();
++        private static int _coastMap = -1;
++
++        // The waves at each grid point, worked out once a frame.
++        private struct FieldSample
++        {
++            public long Key;
++            public int Frame;
++            public float H, Gx, Gy, Hx, Hy, Foam;
++        }
++
++        private const int CacheBits = 16;
++        private static readonly FieldSample[] _cache = new FieldSample[1 << CacheBits];
++        private static int _frame = 1;
++
++        private static readonly Vector2[] _pos = new Vector2[(MaxSubdivisions + 1) * (MaxSubdivisions + 1)];
++        private static readonly Vector2[] _uv = new Vector2[(MaxSubdivisions + 1) * (MaxSubdivisions + 1)];
++        private static readonly Vector3[] _normal = new Vector3[(MaxSubdivisions + 1) * (MaxSubdivisions + 1)];
++        private static readonly Vector3[] _hue = new Vector3[(MaxSubdivisions + 1) * (MaxSubdivisions + 1)];
++
++        private static string FilePath => Path.Combine(CUOEnviroment.ExecutablePath, FileName);
++
++        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
++        public static bool IsWave(ushort graphic) => _isWave[graphic];
++
++        // Whether this land tile is drawn by the waves (and so kept out of the chunk mesh): ocean, or the
++        // sea floor under harbour water, which isn't drawn at all.
++        public static bool Handles(Land land) => Enabled && (_isWave[land.Graphic] || UnderWaveStatic(land));
++
++        // How much deeper wave water (and what lies under it) is drawn than its tile; see _depthK.
++        public static float DepthShift(World world, int x, int y)
++        {
++            if (!Enabled)
++            {
++                return 0f;
++            }
++
++            CheckCoastMap(world);
++
++            return (float)(TileOpen(world, x, y) * _depthK);
++        }
++
++        // A static lower than the wave water on its own tile (a pier's supports, a wreck): it stays
++        // under the water, drawn as much deeper as the water is, and kept out of the chunk mesh.
++        public static bool Submerged(Static st)
++        {
++            if (!Enabled)
++            {
++                return false;
++            }
++
++            for (var o = st.World.Map.GetTile(st.X, st.Y, false); o != null; o = o.TNext)
++            {
++                if (o is Land land ? _isWave[land.Graphic] && land.Z > st.Z
++                    : o is Static w && w != st && _isWaveStatic[w.Graphic] && w.Z > st.Z)
++                {
++                    return true;
++                }
++            }
++
++            return false;
++        }
++
++        // A seam piece laid over full water (0x1796 along a harbour's outer edge: a diamond outline of
++        // water art over the water itself, on harbour water or the open sea). Flat over flat water it was hardly seen; over moving water it stays
++        // put and draws a comb of lines across the sea, so while the waves are on it isn't drawn.
++        public static bool Hidden(Static st)
++        {
++            if (!Enabled || !_isHiddenOverWater[st.Graphic])
++            {
++                return false;
++            }
++
++            for (var o = st.World.Map.GetTile(st.X, st.Y, false); o != null; o = o.TNext)
++            {
++                if (o is Static w ? w != st && _isWaveStatic[w.Graphic] : o is Land l && _isWave[l.Graphic])
++                {
++                    return true;
++                }
++            }
++
++            return false;
++        }
++
++        private static bool UnderWaveStatic(Land land)
++        {
++            for (var o = land.TNext; o != null; o = o.TNext)
++            {
++                if (o is Static st && _isWaveStatic[st.Graphic])
++                {
++                    return true;
++                }
++            }
++
++            return false;
++        }
++
++        // Water statics (harbours and lakes): drawn by the waves too.
++        public static bool HandlesStatic(ushort graphic) => Enabled && _isWaveStatic[graphic];
++
++        // ------------------------------------------------------------------ each frame
++
++        // Once a frame, before chunk meshes are built: the settings file when it changes, the
++        // randomizer, and this frame's waves.
++        public static void Poll(World world)
++        {
++            _frame++;
++
++            double dt = _lastTick == 0 ? 0 : Math.Clamp((Time.Ticks - _lastTick) / 1000.0, 0, 0.1);
++            _lastTick = Time.Ticks;
++            _now += dt;
++
++            ReadFile();
++
++            if (!Enabled)
++            {
++                return;
++            }
++
++            StepKnobs(dt);
++            MoveReference(world);
++
++            if (_oceanModel)
++            {
++                BuildOceanFrame(dt);
++            }
++            else
++            {
++                BuildFrame(dt);
++            }
++
++            SendLive();
++        }
++
++        // ------------------------------------------------------------------ the live feed
++
++        // Four times a second, the values in use (the randomizer's, not the file's) go to the waves panel
++        // (tools/waterpanel.py) as one small datagram to 127.0.0.1:8771. Loopback only; nothing listens
++        // unless the panel is running, and then nothing is lost but the datagram. Not a file: a file
++        // rewritten four times a second is churn a malware scanner can mistake for ransomware.
++        private const int LivePort = 8771;
++        private static System.Net.Sockets.UdpClient _liveSocket;
++        private static uint _lastLive;
++        private static readonly StringBuilder _liveText = new(4096);
++
++        private static void SendLive()
++        {
++            if (Time.Ticks - _lastLive < 250)
++            {
++                return;
++            }
++
++            _lastLive = Time.Ticks;
++
++            try
++            {
++                var sb = _liveText;
++                sb.Clear();
++                sb.Append('{');
++
++                void Add(string key, double v)
++                {
++                    sb.Append('"').Append(key).Append("\":").Append(v.ToString("0.####", CultureInfo.InvariantCulture)).Append(',');
++                }
++
++                Add("AmplitudeScale", _amplitudeScale.Value);
++                Add("WavelengthScale", _wavelengthScale.Value);
++                Add("SpeedScale", _speedScale.Value);
++                Add("SteepnessScale", _steepnessScale.Value);
++                Add("LightGain", _lightGain.Value);
++                Add("Patchiness", _patchiness.Value);
++                Add("PatchTiles", _patchTiles.Value);
++                Add("PatchSpeed", _patchSpeed.Value);
++                Add("ShoreTiles", _drawShore);
++                Add("Subdivisions", _drawSubdivisions);
++                Add("StepMs", _stepMs.Value);
++                Add("VaryTiles", _drawVary ? 1 : 0);
++                Add("CalmUnderStatics", _drawCalmUnderStatics ? 1 : 0);
++                Add("Spectrum.Count", _spCount.Value);
++                Add("Spectrum.Seed", _pool?.Seed ?? 0);
++                Add("Spectrum.SpreadDegrees", _spSpread.Value);
++                Add("Spectrum.MinWavelengthTiles", _spMin.Value);
++                Add("Spectrum.MaxWavelengthTiles", _spMax.Value);
++                Add("Spectrum.AmplitudeZ", _spAmp.Value);
++                Add("Spectrum.AmplitudePower", _spPower.Value);
++                Add("Spectrum.SpeedAtMax", _spSpeed.Value);
++                Add("Spectrum.Steepness", _spSteep.Value);
++                Add("Ocean.HeightZ", _ocHeight.Value);
++                Add("Ocean.PeakWavelengthTiles", _ocPeak.Value);
++                Add("Ocean.Choppiness", _ocChop.Value);
++                Add("Ocean.SpreadPower", _ocSpread.Value);
++                Add("Ocean.AgainstWind", _ocAgainst.Value);
++                Add("Ocean.SmallCutoffTiles", _ocCutoff.Value);
++                Add("Ocean.TimeScale", Math.Clamp(_ocTime.Value, 0.1, 0.5));
++                Add("Ocean.Evolve", _ocEvolve.Value);
++                Add("Ocean.DetailGain", _ocDetail.Value);
++                Add("Ocean.PatchTiles", _ocPatch);
++                Add("Ocean.DetailPatchTiles", _ocDetailPatch);
++                Add("Ocean.SplitWavelengthTiles", _ocSplit);
++                Add("Ocean.FoamThreshold", _ocFoamThreshold.Value);
++                Add("Ocean.FoamWidth", _ocFoamWidth.Value);
++                Add("Ocean.FoamSeconds", _ocFoamSeconds.Value);
++                Add("Ocean.FoamStrength", _ocFoamStrength.Value);
++                Add("Ocean.LightGain", _ocLight.Value);
++
++                for (int i = 0; i < _manual.Count; i++)
++                {
++                    var w = _manual[i];
++                    string pre = "Waves." + i + ".";
++                    Add(pre + "DirectionDegrees", w.Dir.Value);
++                    Add(pre + "WavelengthTiles", w.Len.Value);
++                    Add(pre + "AmplitudeZ", w.Amp.Value);
++                    Add(pre + "SpeedTilesPerSecond", w.Speed.Value);
++                    Add(pre + "Steepness", w.Steep.Value);
++                    Add(pre + "Phase", w.Phase.Value);
++                }
++
++                sb[sb.Length - 1] = '}';
++
++                _liveSocket ??= new System.Net.Sockets.UdpClient();
++                byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
++                _liveSocket.Send(bytes, bytes.Length, new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, LivePort));
++            }
++            catch
++            {
++                // Nobody listening, or no network stack: the feed is a convenience, never an error.
++            }
++        }
++
++        // The shared surface knobs (AmplitudeScale, WavelengthScale, SteepnessScale, SpeedScale) scale the
++        // ocean too: its height, peak wavelength, choppiness and speed (still held to 0.1-0.5).
++        private static void BuildOceanFrame(double dt)
++        {
++            _gridEff += (_drawSubdivisions - _gridEff) * Math.Min(1, dt);
++
++            var os = new MordhuoOcean.Settings
++            {
++                WindDegrees = WindDegrees,
++                HeightZ = Math.Max(0, _ocHeight.Value * _amplitudeScale.Value),
++                PeakWavelength = Math.Max(0.5, _ocPeak.Value * _wavelengthScale.Value),
++                Choppiness = Math.Max(0, _ocChop.Value * _steepnessScale.Value),
++                SpreadPower = Math.Max(0, _ocSpread.Value),
++                AgainstWind = Math.Clamp(_ocAgainst.Value, 0, 1),
++                SmallCutoff = Math.Max(0, _ocCutoff.Value),
++                PatchTiles = _ocPatch,
++                DetailPatchTiles = _ocDetailPatch,
++                SplitWavelength = _ocSplit,
++                DetailGain = Math.Max(0, _ocDetail.Value),
++                TimeScale = Math.Clamp(_ocTime.Value * _speedScale.Value, 0.1, 0.5),
++                Evolve = Math.Max(0, _ocEvolve.Value),
++                FoamThreshold = _ocFoamThreshold.Value,
++                FoamWidth = Math.Max(0.01, _ocFoamWidth.Value),
++                FoamSeconds = Math.Max(0, _ocFoamSeconds.Value),
++                GridPerTile = _gridEff
++            };
++
++            MordhuoOcean.Step(os, dt);
++            _foamStrength = (float)Math.Max(0, _ocFoamStrength.Value);
++
++            // The wind patches drift as in the waves model.
++            double kp = 2 * Math.PI / Math.Max(1, _patchTiles.Value);
++            _patchTheta += _patchSpeed.Value * kp * dt;
++            _patchThetaShown = _patchTheta;
++
++            _risePx = MordhuoOcean.RisePx(os);
++            _depthK = _risePx / 22.0 + 1;
++        }
++
++        private static void ReadFile()
++        {
++            if (_loaded && Time.Ticks - _lastPoll < 100)
++            {
++                return;
++            }
++
++            _lastPoll = Time.Ticks;
++
++            try
++            {
++                string path = FilePath;
++
++                if (!File.Exists(path))
++                {
++                    // Missing: the defaults, written out (deleting the file resets them).
++                    string json = DefaultJson();
++                    Load(json);
++                    File.WriteAllText(path, json);
++                    _fileStamp = File.GetLastWriteTimeUtc(path);
++                    _loaded = true;
++
++                    return;
++                }
++
++                DateTime stamp = File.GetLastWriteTimeUtc(path);
++
++                if (_loaded && stamp == _fileStamp)
++                {
++                    return;
++                }
++
++                Load(File.ReadAllText(path));
++                _fileStamp = stamp; // only once read: a file caught half-written is read again next time
++                _loaded = true;
++            }
++            catch (Exception e)
++            {
++                if (!_loaded)
++                {
++                    Load(DefaultJson());
++                    _loaded = true;
++                    Log.Warn($"MORDHUO water: {FileName} not read, defaults used: {e.Message}");
++                }
++            }
++        }
++
++        private static void StepKnobs(double dt)
++        {
++            foreach (var k in _knobs)
++            {
++                k.Step(dt);
++            }
++
++            foreach (var w in _manual)
++            {
++                w.Dir.Step(dt);
++                w.Len.Step(dt);
++                w.Amp.Step(dt);
++                w.Speed.Step(dt);
++                w.Steep.Step(dt);
++                w.Phase.Step(dt);
++            }
++
++            int baseSub = (int)_subdivisions.Base;
++            _drawSubdivisions = (int)_subdivisions.Step(_now, 25, () => _rng.Next(1, Math.Min(MaxSubdivisions, Math.Max(3, baseSub + 2)) + 1), 6, 20);
++            _stepMs.Step(_now, 45, () => 50 + _rng.Next(0, 120), 3, 10);
++            _drawVary = _varyTiles.Step(_now, 60, () => 1 - _varyTiles.Base, 4, 12) > 0.5;
++            // Not randomized (the Captain, 2026-11-02): docks calming the water is the dead buffer around
++            // them he ruled out, so it stays as set.
++            _drawCalmUnderStatics = _calmUnderStatics.Base > 0.5;
++            _drawShore = Math.Clamp(_shoreTiles.Value, 0, CoastSearch - 1);
++
++            // A new seed: the old sea fades out as the new one fades in.
++            int seed = (int)_seed.Step(_now, 45, () => _rng.Next(0, 1000), 20, 60);
++
++            if (_pool == null || seed != _pool.Seed)
++            {
++                if (_pool != null)
++                {
++                    _oldPool = _pool;
++                }
++
++                _pool = MakePool(seed, _pool == null ? 1 : 0);
++            }
++
++            double mixRate = dt / 5.0;
++            _pool.Mix = Math.Min(1, _pool.Mix + mixRate);
++
++            if (_oldPool != null)
++            {
++                _oldPool.Mix -= mixRate;
++
++                if (_oldPool.Mix <= 0)
++                {
++                    _oldPool = null;
++                }
++            }
++        }
++
++        private static Pool MakePool(int seed, double mix)
++        {
++            var r = new Random(seed);
++            var p = new Pool { Seed = seed, Mix = mix };
++            double u0 = r.NextDouble();
++
++            for (int i = 0; i < PoolSize; i++)
++            {
++                p.Waves[i] = new Wave
++                {
++                    // Spread through the wavelength range so the first few already cover it.
++                    GeneU = (u0 + i * 0.6180339887) % 1.0,
++                    GeneDir = r.NextDouble() * 2 - 1,
++                    GenePhase = r.NextDouble() * 2 * Math.PI,
++                    GeneJitter = 0.9 + 0.2 * r.NextDouble()
++                };
++            }
++
++            return p;
++        }
++
++        private static void MoveReference(World world)
++        {
++            var player = world?.Player;
++
++            if (player == null)
++            {
++                return;
++            }
++
++            double x = player.X, y = player.Y;
++
++            if (!_haveRef)
++            {
++                _cx = x;
++                _cy = y;
++                _haveRef = true;
++
++                return;
++            }
++
++            double dx = x - _cx, dy = y - _cy;
++
++            if (dx == 0 && dy == 0)
++            {
++                return;
++            }
++
++            void Carry(Wave w) => w.Sigma += w.K * (w.Dx * dx + w.Dy * dy);
++
++            foreach (var w in _manual)
++            {
++                Carry(w);
++            }
++
++            foreach (var p in new[] { _pool, _oldPool })
++            {
++                if (p != null)
++                {
++                    foreach (var w in p.Waves)
++                    {
++                        Carry(w);
++                    }
++                }
++            }
++
++            double kp = 2 * Math.PI / Math.Max(1, _patchTiles.Value);
++            _patchSigmaA += kp * (0.87 * dx + 0.5 * dy);
++            _patchSigmaB += kp * 0.73 * (-0.34 * dx + 0.94 * dy);
++
++            _cx = x;
++            _cy = y;
++        }
++
++        // This frame's waves from the knobs: directions, lengths, heights, speeds; phases advanced.
++        private static void BuildFrame(double dt)
++        {
++            int need = _manual.Count + 2 * PoolSize;
++
++            if (_live.Length < need)
++            {
++                _live = new Wave[need];
++            }
++
++            _liveCount = 0;
++            int n = _drawSubdivisions;
++            double lenScale = Math.Max(0.05, _wavelengthScale.Value);
++            double speedScale = _speedScale.Value;
++            double ampScale = Math.Max(0, _amplitudeScale.Value);
++
++            // Stepped motion: phases advance every frame, but what is drawn only catches up each step.
++            int stepMs = (int)_stepMs.Value;
++            bool catchUp = true;
++
++            if (stepMs > 0)
++            {
++                long idx = (long)(_now * 1000 / stepMs);
++                catchUp = idx != _stepIndex;
++                _stepIndex = idx;
++            }
++
++            void Advance(Wave w, double dirDeg, double len, double ampZ, double speed, double steep, double phase, double weightTarget)
++            {
++                len *= lenScale;
++                double rad = dirDeg * Math.PI / 180.0;
++                w.Dx = Math.Cos(rad);
++                w.Dy = Math.Sin(rad);
++                w.K = 2 * Math.PI / Math.Max(0.3, len);
++
++                // A wavelength scaled keeps deep water's speed for its length (c ~ sqrt(L)).
++                w.Omega = w.K * speed * Math.Sqrt(lenScale) * speedScale;
++                w.Theta += w.Omega * dt;
++
++                if (catchUp)
++                {
++                    w.ThetaShown = w.Theta;
++                }
++
++                // Too short for the grid: fades out between three and two grid points a wavelength.
++                double fade = Math.Clamp(len * n - 2, 0, 1);
++                fade = fade * fade * (3 - 2 * fade);
++                double target = weightTarget * fade;
++                w.Weight += (target - w.Weight) * Math.Min(1, dt * 1.5);
++
++                w.A = ampZ * ampScale * w.Weight;
++                w.Ph = phase;
++                w.Q = ampZ == 0 ? 0 : Math.Clamp(steep * _steepnessScale.Value * ampScale, 0, 1) / w.K * w.Weight; // divided by the count below
++
++                if (w.Weight > 0.002)
++                {
++                    _live[_liveCount++] = w;
++                }
++            }
++
++            foreach (var w in _manual)
++            {
++                Advance(w, w.Dir.Value, Math.Max(0.5, w.Len.Value), w.Amp.Value, w.Speed.Value, w.Steep.Value, w.Phase.Value, 1);
++            }
++
++            double min = Math.Max(0.5, _spMin.Value), max = Math.Max(min + 0.25, _spMax.Value);
++            double count = Math.Max(0, _spCount.Value);
++
++            foreach (var p in new[] { _pool, _oldPool })
++            {
++                if (p == null)
++                {
++                    continue;
++                }
++
++                for (int i = 0; i < PoolSize; i++)
++                {
++                    var w = p.Waves[i];
++                    double len = max * Math.Pow(min / max, w.GeneU) * w.GeneJitter;
++                    double inCount = Math.Clamp(count - i, 0, 1);
++
++                    Advance(
++                        w,
++                        WindDegrees + _spSpread.Value * w.GeneDir,
++                        len,
++                        _spAmp.Value * Math.Pow(len / max, _spPower.Value),
++                        _spSpeed.Value * Math.Sqrt(len / max), // deep water: c ~ sqrt(L)
++                        _spSteep.Value,
++                        w.GenePhase,
++                        inCount * p.Mix
++                    );
++                }
++            }
++
++            // GPU Gems' Q_i = s / (k_i A_i n): sideways shifts that, together, never fold the surface over.
++            double total = 0;
++
++            for (int i = 0; i < _liveCount; i++)
++            {
++                total += _live[i].Weight;
++            }
++
++            total = Math.Max(1, total);
++            double rise = 0;
++
++            for (int i = 0; i < _liveCount; i++)
++            {
++                var w = _live[i];
++                w.Q /= total;
++                rise += Math.Abs(w.A) * 4 + w.Q * 2 * 22;
++            }
++
++            // The patches drift.
++            double kp = 2 * Math.PI / Math.Max(1, _patchTiles.Value);
++            _patchTheta += _patchSpeed.Value * kp * dt;
++
++            if (catchUp)
++            {
++                _patchThetaShown = _patchTheta;
++            }
++
++            _risePx = rise;
++            _depthK = rise / 22.0 + 1;
++        }
++
++        public static void Command(World world, string[] args)
++        {
++            string sub = args.Length > 1 ? args[1].ToLowerInvariant() : "";
++
++            switch (sub)
++            {
++                case "":
++                    SetEnabled(!Enabled);
++                    break;
++
++                case "on":
++                    SetEnabled(true);
++                    break;
++
++                case "off":
++                    SetEnabled(false);
++                    break;
++
++                case "smooth" when args.Length > 2 && int.TryParse(args[2], out int n):
++                    _subdivisions.Base = Math.Clamp(n, 1, MaxSubdivisions);
++                    break;
++
++                case "step" when args.Length > 2 && int.TryParse(args[2], out int ms):
++                    _stepMs.Base = Math.Max(0, ms);
++                    break;
++
++                case "reload":
++                    _loaded = false;
++                    _fileStamp = default;
++                    _lastPoll = 0;
++                    break;
++
++                case "status":
++                    break;
++
++                default:
++                    GameActions.Print(world, "-water [on|off|smooth 1-8|step ms|reload|status]  (settings: " + FileName + " beside the client; tools/waterpanel.py)");
++                    return;
++            }
++
++            GameActions.Print(
++                world,
++                $"Waves {(Enabled ? "on" : "off")} ({(_oceanModel ? "ocean" : "waves")}){(_randomize ? ", randomizing" : "")}: {_liveCount} waves, smooth {_drawSubdivisions}, " +
++                $"amplitude x{_amplitudeScale.Value:0.00}, wavelength x{_wavelengthScale.Value:0.00}, speed x{_speedScale.Value:0.00}, " +
++                $"chop {_spCount.Value:0.0} (seed {_pool?.Seed}), calm over {_drawShore:0.0} tiles"
++            );
++        }
++
++        private static void SetEnabled(bool on)
++        {
++            if (Enabled != on)
++            {
++                Enabled = on;
++                MeshVersion++;
++            }
++        }
++
++        // ------------------------------------------------------------------ drawing
++
++        public static bool DrawLand(Land land, UltimaBatcher2D batcher, int posX, int posY, float depth, ushort hue)
++        {
++            if (!_isWave[land.Graphic])
++            {
++                return false; // sea floor under harbour water
++            }
++
++            ref readonly var art = ref Client.Game.UO.Arts.GetLand(land.Graphic);
++
++            if (art.Texture == null)
++            {
++                return false;
++            }
++
++            // A tile already sloped by the map (rare for water) keeps its slope under the waves.
++            float b00 = 0, b10 = 0, b01 = 0, b11 = 0;
++
++            if (land.IsStretched)
++            {
++                int z4 = land.Z << 2;
++                b00 = z4 - land.YOffsets.Top;
++                b10 = z4 - land.YOffsets.Right;
++                b01 = z4 - land.YOffsets.Left;
++                b11 = z4 - land.YOffsets.Bottom;
++            }
++
++            Vector3 hueVec = hue != 0
++                ? new Vector3(hue - 1, ShaderHueTranslator.SHADER_LAND_HUED, 1f)
++                : new Vector3(0, ShaderHueTranslator.SHADER_WATER, 1f);
++
++            DrawSurface(land.World, land.X, land.Y, art.Texture, art.UV, batcher, posX, posY, depth + 0.5f - DepthShift(land.World, land.X, land.Y), hueVec, b00, b10, b01, b11);
++
++            return true;
++        }
++
++        // A water static: its art must be a flat 44 x 44 tile (anything else is drawn as UO draws it).
++        public static bool DrawStatic(Static st, UltimaBatcher2D batcher, int posX, int posY, float depth, ushort hue, float alpha)
++        {
++            ref readonly var art = ref Client.Game.UO.Arts.GetArt(st.Graphic);
++
++            if (art.Texture == null || art.UV.Width != 44 || art.UV.Height != 44)
++            {
++                return false;
++            }
++
++            Vector3 hueVec = hue != 0
++                ? new Vector3(hue - 1, ShaderHueTranslator.SHADER_LAND_HUED, alpha)
++                : new Vector3(0, ShaderHueTranslator.SHADER_WATER, alpha);
++
++            DrawSurface(st.World, st.X, st.Y, art.Texture, art.UV, batcher, posX, posY, depth + 0.5f - DepthShift(st.World, st.X, st.Y), hueVec, 0, 0, 0, 0);
++
++            return true;
++        }
++
++        private static void DrawSurface(
++            World world, int tx, int ty, Microsoft.Xna.Framework.Graphics.Texture2D texture, Rectangle uvRect,
++            UltimaBatcher2D batcher, int posX, int posY, float depth, Vector3 hueVec,
++            float b00, float b10, float b01, float b11)
++        {
++            CheckCoastMap(world);
++
++            float c00 = CornerCalm(world, tx, ty);
++            float c10 = CornerCalm(world, tx + 1, ty);
++            float c01 = CornerCalm(world, tx, ty + 1);
++            float c11 = CornerCalm(world, tx + 1, ty + 1);
++
++            float invW = 1f / texture.Width;
++            float invH = 1f / texture.Height;
++            int n = _drawSubdivisions;
++            int stride = n + 1;
++            float lg = (float)(_lightGain.Value * (_oceanModel ? Math.Max(0, _ocLight.Value) : 1));
++            bool water = hueVec.Y == ShaderHueTranslator.SHADER_WATER;
++
++            // Which way this tile's art is mirrored (VaryTiles): the diamond is symmetric under a
++            // left-right flip (u <-> v), a top-bottom flip, and both.
++            int orient = 0;
++
++            if (_drawVary)
++            {
++                uint hsh = (uint)(tx * 73856093) ^ (uint)(ty * 19349663);
++                hsh ^= hsh >> 13;
++                hsh *= 0x5bd1e995;
++                orient = (int)((hsh >> 15) & 3);
++            }
++
++            for (int j = 0; j <= n; j++)
++            {
++                float v = (float)j / n;
++
++                for (int i = 0; i <= n; i++)
++                {
++                    float u = (float)i / n;
++
++                    float calm = Lerp2(c00, c10, c01, c11, u, v);
++                    float baseOffset = Lerp2(b00, b10, b01, b11, u, v);
++
++                    float h = 0, gx = 0, gy = 0, hx = 0, hy = 0, foam = 0;
++
++                    if (calm > 0f)
++                    {
++                        ref var f = ref Sample(tx * n + i, ty * n + j, n);
++                        h = f.H * calm;
++                        gx = f.Gx * calm;
++                        gy = f.Gy * calm;
++                        hx = f.Hx * calm;
++                        hy = f.Hy * calm;
++                        foam = f.Foam * calm;
++                    }
++
++                    // The tile's own corner position plus the sideways (Gerstner) shift, both in tiles,
++                    // projected as the map is: x - y across, x + y down, 22 px a half tile; height up.
++                    float wu = u + hx;
++                    float wv = v + hy;
++                    int k = j * stride + i;
++
++                    _pos[k] = new Vector2(posX + 22 + (wu - wv) * 22f, posY + (wu + wv) * 22f + baseOffset - h * 4f);
++
++                    float au = u, av = v;
++
++                    switch (orient)
++                    {
++                        case 1: au = v; av = u; break;
++                        case 2: au = 1 - v; av = 1 - u; break;
++                        case 3: au = 1 - u; av = 1 - v; break;
++                    }
++
++                    _uv[k] = new Vector2((uvRect.X + 22 + (au - av) * 22f) * invW, (uvRect.Y + (au + av) * 22f) * invH);
++
++                    // Land's normal for a slope of gx, gy Z a tile (Land.CalculateNormal for a plane).
++                    var normal = new Vector3((gy - gx) * lg, -(gx + gy) * lg, 11f);
++                    normal.Normalize();
++                    _normal[k] = normal;
++                    _hue[k] = water ? new Vector3(Math.Clamp(foam * _foamStrength, 0f, 1f), hueVec.Y, hueVec.Z) : hueVec;
++                }
++            }
++
++            for (int j = 0; j < n; j++)
++            {
++                for (int i = 0; i < n; i++)
++                {
++                    int top = j * stride + i;
++                    int right = top + 1;
++                    int left = top + stride;
++                    int bottom = left + 1;
++
++                    batcher.DrawWarpedQuad(
++                        texture,
++                        _pos[top], _pos[right], _pos[left], _pos[bottom],
++                        _uv[top], _uv[right], _uv[left], _uv[bottom],
++                        _normal[top], _normal[right], _normal[left], _normal[bottom],
++                        _hue[top], _hue[right], _hue[left], _hue[bottom],
++                        depth
++                    );
++                }
++            }
++        }
++
++        // The waves at grid point (gx, gy) of a grid n points to the tile, this frame.
++        private static ref FieldSample Sample(int gx, int gy, int n)
++        {
++            long key = ((long)gx << 32) | (uint)gy | ((long)n << 60);
++            uint hsh = (uint)gx * 0x9E3779B1u ^ (uint)gy * 0x85EBCA77u;
++            ref var e = ref _cache[(hsh ^ (hsh >> 16)) & ((1 << CacheBits) - 1)];
++
++            if (e.Frame != _frame || e.Key != key)
++            {
++                e.Key = key;
++                e.Frame = _frame;
++                Field((double)gx / n - _cx, (double)gy / n - _cy, out e.H, out e.Gx, out e.Gy, out e.Hx, out e.Hy, out e.Foam);
++            }
++
++            return ref e;
++        }
++
++        private static void CheckCoastMap(World world)
++        {
++            if (_coastMap != world.MapIndex || _coast.Count > 200_000)
++            {
++                _coast.Clear();
++                _coastMap = world.MapIndex;
++            }
++        }
++
++        private static float Lerp2(float c00, float c10, float c01, float c11, float u, float v)
++        {
++            float top = c00 + (c10 - c00) * u;
++            float bottom = c01 + (c11 - c01) * u;
++
++            return top + (bottom - top) * v;
++        }
++
++        // Height (Z), its slope (Z a tile along x and y) and the sideways shift (tiles) at a point given
++        // relative to the reference point.
++        private static void Field(double x, double y, out float h, out float gx, out float gy, out float hx, out float hy, out float foam)
++        {
++            double sh = 0, sgx = 0, sgy = 0, shx = 0, shy = 0;
++            foam = 0;
++
++            if (_oceanModel)
++            {
++                MordhuoOcean.Sample(x + _cx, y + _cy, out float oh, out float ogx, out float ogy, out float ohx, out float ohy, out foam);
++                sh = oh;
++                sgx = ogx;
++                sgy = ogy;
++                shx = ohx;
++                shy = ohy;
++            }
++
++            for (int i = 0; !_oceanModel && i < _liveCount; i++)
++            {
++                var w = _live[i];
++                double psi = w.K * (w.Dx * x + w.Dy * y) + w.Sigma + w.Ph - w.ThetaShown;
++                double s = Math.Sin(psi);
++                double c = Math.Cos(psi);
++
++                // Crest at psi = 0: z = A cos psi; points beside it are drawn toward it.
++                sh += w.A * c;
++                sgx -= w.A * w.K * w.Dx * s;
++                sgy -= w.A * w.K * w.Dy * s;
++                shx -= w.Q * w.Dx * s;
++                shy -= w.Q * w.Dy * s;
++            }
++
++            // Wind patches: a slow pattern, two drifting ripples many tiles across, scaling it all.
++            double m = 1;
++            double patchiness = Math.Clamp(_patchiness.Value, 0, 1);
++
++            if (patchiness > 0)
++            {
++                double kp = 2 * Math.PI / Math.Max(1, _patchTiles.Value);
++                double a = Math.Sin(kp * (0.87 * x + 0.5 * y) + _patchSigmaA - _patchThetaShown);
++                double b = Math.Sin(kp * 0.73 * (-0.34 * x + 0.94 * y) + _patchSigmaB + 0.6 * _patchThetaShown + 1.7);
++                m = 1 - patchiness * (0.5 + 0.25 * (a + b));
++            }
++
++            foam *= (float)m;
++            h = (float)(sh * m);
++            gx = (float)(sgx * m);
++            gy = (float)(sgy * m);
++            hx = (float)(shx * m);
++            hy = (float)(shy * m);
++        }
++
++        // ------------------------------------------------------------------ calm at the coast
++
++        // A grid point is a corner of four tiles; it moves only as much as the least open of them allows,
++        // so a corner shared with the shore never moves at all. Eased in (smoothstep).
++        private static float CornerCalm(World world, int x, int y)
++        {
++            float a = TileOpen(world, x - 1, y - 1);
++
++            if (a > 0f)
++            {
++                a = Math.Min(a, TileOpen(world, x, y - 1));
++            }
++
++            if (a > 0f)
++            {
++                a = Math.Min(a, TileOpen(world, x - 1, y));
++            }
++
++            if (a > 0f)
++            {
++                a = Math.Min(a, TileOpen(world, x, y));
++            }
++
++            return a * a * (3 - 2 * a);
++        }
++
++        // 0 on anything that isn't open water, rising linearly to 1 at ShoreTiles of water from the coast.
++        private static float TileOpen(World world, int x, int y)
++        {
++            var c = CoastAt(world, x, y);
++            float d = _drawCalmUnderStatics ? c.All : c.Land;
++
++            if (d <= 0)
++            {
++                return 0f;
++            }
++
++            return _drawShore <= 0 ? 1f : (float)Math.Clamp((d - 1) / _drawShore, 0, 1);
++        }
++
++        private static Coast CoastAt(World world, int x, int y)
++        {
++            if (x < 0 || y < 0)
++            {
++                return default;
++            }
++
++            long key = ((long)x << 20) | (uint)y;
++
++            if (_coast.TryGetValue(key, out var cached))
++            {
++                return cached;
++            }
++
++            int open = OpenWater(world, x, y);
++
++            if (open < 0)
++            {
++                return default; // not loaded yet: flat for now, asked again next frame
++            }
++
++            var result = default(Coast);
++            bool complete = true;
++
++            if (open > 0)
++            {
++                const int r = CoastSearch;
++                double land = r + 1, all = open == 2 ? 0 : r + 1;
++
++                for (int dy = -r; dy <= r; dy++)
++                {
++                    for (int dx = -r; dx <= r; dx++)
++                    {
++                        if (dx == 0 && dy == 0)
++                        {
++                            continue;
++                        }
++
++                        double dist = Math.Sqrt(dx * dx + dy * dy);
++
++                        if (dist > r || dist >= land && dist >= all)
++                        {
++                            continue;
++                        }
++
++                        int o = OpenWater(world, x + dx, y + dy);
++
++                        if (o < 0)
++                        {
++                            complete = false;
++                        }
++                        else if (o == 0)
++                        {
++                            land = Math.Min(land, dist);
++                            all = Math.Min(all, dist);
++                        }
++                        else if (o == 2)
++                        {
++                            all = Math.Min(all, dist);
++                        }
++                    }
++                }
++
++                result.Land = (float)land;
++                result.All = (float)all;
++            }
++
++            if (complete)
++            {
++                _coast[key] = result;
++            }
++
++            return result;
++        }
++
++        // 1: open water; 2: water under a static (a dock, a bridge, a rock); 0: land; -1: not loaded.
++        private static int OpenWater(World world, int x, int y)
++        {
++            if (x < 0 || y < 0)
++            {
++                return 0;
++            }
++
++            var obj = world.Map.GetTile(x, y, false);
++
++            if (obj == null)
++            {
++                return -1;
++            }
++
++            bool landWater = false, staticWater = false, covered = false;
++
++            for (; obj != null; obj = obj.TNext)
++            {
++                if (obj is Land land)
++                {
++                    landWater = _isWave[land.Graphic];
++                }
++                else if (obj is Static st)
++                {
++                    if (_isWaveStatic[st.Graphic])
++                    {
++                        staticWater = true;
++                    }
++                    else if (!st.ItemData.IsWet)
++                    {
++                        covered = true;
++                    }
++                }
++            }
++
++            // Harbour water is a static over a sea floor that isn't water itself.
++            if (!landWater && !staticWater)
++            {
++                return 0;
++            }
++
++            return covered ? 2 : 1;
++        }
++
++        // ------------------------------------------------------------------ settings
++
++        private static string DefaultJson()
++        {
++            var sb = new StringBuilder();
++            sb.Append("{\n");
++            sb.Append("  \"Enabled\": true,\n");
++            sb.Append("  \"Model\": \"ocean\",\n");
++            sb.Append("  \"Randomize\": true,\n");
++            sb.Append("  \"RandomizeAmount\": 1.0,\n");
++            sb.Append("  \"RandomizeRate\": 5.0,\n");
++            sb.Append("  \"Chaos\": 4.83,\n");
++            sb.Append("  \"Subdivisions\": 2,\n");
++            sb.Append("  \"StepMs\": 0,\n");
++            sb.Append("  \"ShoreTiles\": 4,\n");
++            sb.Append("  \"CalmUnderStatics\": false,\n");
++            sb.Append("  \"LightGain\": 1.0,\n");
++            sb.Append("  \"AmplitudeScale\": 1.0,\n");
++            sb.Append("  \"SpeedScale\": 1.0,\n");
++            sb.Append("  \"SteepnessScale\": 1.0,\n");
++            sb.Append("  \"WavelengthScale\": 1.0,\n");
++            sb.Append("  \"VaryTiles\": true,\n");
++            sb.Append("  \"Patchiness\": 0.4,\n");
++            sb.Append("  \"PatchTiles\": 40,\n");
++            sb.Append("  \"PatchSpeed\": 0.5,\n");
++            sb.Append("  \"Graphics\": [\"0x00A8-0x00AB\", \"0x0136-0x0137\"],\n");
++            sb.Append("  \"StaticGraphics\": [\"0x1797-0x179C\"],\n");
++            sb.Append("  \"HiddenOverWater\": [\"0x1796\"],\n");
++            sb.Append("  \"Waves\": [\n");
++            sb.Append("    { \"DirectionDegrees\": 30, \"WavelengthTiles\": 14, \"AmplitudeZ\": 3.0, \"SpeedTilesPerSecond\": 2.0, \"Steepness\": 0.5, \"Phase\": 0.0 },\n");
++            sb.Append("    { \"DirectionDegrees\": 75, \"WavelengthTiles\": 8, \"AmplitudeZ\": 1.5, \"SpeedTilesPerSecond\": 1.5, \"Steepness\": 0.4, \"Phase\": 1.3 },\n");
++            sb.Append("    { \"DirectionDegrees\": -20, \"WavelengthTiles\": 5, \"AmplitudeZ\": 0.8, \"SpeedTilesPerSecond\": 1.2, \"Steepness\": 0.3, \"Phase\": 2.9 }\n");
++            sb.Append("  ],\n");
++            sb.Append("  \"Spectrum\": { \"Count\": 8, \"Seed\": 7, \"SpreadDegrees\": 60, \"MinWavelengthTiles\": 3, \"MaxWavelengthTiles\": 7, \"AmplitudeZ\": 0.7, \"AmplitudePower\": 1.0, \"SpeedAtMax\": 1.4, \"Steepness\": 0.35 },\n");
++            sb.Append("  \"Ocean\": { \"HeightZ\": 8, \"PeakWavelengthTiles\": 12, \"Choppiness\": 1.87, \"SpreadPower\": 2, \"AgainstWind\": 0.15, \"SmallCutoffTiles\": 0.46, ");
++            sb.Append("\"PatchTiles\": 61, \"DetailPatchTiles\": 15.9, \"SplitWavelengthTiles\": 4, \"DetailGain\": 1.0, \"TimeScale\": 0.3, \"Evolve\": 0.08, ");
++            sb.Append("\"FoamThreshold\": 0.4, \"FoamWidth\": 0.3, \"FoamSeconds\": 2.0, \"FoamStrength\": 0.6, \"LightGain\": 2.5 }\n");
++            sb.Append("}\n");
++
++            return sb.ToString();
++        }
++
++        private static void Load(string json)
++        {
++            using var doc = JsonDocument.Parse(
++                json,
++                new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
++            );
++
++            var root = doc.RootElement;
++
++            bool enabled = Bool(root, "Enabled", true);
++
++            var isWave = new bool[_isWave.Length];
++            var isWaveStatic = new bool[_isWaveStatic.Length];
++            ReadGraphics(root, "Graphics", isWave);
++            ReadGraphics(root, "StaticGraphics", isWaveStatic);
++            var isHidden = new bool[_isHiddenOverWater.Length];
++
++            if (root.TryGetProperty("HiddenOverWater", out _))
++            {
++                ReadGraphics(root, "HiddenOverWater", isHidden);
++            }
++            else
++            {
++                isHidden[0x1796] = true;
++            }
++
++            bool hiddenChanged = !isHidden.AsSpan().SequenceEqual(_isHiddenOverWater);
++            Array.Copy(isHidden, _isHiddenOverWater, isHidden.Length);
++
++            bool graphicsChanged = hiddenChanged || !isWave.AsSpan().SequenceEqual(_isWave) || !isWaveStatic.AsSpan().SequenceEqual(_isWaveStatic);
++
++            if (graphicsChanged)
++            {
++                _coast.Clear();
++            }
++
++            if (graphicsChanged || enabled != Enabled)
++            {
++                MeshVersion++;
++            }
++
++            Array.Copy(isWave, _isWave, isWave.Length);
++            Array.Copy(isWaveStatic, _isWaveStatic, isWaveStatic.Length);
++            Enabled = enabled;
++
++            _oceanModel = !(root.TryGetProperty("Model", out var model) && model.ValueKind == JsonValueKind.String
++                && string.Equals(model.GetString(), "waves", StringComparison.OrdinalIgnoreCase));
++
++            _randomize = Bool(root, "Randomize", true);
++            _randomizeAmount = Math.Max(0, Num(root, "RandomizeAmount", 1));
++            _randomizeRate = Math.Max(0, Num(root, "RandomizeRate", 5));
++            _chaos = Math.Max(0, Num(root, "Chaos", 4.83));
++
++            // Each knob: the value set, its limits, how far it wanders (a share of the value, or a
++            // fixed amount), and how many seconds it takes to come back.
++            // (Twice the original wander, the Captain, 2026-11-02: limits twice as far in ratio, spread doubled.)
++            static void Rel(Knob k, double b, double lo, double hi, double spread, double tau) =>
++                k.Set(b, b * lo * lo, b * hi * hi, Math.Abs(b) * spread * 2, tau);
++
++            Rel(_amplitudeScale, Math.Max(0, Num(root, "AmplitudeScale", 1)), 0.3, 2.2, 0.35, 9);
++            Rel(_wavelengthScale, Math.Max(0.05, Num(root, "WavelengthScale", 1)), 0.6, 1.7, 0.25, 20);
++            Rel(_speedScale, Num(root, "SpeedScale", 1), 0.5, 1.8, 0.25, 14);
++            Rel(_steepnessScale, Num(root, "SteepnessScale", 1), 0.2, 2.0, 0.35, 7);
++            Rel(_lightGain, Num(root, "LightGain", 1), 0.3, 2.5, 0.35, 6);
++            double patch = Math.Clamp(Num(root, "Patchiness", 0.4), 0, 1);
++            _patchiness.Set(patch, 0, 0.98, 0.4, 12);
++            Rel(_patchTiles, Math.Max(1, Num(root, "PatchTiles", 40)), 0.4, 2.5, 0.35, 25);
++            double patchSpeed = Num(root, "PatchSpeed", 0.5);
++            _patchSpeed.Set(patchSpeed, 0, Math.Max(6, patchSpeed * 4), Math.Max(0.3, patchSpeed), 15);
++            double shore = Math.Clamp(Num(root, "ShoreTiles", 4), 0, CoastSearch - 1);
++            _shoreTiles.Set(shore, Math.Max(0.5, shore * 0.25), Math.Min(CoastSearch - 1, shore * 3), shore * 0.5, 30);
++
++            _subdivisions.Base = Math.Clamp((int)Num(root, "Subdivisions", 2), 1, MaxSubdivisions);
++            _stepMs.Base = Math.Max(0, (int)Num(root, "StepMs", 0));
++            _varyTiles.Base = Bool(root, "VaryTiles", true) ? 1 : 0;
++            _calmUnderStatics.Base = Bool(root, "CalmUnderStatics", false) ? 1 : 0;
++
++            var sp = root.TryGetProperty("Spectrum", out var spe) && spe.ValueKind == JsonValueKind.Object ? spe : default;
++            bool hasSp = sp.ValueKind == JsonValueKind.Object;
++            double SpNum(string name, double fallback) => hasSp ? Num(sp, name, fallback) : fallback;
++
++            double count = hasSp ? Math.Clamp(SpNum("Count", 8), 0, PoolSize) : 0;
++            _spCount.Set(count, Math.Max(0, count - 12), Math.Min(PoolSize, count + 20), count > 0 ? 6 : 0, 15);
++            _seed.Base = (int)SpNum("Seed", 7);
++            _spSpread.Set(SpNum("SpreadDegrees", 60), 0, 180, 40, 18);
++            double min = Math.Max(0.5, SpNum("MinWavelengthTiles", 3));
++            double max = Math.Max(min, SpNum("MaxWavelengthTiles", 7));
++            Rel(_spMin, min, 0.5, 2.0, 0.25, 20);
++            Rel(_spMax, max, 0.6, 2.0, 0.25, 20);
++            Rel(_spAmp, SpNum("AmplitudeZ", 0.7), 0.2, 2.5, 0.35, 9);
++            double power = SpNum("AmplitudePower", 1);
++            _spPower.Set(power, 0, 3, 0.6, 20);
++            Rel(_spSpeed, SpNum("SpeedAtMax", 1.4), 0.6, 1.6, 0.25, 14);
++            double steep = Math.Clamp(SpNum("Steepness", 0.35), 0, 1);
++            _spSteep.Set(steep, 0, 1, 0.3, 8);
++
++            // The ocean model.
++            var oc = root.TryGetProperty("Ocean", out var oce) && oce.ValueKind == JsonValueKind.Object ? oce : default;
++            bool hasOc = oc.ValueKind == JsonValueKind.Object;
++            double OcNum(string name, double fallback) => hasOc ? Num(oc, name, fallback) : fallback;
++
++            Rel(_ocHeight, Math.Max(0, OcNum("HeightZ", 8)), 0.3, 2.2, 0.3, 40);
++            Rel(_ocPeak, Math.Max(0.5, OcNum("PeakWavelengthTiles", 12)), 0.5, 2.0, 0.25, 60);
++            Rel(_ocChop, Math.Max(0, OcNum("Choppiness", 1.87)), 0.2, 2.0, 0.3, 30);
++            double spreadPow = Math.Max(0, OcNum("SpreadPower", 2));
++            _ocSpread.Set(spreadPow, 0.2, 16, 1.2, 60);
++            _ocAgainst.Set(Math.Clamp(OcNum("AgainstWind", 0.15), 0, 1), 0, 1, 0, 30);
++            _ocCutoff.Set(Math.Max(0, OcNum("SmallCutoffTiles", 0.46)), 0, 10, 0, 30);
++            // TimeScale is held to 0.1-0.5, set or randomized (the Captain, 2026-11-02: faster is messy).
++            double time = Math.Clamp(OcNum("TimeScale", 0.3), 0.1, 0.5);
++            _ocTime.Set(time, 0.1, 0.5, time * 0.3, 60);
++            Rel(_ocEvolve, Math.Max(0, OcNum("Evolve", 0.08)), 0.2, 3, 0.5, 40);
++            double foamThr = OcNum("FoamThreshold", 0.4);
++            _ocFoamThreshold.Set(foamThr, foamThr - 0.5, foamThr + 0.4, 0.12, 30);
++            _ocFoamWidth.Set(Math.Max(0.01, OcNum("FoamWidth", 0.3)), 0.01, 5, 0, 30);
++            Rel(_ocFoamSeconds, Math.Max(0, OcNum("FoamSeconds", 2.0)), 0.4, 2.5, 0.3, 20);
++            Rel(_ocFoamStrength, Math.Max(0, OcNum("FoamStrength", 0.6)), 0.3, 1.6, 0.3, 30);
++            Rel(_ocDetail, Math.Max(0, OcNum("DetailGain", 1)), 0.3, 2.0, 0.3, 30);
++            Rel(_ocLight, Math.Max(0, OcNum("LightGain", 2.5)), 0.6, 1.6, 0.2, 30);
++            _ocPatch = Math.Max(4, OcNum("PatchTiles", 61));
++            _ocDetailPatch = Math.Max(2, OcNum("DetailPatchTiles", 15.9));
++            _ocSplit = Math.Max(0.5, OcNum("SplitWavelengthTiles", 4));
++
++            // The hand-set swell: a wave added in the file fades in; one removed is gone.
++            int i = 0;
++
++            if (root.TryGetProperty("Waves", out var list) && list.ValueKind == JsonValueKind.Array)
++            {
++                foreach (var e in list.EnumerateArray())
++                {
++                    if (i >= _manual.Count)
++                    {
++                        _manual.Add(new Wave());
++                    }
++
++                    var w = _manual[i++];
++                    double dir = Num(e, "DirectionDegrees", 0);
++                    w.Dir.Set(dir, dir - 90, dir + 90, 30, 30);
++                    Rel(w.Len, Math.Max(0.5, Num(e, "WavelengthTiles", 10)), 0.6, 1.6, 0.2, 25);
++                    Rel(w.Amp, Num(e, "AmplitudeZ", 1), 0.3, 2.0, 0.35, 10);
++                    Rel(w.Speed, Num(e, "SpeedTilesPerSecond", 1), 0.6, 1.6, 0.2, 15);
++                    double ws = Num(e, "Steepness", 0);
++                    w.Steep.Set(ws, 0, 1, 0.3, 8);
++                    double ph = Num(e, "Phase", 0);
++                    w.Phase.Set(ph, ph - 6, ph + 6, 1.0, 10);
++                }
++            }
++
++            if (i < _manual.Count)
++            {
++                _manual.RemoveRange(i, _manual.Count - i);
++            }
++        }
++
++        // A list of graphics: numbers, or strings "0x00A8" or ranges "0x1796-0x17B2".
++        private static void ReadGraphics(JsonElement root, string name, bool[] into)
++        {
++            Array.Clear(into);
++
++            if (!root.TryGetProperty(name, out var list) || list.ValueKind != JsonValueKind.Array)
++            {
++                return;
++            }
++
++            foreach (var g in list.EnumerateArray())
++            {
++                int from, to;
++
++                if (g.ValueKind == JsonValueKind.Number)
++                {
++                    from = to = g.GetInt32();
++                }
++                else if (g.ValueKind == JsonValueKind.String)
++                {
++                    string[] parts = g.GetString().Split('-', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
++                    from = ParseId(parts[0]);
++                    to = parts.Length > 1 ? ParseId(parts[1]) : from;
++                }
++                else
++                {
++                    continue;
++                }
++
++                for (int id = Math.Max(0, from); id <= to && id < into.Length; id++)
++                {
++                    into[id] = true;
++                }
++            }
++        }
++
++        private static int ParseId(string s) =>
++            s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
++                ? int.Parse(s.Substring(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture)
++                : int.Parse(s, CultureInfo.InvariantCulture);
++
++        private static double Num(JsonElement e, string name, double fallback) =>
++            e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : fallback;
++
++        private static bool Bool(JsonElement e, string name, bool fallback) =>
++            e.TryGetProperty(name, out var p) && (p.ValueKind == JsonValueKind.True || p.ValueKind == JsonValueKind.False)
++                ? p.GetBoolean()
++                : fallback;
 +    }
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs b/src/ClassicUO.Client/Game/Managers/MordhuoZones.cs
@@ -4960,6 +7625,78 @@ index 6cc60a9d8..d6163cb63 100644
                  layerDepth+=10;
                  g.AddToRenderLists(_renderLists, g.X, g.Y, ref layerDepth);
              }
+diff --git a/src/ClassicUO.Client/Game/Map/ChunkMesh.cs b/src/ClassicUO.Client/Game/Map/ChunkMesh.cs
+index 5fa6103c8..5e9a66d7c 100644
+--- a/src/ClassicUO.Client/Game/Map/ChunkMesh.cs
++++ b/src/ClassicUO.Client/Game/Map/ChunkMesh.cs
+@@ -107,6 +107,9 @@ namespace ClassicUO.Game.Map
+ 
+         public bool IsDirty = true;
+ 
++        // MORDHUO waves: the MordhuoWater.MeshVersion this mesh was built under; another means rebuild.
++        public int WaterVersion;
++
+         private bool _animatedWaterEffect;
+         private TextureBucketTracker _landBuckets = new(16);
+         private TextureBucketTracker _staticsBuckets = new(32);
+@@ -129,6 +132,7 @@ namespace ClassicUO.Game.Map
+                 return;
+ 
+             _animatedWaterEffect = profile.AnimatedWaterEffect;
++            WaterVersion = Managers.MordhuoWater.MeshVersion;
+ 
+             // Pass 1: count sprites per texture
+             _landBuckets.Clear();
+@@ -229,6 +233,9 @@ namespace ClassicUO.Game.Map
+             if (_animatedWaterEffect && land.TileData.IsWet)
+                 return;
+ 
++            if (Managers.MordhuoWater.Handles(land))
++                return;
++
+             Texture2D texture;
+             if (land.IsStretched)
+             {
+@@ -262,6 +269,9 @@ namespace ClassicUO.Game.Map
+             if (!staticObj.AllowedToDraw || staticObj.IsDestroyed)
+                 return;
+ 
++            if (Managers.MordhuoWater.Submerged(staticObj) || Managers.MordhuoWater.Hidden(staticObj))
++                return;
++
+             CountStaticLike(ref staticObj.ItemData, staticObj.Graphic);
+         }
+ 
+@@ -300,6 +310,9 @@ namespace ClassicUO.Game.Map
+             if (_animatedWaterEffect && land.TileData.IsWet)
+                 return;
+ 
++            if (Managers.MordhuoWater.Handles(land))
++                return;
++
+             ushort hue = land.Hue;
+             Vector3 hueVec;
+             if (hue != 0)
+@@ -382,6 +395,9 @@ namespace ClassicUO.Game.Map
+             if (itemData.IsInternal)
+                 return true;
+ 
++            if (Managers.MordhuoWater.HandlesStatic(graphic))
++                return true;
++
+             if (itemData.IsAnimated)
+                 return true;
+ 
+@@ -402,6 +418,9 @@ namespace ClassicUO.Game.Map
+             if (!staticObj.AllowedToDraw || staticObj.IsDestroyed)
+                 return;
+ 
++            if (Managers.MordhuoWater.Submerged(staticObj) || Managers.MordhuoWater.Hidden(staticObj))
++                return;
++
+             TryAddStaticLike(staticObj, ref staticObj.ItemData, staticObj.Graphic, staticObj.Hue);
+         }
+ 
 diff --git a/src/ClassicUO.Client/Game/Pathfinder.cs b/src/ClassicUO.Client/Game/Pathfinder.cs
 index be688af83..803e3ad72 100644
 --- a/src/ClassicUO.Client/Game/Pathfinder.cs
@@ -4987,7 +7724,7 @@ index be688af83..803e3ad72 100644
              bool isGM = _world.Player.Graphic == 0x03DB;
  
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameScene.cs b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
-index 0f6fe42c7..8efc128a0 100644
+index 0f6fe42c7..8ee20b4b5 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameScene.cs
 +++ b/src/ClassicUO.Client/Game/Scenes/GameScene.cs
 @@ -128,7 +128,11 @@ namespace ClassicUO.Game.Scenes
@@ -5014,7 +7751,26 @@ index 0f6fe42c7..8efc128a0 100644
  
                  Client.Game.SetWindowSize(w, h);
              }
-@@ -719,6 +723,25 @@ namespace ClassicUO.Game.Scenes
+@@ -633,6 +637,9 @@ namespace ClassicUO.Game.Scenes
+             (var minChunkX, var minChunkY) = (minX >> 3, minY >> 3);
+             (var maxChunkX, var maxChunkY) = (maxX >> 3, maxY >> 3);
+ 
++            // MORDHUO waves: settings re-read when changed; meshes rebuilt when the tiles they leave out change.
++            Managers.MordhuoWater.Poll(_world);
++
+             for (var chunkX = minChunkX; chunkX <= maxChunkX; chunkX++)
+             {
+                 for (var chunkY = minChunkY; chunkY <= maxChunkY; chunkY++)
+@@ -642,7 +649,7 @@ namespace ClassicUO.Game.Scenes
+                         continue;
+ 
+                     // Build chunk mesh if dirty
+-                    if (chunk.Mesh.IsDirty)
++                    if (chunk.Mesh.IsDirty || chunk.Mesh.WaterVersion != Managers.MordhuoWater.MeshVersion)
+                     {
+                         chunk.Mesh.Build(chunk, _world, Client.Game.GraphicsDevice);
+                     }
+@@ -719,6 +726,25 @@ namespace ClassicUO.Game.Scenes
  
              SelectedObject.TranslatedMousePositionByViewport = Camera.MouseToWorldPosition();
  
@@ -5040,7 +7796,7 @@ index 0f6fe42c7..8efc128a0 100644
              base.Update();
  
              if (_time_cleanup < Time.Ticks)
-@@ -755,7 +778,11 @@ namespace ClassicUO.Game.Scenes
+@@ -755,7 +781,11 @@ namespace ClassicUO.Game.Scenes
              _world.Player.Pathfinder.ProcessAutoWalk();
              _world.DelayedObjectClickManager.Update();
  
@@ -5053,7 +7809,7 @@ index 0f6fe42c7..8efc128a0 100644
              {
                  Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                      _flags[0],
-@@ -934,6 +961,8 @@ namespace ClassicUO.Game.Scenes
+@@ -934,6 +964,8 @@ namespace ClassicUO.Game.Scenes
                  return true;
              }
  
@@ -5062,7 +7818,7 @@ index 0f6fe42c7..8efc128a0 100644
              Viewport r_viewport = batcher.GraphicsDevice.Viewport;
              Viewport camera_viewport = Camera.GetViewport();
              Matrix matrix = Camera.ViewTransformMatrix;
-@@ -1039,8 +1068,14 @@ namespace ClassicUO.Game.Scenes
+@@ -1039,8 +1071,14 @@ namespace ClassicUO.Game.Scenes
                  );
              }
  
@@ -5079,7 +7835,7 @@ index 0f6fe42c7..8efc128a0 100644
  
              DrawSelection(batcher, MAX_LAYER_DEPTH);
  
-@@ -1153,7 +1188,10 @@ namespace ClassicUO.Game.Scenes
+@@ -1153,7 +1191,10 @@ namespace ClassicUO.Game.Scenes
  
          public override void DrawUI(UltimaBatcher2D batcher)
          {
@@ -5091,6 +7847,31 @@ index 0f6fe42c7..8efc128a0 100644
  
              if (!UIManager.IsMouseOverWorld)
              {
+diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneDrawingSorting.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneDrawingSorting.cs
+index 15060027e..fd06e4ed3 100644
+--- a/src/ClassicUO.Client/Game/Scenes/GameSceneDrawingSorting.cs
++++ b/src/ClassicUO.Client/Game/Scenes/GameSceneDrawingSorting.cs
+@@ -1235,6 +1235,11 @@ namespace ClassicUO.Game.Scenes
+ 
+             int size = (int)(Math.Max(winGameWidth / 44f + 1, winGameHeight / 44f + 1) * zoom);
+ 
++            // MORDHUO waves: water is drawn this far past the view's edges, so a crest rising from
++            // beyond them (or a trough sinking into view) is never a gap.
++            int waveMargin = Managers.MordhuoWater.CullMarginPx;
++            size += (int)(waveMargin * zoom / 44f) + 1;
++
+             if (Camera.Offset.X != 0 || Camera.Offset.Y != 0)
+             {
+                 tileOffX += (int)(zoom * (Camera.Offset.X + Camera.Offset.Y) / 44);
+@@ -1247,7 +1252,7 @@ namespace ClassicUO.Game.Scenes
+             int realMinRangeY = Math.Max(0, tileOffY - size);
+             int realMaxRangeY = tileOffY + size;
+ 
+-            int drawOffset = (int)(44 / zoom);
++            int drawOffset = (int)((44 + waveMargin) / zoom);
+ 
+             Point p = Point.Zero;
+             p.X -= drawOffset;
 diff --git a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs b/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
 index 20953e874..0c5ff2389 100644
 --- a/src/ClassicUO.Client/Game/Scenes/GameSceneInputHandler.cs
@@ -6116,13 +8897,52 @@ index c5439d23f..e00f07012 100644
              _loadPlugin
              (
 diff --git a/src/ClassicUO.Renderer/Batcher2D.cs b/src/ClassicUO.Renderer/Batcher2D.cs
-index 972ca60a0..5ca8a8556 100644
+index 972ca60a0..78cd558dc 100644
 --- a/src/ClassicUO.Renderer/Batcher2D.cs
 +++ b/src/ClassicUO.Renderer/Batcher2D.cs
-@@ -305,6 +305,37 @@ namespace ClassicUO.Renderer
+@@ -305,6 +305,76 @@ namespace ClassicUO.Renderer
              PushSprite(texture);
          }
  
++        // MORDHUO waves: a quad with four free corners, each with its own texture coordinate (0..1 of the
++        // texture), normal and hue (the waves carry foam in the hue's spare channel). Corners as DrawStretchedLand's: top, right, left, bottom (drawn 0-1-2, 1-3-2).
++        public void DrawWarpedQuad
++        (
++            Texture2D texture,
++            Vector2 top, Vector2 right, Vector2 left, Vector2 bottom,
++            Vector2 uvTop, Vector2 uvRight, Vector2 uvLeft, Vector2 uvBottom,
++            Vector3 normalTop, Vector3 normalRight, Vector3 normalLeft, Vector3 normalBottom,
++            Vector3 hueTop, Vector3 hueRight, Vector3 hueLeft, Vector3 hueBottom,
++            float depth
++        )
++        {
++            EnsureSize();
++
++            ref PositionNormalTextureColor4 vertex = ref _vertexInfo[_numSprites];
++
++            vertex.Position0 = new Vector3(top.X, top.Y, depth);
++            vertex.Position1 = new Vector3(right.X, right.Y, depth);
++            vertex.Position2 = new Vector3(left.X, left.Y, depth);
++            vertex.Position3 = new Vector3(bottom.X, bottom.Y, depth);
++
++            vertex.TextureCoordinate0 = new Vector3(uvTop.X, uvTop.Y, 0);
++            vertex.TextureCoordinate1 = new Vector3(uvRight.X, uvRight.Y, 0);
++            vertex.TextureCoordinate2 = new Vector3(uvLeft.X, uvLeft.Y, 0);
++            vertex.TextureCoordinate3 = new Vector3(uvBottom.X, uvBottom.Y, 0);
++
++            vertex.Normal0 = normalTop;
++            vertex.Normal1 = normalRight;
++            vertex.Normal2 = normalLeft;
++            vertex.Normal3 = normalBottom;
++
++            vertex.Hue0 = hueTop;
++            vertex.Hue1 = hueRight;
++            vertex.Hue2 = hueLeft;
++            vertex.Hue3 = hueBottom;
++
++            PushSprite(texture);
++        }
++
 +        // MORDHUO weapon trails: a filled triangle of a solid texture (a quad whose last corner repeats the
 +        // third; the index order draws 0-1-2, then the degenerate 1-3-2).
 +        public void DrawTriangle(Texture2D texture, Vector2 a, Vector2 b, Vector2 c, Vector3 hue, float depth)
@@ -6197,3 +9017,78 @@ index 0694743e4..4a327ed8d 100644
              {
                  Vector2 target = new Vector2(_mousePos.X - Bounds.X, _mousePos.Y - Bounds.Y);
  
+diff --git a/src/ClassicUO.Renderer/ShaderHueTranslator.cs b/src/ClassicUO.Renderer/ShaderHueTranslator.cs
+index 08f3bfc7d..fa07a7f91 100644
+--- a/src/ClassicUO.Renderer/ShaderHueTranslator.cs
++++ b/src/ClassicUO.Renderer/ShaderHueTranslator.cs
+@@ -18,6 +18,8 @@ namespace ClassicUO.Renderer
+         public const byte SHADER_SHADOW = 8;
+         public const byte SHADER_LIGHTS = 9;
+         public const byte SHADER_EFFECT_HUED = 10;
++        // MORDHUO waves: stretched-land lighting, scaled so flat water keeps the art's brightness.
++        public const byte SHADER_WATER = 11;
+ 
+         private const byte GUMP_OFFSET = 20;
+ 
+diff --git a/src/ClassicUO.Renderer/shaders/IsometricWorld.fx b/src/ClassicUO.Renderer/shaders/IsometricWorld.fx
+index 312162f06..cba8083d0 100644
+--- a/src/ClassicUO.Renderer/shaders/IsometricWorld.fx
++++ b/src/ClassicUO.Renderer/shaders/IsometricWorld.fx
+@@ -9,6 +9,8 @@
+ #define SHADOW 8
+ #define LIGHTS 9
+ #define EFFECT_HUED 10
++// MORDHUO waves: lit like stretched land, rescaled so a flat tile keeps the art's own brightness.
++#define WATER 11
+ #define GUMP 20
+ 
+ const static float3 LIGHT_DIRECTION = float3(0.0f, 1.0f, 1.0f);
+@@ -144,6 +146,15 @@ float4 PixelShader_Hue(PS_INPUT IN) : COLOR0
+ 	{
+ 		color.rgb *= get_light(IN.Normal);
+ 	}
++	else if (mode == WATER)
++	{
++		color.rgb *= get_light(IN.Normal) / 0.85355339f;
++
++		// Foam (the hue's x, 0..1): the water lightened toward a pale sea-white, screen-blended so
++		// the art's own speckle still shows through it.
++		float foam = saturate(IN.Hue.x);
++		color.rgb = 1.0f - (1.0f - color.rgb) * (1.0f - foam * float3(0.80f, 0.88f, 0.92f));
++	}
+ 	else if (mode == LAND_COLOR)
+ 	{
+ 		color.rgb = get_rgb(color.r, hue) * get_light(IN.Normal);
+diff --git a/src/ClassicUO.Renderer/shaders/IsometricWorld.fxc b/src/ClassicUO.Renderer/shaders/IsometricWorld.fxc
+index 62b2abcc65f07ce4a831790f080851971cb66844..1b554664efa71d4418cbed5e29f83ae45d7f1784 100644
+GIT binary patch
+delta 1165
+zcmYjQJ!=$E6g_X=%+Bn`OpHOIX<|?bRw`&=wJJyuw6GXZJ8OT$&LV=vLN<&RT1~)e
+z3Q<yv*<Q<FYq3HU5o~PNbKaXtQaonf{W$lYbMHI6`1{g_>(;#7yJ5HO-LGHn58rP+
+z9j?E4HUx^{Lm=v6sapH@n)iKYd;8|`XW4tS1Jyoobw(e*-}hzjmw!8}=LXITdQS12
+zpXK?%EqT*&BVILGc{6?<WlYb?S-i5Gp{@edI{{z~f+8z_#G8$OIk|8q!=h5mBOo*g
+zivamFEAJ&+MA}KdjqWfn!ct-JvoOh=Sg;+$g+X2nFn4(o?;X^W2=f9w1_)vp{-X$q
+z8?!F+rYXBhkypZui5W9CAf{>u4kMq)CLCczNJdOtG=K>m{y#y&<VE2VmslK=6u;P<
+zPwdd2(4RQcA@k=`otU5^X;2eOf(+ch!K>+$MgW69MW2oK*=U4ZL5T}u!6TIfU|2xv
+zNs$()PesI7IhG)b;TiiF71q5jw|g6=Q-18NjJn8oyVPHNLu$|>ayJ;67rjQ~fcGvI
+zlaLfeQyN;@EDqgVL`QQ_XO{j}8e+S-D92OwY`U&Hi~@_Z1jJNrs{ud2#aK%rn?SA8
+za=uGVoh_zKjc`yd?zosAU|TFX!mCd-gh|3&#RMo%_tv<LHMjK|)o9s=4g1as_95Bx
+z?h;i{+Z-aFh_Uj#Eu;+-hj=ubz$vLX%^^geB;SqWX6tnq8DfkoCAPyNxWHWJ&DM~u
+ze=f%{ZlEs4KZ|-S1=VP)O2`qkjcd$`J2@hbnG2$vzF%Jp%Xj)|pf?z$>zB1noPDKn
+k_(pOv@Y|&#UM;FnK1i?F0T$&bz0KTNx?-}ugR~6)1F}*AH~;_u
+
+delta 1129
+zcmZWoF^kkd6#kN#O(xmQofcLW-k~B}iQskOxi;1o1D;lbf5IwRJ0ajoY_y7SjcF7P
+zJMr$YJqr=Bwb<emt*(~!dozhH7#K+2eD8bT``*jXi^mt<Tvd_Y+fq+d2^?$#70;<d
+zVB_#MFv_sr0__3sc)sz#$8*L{^cJ!H**?*4-wS@s_>1Q|`_6s2(ceMh1>>9M(X}hZ
+zhj$YHcyx4K;@0z5`wTVr(uWhvVivBQ0#StZDh5=9sIutV7~RwG9apybonB%#(apr1
+zKVz|EUf13MbOg;jH@D4wb1SmVEAzDsc|{e$RR)XpCV5BXSNL8<X5sTjNO`}kM_5$g
+ziGVm^ZO{}=-UPAenHQ{DP@`}p<Vc8(dyd$1bhX5UM>s|>%`(f%1ctGtkEMK1`gg<k
+zl<$K^;Mq)ShF*-<B)v(GLw^yvnp)}0lD<H3PQ*FU@)wiA5z~1L^EPOVsWPA*$U;HQ
+z#7>GdpYzQ!WdoYRrD09H2r<A*(>JWVX~*6)$>$>Y!dYK9=66mL3;dw4V1Op)AU@o8
+zwbYP%a&y2jITmxC2lJGUg@B`5a+&)A5q9Ty{d5KVi$&1p6csSyk`ovE?gis`{y8-8
+z<T!3#=Vwbn$SgvYFnd=iN)nHQOy_q&WJ;BUZG^pWD;W4$3ueg6*nY}yiHSwhKJ#X2
+zzn}80OI{938|Dzxb0@xgqTYhp{}`E75MW5ecP`6<t*;8`YA(4KAPXqC)y6pQ+38?@
+z7?6VEA2qe|w>-AzCK`V0TUi46o1~x!8`E>?Qv0EEvzkx#vKqrRYHiAY(6ub*<;$8#
+KmfhP~YxE!Z<nMg|
+

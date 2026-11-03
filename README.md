@@ -260,6 +260,14 @@ health bar, so a click on the move still aims; pull health bars in peace mode.
 - **Knockdowns** put you down for 3 s: nothing can hurt you while you're down, others step over you,
   and a parry pressed while down goes up the moment you stand.
 
+### The sea
+
+The ocean and the harbours move: the classic water tiles rise and roll the way UO draws its hills, a
+wind-driven sea of thousands of waves that build into sets and cancel out, whitecaps where they meet,
+calm along the coast, and never quite the same twice. Type **`-water`** in chat to switch it off and on
+(`-water status` says what it is doing). Its settings are in `mordhuo-water.json` beside `mordhuo.exe`;
+`python tools\waterpanel.py --client <that folder>` shows them all as sliders, applied as you drag.
+
 ## GTUO
 
 GTUO fills Britain with townsfolk, Felucca only for now. Nothing to set up: once the server runs

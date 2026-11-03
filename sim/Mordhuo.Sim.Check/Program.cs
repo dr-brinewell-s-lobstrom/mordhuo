@@ -71,6 +71,16 @@ Check("NPC archer: a lead of 0.8 aims 80% of the way to where a walking target w
 Check("player shot: chest height over the tile aimed at, down 4 tiles beyond it (10 tiles)", PlayerArc(10, out _));
 Check("player shot: close in (2 tiles) a straight line, no gravity", PlayerArc(2, out var g2) && g2 == 0);
 
+Check("deck carry: a boat's step moves a rider by whole tiles, keeping their place in the tile and momentum", CarryStep());
+Check("deck carry: a quarter turn lands where BaseBoat.Rotate puts the tile, turning momentum and facing", CarryTurn());
+Check("deck carry: four quarter turns bring a rider back exactly", CarryFullCircle());
+
+Report("boat: rest to full speed / full speed to rest", $"{BoatSeconds(true):F2} / {BoatSeconds(false):F2} s");
+Check("boat: steered with run, it reaches 2 tiles/s and no more", Math.Abs(BoatTop(true) - 2.0) < 0.01);
+Check("boat: steered without run, half: 1 tile/s", Math.Abs(BoatTop(false) - 1.0) < 0.01);
+Check("boat: a full circle takes its circle time (4 s)", Math.Abs(BoatCircleSeconds() - 4.0) < 0.05);
+Check("boat: the drawn facing holds past 45 degrees by the margin, then turns a quarter", BoatQuarter());
+
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 1;
 
@@ -168,6 +178,129 @@ string Reverse(bool run)
     }
 
     return $"{ticks / (double)Fixed.TicksPerSecond:F2} s to stop going forward, overshoots {Tiles(s.X - startX):F2} tiles";
+}
+
+static BoatParams BoatTestParams() => BoatParams.ForTicks(2.0, 1.0, 2.0, 4000);
+
+double BoatTop(bool run)
+{
+    var s = new BoatState();
+    var input = MovementInput.FromVector(0, -1, run);
+    var p = BoatTestParams();
+
+    for (var i = 0; i < Fixed.TicksPerSecond * 10; i++)
+    {
+        BoatSim.Steer(ref s, input, p);
+    }
+
+    return s.Speed * (double)Fixed.TicksPerSecond / Fixed.One;
+}
+
+double BoatSeconds(bool up)
+{
+    var s = new BoatState();
+    var p = BoatTestParams();
+    var ticks = 0;
+
+    if (up)
+    {
+        var input = MovementInput.FromVector(0, -1, true);
+
+        while (s.Speed < p.TopSpeed && ticks < 10000)
+        {
+            BoatSim.Steer(ref s, input, p);
+            ticks++;
+        }
+    }
+    else
+    {
+        s.Speed = p.TopSpeed;
+
+        while (s.Speed > 0 && ticks < 10000)
+        {
+            BoatSim.Steer(ref s, default, p);
+            ticks++;
+        }
+    }
+
+    return ticks / (double)Fixed.TicksPerSecond;
+}
+
+double BoatCircleSeconds()
+{
+    var p = BoatTestParams();
+    var s = new BoatState();
+    var turned = 0L;
+    var ticks = 0;
+
+    // Steered always a quarter ahead of the heading, so it turns at its full rate.
+    while (turned < Fixed.FullTurn && ticks < 100000)
+    {
+        var aim = (s.Heading + Fixed.FullTurn / 4) * (2 * Math.PI / Fixed.FullTurn);
+        var input = MovementInput.FromVector((long)(Math.Sin(aim) * 4096), (long)(-Math.Cos(aim) * 4096), true);
+        var before = s.Heading;
+        BoatSim.Steer(ref s, input, p);
+        turned += Fixed.AngleDelta(s.Heading, before);
+        ticks++;
+    }
+
+    return ticks / (double)Fixed.TicksPerSecond;
+}
+
+bool BoatQuarter()
+{
+    const int margin = Fixed.FullTurn / 36;   // 10 degrees
+    var east = Fixed.FullTurn / 4;
+    var at50 = east + Fixed.FullTurn * 50 / 360;
+    var at60 = east + Fixed.FullTurn * 60 / 360;
+    return BoatSim.QuarterFacing(at50, 2, margin) == 2 && BoatSim.QuarterFacing(at60, 2, margin) == 4 &&
+           BoatSim.QuarterFacing(Fixed.FullTurn - Fixed.FullTurn * 60 / 360, 0, margin) == 6 &&
+           BoatSim.HoldInQuarter(at60, 2) == east + Fixed.FullTurn / 8;
+}
+
+bool CarryStep()
+{
+    var s = MovementState.AtTile(100, 200, 0, 2);
+    s.X += Fixed.One / 4;
+    s.Y -= Fixed.One / 8;
+    s.VX = 1234;
+    s.VY = -567;
+    var before = s;
+    DeckCarry.Apply(ref s, 3, -1, 0, 0, 0, 0);
+    return s.TileX == 103 && s.TileY == 199 && s.X - before.X == 3 * Fixed.One && s.Y - before.Y == -Fixed.One &&
+           s.VX == 1234 && s.VY == -567 && s.Facing == 2;
+}
+
+bool CarryTurn()
+{
+    // A rider two tiles east of the boat's centre, a quarter tile further east within their tile, moving east.
+    var s = MovementState.AtTile(52, 40, 0, 2);
+    s.X += Fixed.One / 4;
+    s.VX = 1000;
+    s.HasHeading = true;
+    s.Heading = Fixed.FullTurn / 4;
+    DeckCarry.Apply(ref s, 0, 0, 0, 1, 50, 40);
+
+    // BaseBoat.Rotate turns (2, 0) to (0, 2): south of the centre; east within the tile turns to south, moving south.
+    return s.TileX == 50 && s.TileY == 42 && s.X == Fixed.TileCenter(50) && s.Y == Fixed.TileCenter(42) + Fixed.One / 4 &&
+           s.VX == 0 && s.VY == 1000 && s.Facing == 4 && s.Heading == Fixed.FullTurn / 2;
+}
+
+bool CarryFullCircle()
+{
+    var s = MovementState.AtTile(57, 33, 5, 1);
+    s.X += 12345;
+    s.Y -= 54321;
+    s.VX = -77;
+    s.VY = 88;
+    var before = s;
+
+    for (var i = 0; i < 4; i++)
+    {
+        DeckCarry.Apply(ref s, 0, 0, 0, 1, 50, 40);
+    }
+
+    return s.X == before.X && s.Y == before.Y && s.VX == before.VX && s.VY == before.VY && s.Facing == before.Facing;
 }
 
 bool Deterministic()

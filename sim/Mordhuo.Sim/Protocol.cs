@@ -159,6 +159,34 @@ public static class Protocol
     /// </summary>
     public const byte Jump = 0x88;
 
+    /// <summary>
+    ///     Server → client, to the player alone, when a moving deck (a boat) carries them: [u32 serial][i16 dx]
+    ///     [i16 dy][i8 dz][u8 quarter turns clockwise][u16 pivot x][u16 pivot y]. The client applies DeckCarry.Apply to
+    ///     its prediction, as the server did to its state, at once: the snapshots that follow already hold it, and
+    ///     those before it don't. Added within protocol 6: an older client ignores it and is pulled along by the
+    ///     snapshots instead.
+    /// </summary>
+    public const byte Carried = 0x89;
+
+    /// <summary>
+    ///     Server → client, to MORDHUO players near a boat under New Boats: [u32 boat serial][u32 server tick]
+    ///     [i64 x][i64 y] (the exact point of the boat's centre, 1/2^20 tile)[i8 z][u16 tile x][u16 tile y] (the
+    ///     multi's tile when this was sent)[u8 flags][u8 n][n x u32 serials aboard, the boat's parts and anyone on
+    ///     deck]. Every tick while it moves or turns, once a second at rest. The client draws the boat, its parts and
+    ///     those aboard at the exact point, interpolated on the clock it draws other players with. Added within
+    ///     protocol 6: an older client sees the boat step a tile at a time.
+    /// </summary>
+    public const byte BoatState = 0x8A;
+
+    /// <summary>Boat state flags: under a captain.</summary>
+    public const byte BoatCaptained = 0x01;
+
+    /// <summary>
+    ///     Server → client, to a captain: [u32 boat serial, 0 when released]. While on the bridge the player's own
+    ///     movement input steers the boat (the server keeps their body still), so the client predicts no walking.
+    /// </summary>
+    public const byte Bridge = 0x8B;
+
     public const int ZoneEntryLength = 4 + 4 + 4 + 1 + 2 + 2 + 2 + 2 + 2 + 1 + 1;
 
     /// <summary>The blade can hit on this tick (an overhead outside its hitting span is drawn but not live).</summary>

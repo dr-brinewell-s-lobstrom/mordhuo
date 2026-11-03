@@ -42,7 +42,9 @@ public sealed class SettingsGump : DynamicGump
         ("Crowd", _ => true)
     ];
 
-    private static readonly string[] GroupOrder = ["Crowd", "Pushing", "Chats", "Escorts", "Muggers", "Fights", "Tempers", "Talk"];
+    // "Boats" is MORDHUO's (New Boats, BOATS.md): its settings live in MORDHUO's boats.json, shown here because GTUO may
+    // depend on MORDHUO and not the other way round.
+    private static readonly string[] GroupOrder = ["Crowd", "Pushing", "Chats", "Escorts", "Muggers", "Fights", "Tempers", "Talk", "Boats"];
 
     // Read at startup only: changed here, they take effect after a restart.
     private static readonly HashSet<string> RestartOnly = ["TickMs"];
@@ -67,6 +69,12 @@ public sealed class SettingsGump : DynamicGump
 
     private bool Talk => _group == "Talk";
 
+    private bool Boats => _group == "Boats";
+
+    private static bool Shown(PropertyInfo p) =>
+        p.GetSetMethod() != null &&
+        (p.PropertyType == typeof(int) || p.PropertyType == typeof(double) || p.PropertyType == typeof(bool));
+
     private static List<PropertyInfo> PropsOf(string group)
     {
         var list = new List<PropertyInfo>();
@@ -74,6 +82,19 @@ public sealed class SettingsGump : DynamicGump
         if (group == "Talk")
         {
             list.AddRange(GtuoSettings.TalkProperties());
+            return list;
+        }
+
+        if (group == "Boats")
+        {
+            foreach (var p in typeof(Mordhuo.BoatsConfig).GetProperties())
+            {
+                if (Shown(p))
+                {
+                    list.Add(p);
+                }
+            }
+
             return list;
         }
 
@@ -102,10 +123,27 @@ public sealed class SettingsGump : DynamicGump
         return list;
     }
 
-    private object Current(PropertyInfo p) => p.GetValue(Talk ? GtuoSettings.Current : Walkers.Config.Director);
+    private object Current(PropertyInfo p) =>
+        Boats ? p.GetValue(Mordhuo.MordhuoBoats.Config) : p.GetValue(Talk ? GtuoSettings.Current : Walkers.Config.Director);
 
     private object Default(PropertyInfo p) =>
+        Boats ? p.GetValue(Mordhuo.MordhuoBoats.Defaults) :
         Talk ? GtuoSettings.TalkDefaults.GetValueOrDefault(p.Name) : p.GetValue(Walkers.DirectorDefaults);
+
+    private HashSet<string> BoatsOverridden()
+    {
+        var names = new HashSet<string>();
+
+        foreach (var p in PropsOf("Boats"))
+        {
+            if (!Equals(Current(p), Default(p)))
+            {
+                names.Add(p.Name);
+            }
+        }
+
+        return names;
+    }
 
     private static double Number(object v) => v is bool b ? b ? 1 : 0 : Convert.ToDouble(v, CultureInfo.InvariantCulture);
 
@@ -116,7 +154,7 @@ public sealed class SettingsGump : DynamicGump
         var props = PropsOf(_group);
         var pages = Math.Max(1, (props.Count + Rows - 1) / Rows);
         var page = Math.Clamp(_page, 0, pages - 1);
-        var overridden = Talk ? GtuoSettings.TalkOverridden() : Walkers.DirectorOverridden();
+        var overridden = Boats ? BoatsOverridden() : Talk ? GtuoSettings.TalkOverridden() : Walkers.DirectorOverridden();
         const int width = 860;
         const int height = 44 + Rows * 24 + 70;
 
@@ -125,7 +163,7 @@ public sealed class SettingsGump : DynamicGump
         builder.AddImageTiled(10, 10, width - 20, height - 20, 2624);
         builder.AddAlphaRegion(10, 10, width - 20, height - 20);
 
-        builder.AddLabel(20, 16, White, $"GTUO settings: {_group}" + (pages > 1 ? $" ({page + 1}/{pages})" : ""));
+        builder.AddLabel(20, 16, White, (Boats ? "MORDHUO settings: New Boats" : $"GTUO settings: {_group}") + (pages > 1 ? $" ({page + 1}/{pages})" : ""));
 
         if (_typing)
         {
@@ -422,7 +460,19 @@ public sealed class SettingsGump : DynamicGump
 
     private void Save(List<(string, string)> changes)
     {
-        if (Talk)
+        if (Boats)
+        {
+            foreach (var (name, text) in changes)
+            {
+                var p = typeof(Mordhuo.BoatsConfig).GetProperty(name);
+
+                if (p != null && GtuoSettings.Parse(p.PropertyType, text) is { } value)
+                {
+                    Mordhuo.MordhuoBoats.Set(name, value);
+                }
+            }
+        }
+        else if (Talk)
         {
             GtuoSettings.SetTalk(changes);
         }
@@ -434,7 +484,11 @@ public sealed class SettingsGump : DynamicGump
 
     private void Reset(List<string> names)
     {
-        if (Talk)
+        if (Boats)
+        {
+            Mordhuo.MordhuoBoats.Reset(names);
+        }
+        else if (Talk)
         {
             GtuoSettings.ResetTalk(names);
         }

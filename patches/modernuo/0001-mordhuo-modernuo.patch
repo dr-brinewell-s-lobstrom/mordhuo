@@ -1,10 +1,10 @@
-From 3d2939a04a1d1e45f1c55d797438ef47eb803da3 Mon Sep 17 00:00:00 2001
+From 487866cd3a74b7d5b7707827f800c68d6a5b562b Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Fri, 30 Oct 2026 16:36:49 -0700
+Date: Sun, 1 Nov 2026 12:59:20 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 166 commits on the mordhuo branch.
+Squashed from 172 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -45,8 +45,11 @@ Squashed from 166 commits on the mordhuo branch.
  .../Server.Mordhuo.ArenaStableMaster.v0.json  |     4 +
  .../Server.Mordhuo.ArenaSupplyChest.v0.json   |    11 +
  .../Server.Mordhuo.ChronicleBook.v0.json      |     4 +
+ .../Migrations/Server.Mordhuo.Coal.v0.json    |     4 +
+ .../Server.Mordhuo.DockShipwright.v0.json     |     4 +
  .../Server.Mordhuo.GmParryDummy.v0.json       |     4 +
  .../Server.Mordhuo.ParryDummy.v0.json         |     4 +
+ .../Migrations/Server.Mordhuo.Torpedo.v0.json |     4 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
  .../Server.Mordhuo.WarCarrot.v0.json          |     4 +
  Projects/UOContent/Misc/DoorGenerator.cs      |    14 +
@@ -58,19 +61,26 @@ Squashed from 166 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/BaseCreature.cs    |    18 +
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    46 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
+ .../Mobiles/Vendors/SBInfo/SBCook.cs          |     3 +
+ .../Mobiles/Vendors/SBInfo/SBShipwright.cs    |     4 +
  .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
- .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   302 +
+ .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   309 +
+ .../UOContent/Mordhuo/Boats/BoatController.cs |   415 +
+ .../UOContent/Mordhuo/Boats/DockShipwright.cs |    91 +
+ .../UOContent/Mordhuo/Boats/MordhuoBoats.cs   |   693 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1277 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4528 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
- .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   386 +
- .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   813 +
+ .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   389 +
+ .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   874 +
  .../UOContent/Mordhuo/Combat/MordhuoZones.cs  |   191 +
  Projects/UOContent/Mordhuo/GenArenaCommand.cs |   223 +
  Projects/UOContent/Mordhuo/GenWorldCommand.cs |   172 +
  Projects/UOContent/Mordhuo/GmParryDummy.cs    |    20 +
  .../UOContent/Mordhuo/Items/ChronicleBook.cs  |   139 +
+ Projects/UOContent/Mordhuo/Items/Coal.cs      |    27 +
+ Projects/UOContent/Mordhuo/Items/Torpedo.cs   |    23 +
  Projects/UOContent/Mordhuo/Items/WarCarrot.cs |    51 +
  Projects/UOContent/Mordhuo/LoadTest.cs        |   308 +
  Projects/UOContent/Mordhuo/MordhuoArena.cs    |   194 +
@@ -82,13 +92,14 @@ Squashed from 166 commits on the mordhuo branch.
  .../UOContent/Mordhuo/MordhuoTelemetry.cs     |   166 +
  .../UOContent/Mordhuo/MordhuoVendorStock.cs   |    18 +
  .../UOContent/Mordhuo/MordhuoVendorTax.cs     |    42 +
- .../Mordhuo/Movement/MordhuoMovement.cs       |   549 +
- .../Mordhuo/Movement/MovementController.cs    |   575 +
+ .../Mordhuo/Movement/MordhuoMovement.cs       |   567 +
+ .../Mordhuo/Movement/MovementController.cs    |   638 +
  .../Mordhuo/Movement/NetcodeConfig.cs         |    71 +
  .../UOContent/Mordhuo/Movement/NpcGlide.cs    |   219 +
  .../Mordhuo/Movement/ObserverSync.cs          |   202 +
  Projects/UOContent/Mordhuo/ParryDummy.cs      |   112 +
  Projects/UOContent/Mordhuo/TrainingDummy.cs   |   212 +
+ Projects/UOContent/Multis/Boats/BaseBoat.cs   |    52 +
  .../Packets/IncomingMovementPackets.cs        |     6 +
  Projects/UOContent/Regions/GuardedRegion.cs   |     7 +-
  Projects/UOContent/Skills/SkillCheck.cs       |    15 +-
@@ -100,7 +111,7 @@ Squashed from 166 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 94 files changed, 88778 insertions(+), 64 deletions(-)
+ 105 files changed, 90250 insertions(+), 64 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -125,12 +136,18 @@ Squashed from 166 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaStableMaster.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ArenaSupplyChest.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ChronicleBook.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.Coal.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.DockShipwright.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.Torpedo.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
  create mode 100644 Projects/UOContent/Mordhuo/ArenaStableMaster.cs
  create mode 100644 Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Boats/BoatController.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Boats/DockShipwright.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhauDefaults.cs
  create mode 100644 Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
@@ -142,6 +159,8 @@ Squashed from 166 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Mordhuo/GenWorldCommand.cs
  create mode 100644 Projects/UOContent/Mordhuo/GmParryDummy.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/ChronicleBook.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Items/Coal.cs
+ create mode 100644 Projects/UOContent/Mordhuo/Items/Torpedo.cs
  create mode 100644 Projects/UOContent/Mordhuo/Items/WarCarrot.cs
  create mode 100644 Projects/UOContent/Mordhuo/LoadTest.cs
  create mode 100644 Projects/UOContent/Mordhuo/MordhuoArena.cs
@@ -76678,6 +76697,28 @@ index 000000000..2938ff528
 +  "type": "Server.Mordhuo.ChronicleBook"
 +}
 \ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.Coal.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.Coal.v0.json
+new file mode 100644
+index 000000000..e9186afee
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.Coal.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.Coal"
++}
+\ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.DockShipwright.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.DockShipwright.v0.json
+new file mode 100644
+index 000000000..8bbf5dc34
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.DockShipwright.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.DockShipwright"
++}
+\ No newline at end of file
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
 new file mode 100644
 index 000000000..2291db367
@@ -76698,6 +76739,17 @@ index 000000000..7b6430c26
 +{
 +  "version": 0,
 +  "type": "Server.Mordhuo.ParryDummy"
++}
+\ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.Torpedo.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.Torpedo.v0.json
+new file mode 100644
+index 000000000..478414260
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.Torpedo.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.Torpedo"
 +}
 \ No newline at end of file
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
@@ -77203,6 +77255,35 @@ index 27f270648..c7d4617f2 100644
  
              return true;
          }
+diff --git a/Projects/UOContent/Mobiles/Vendors/SBInfo/SBCook.cs b/Projects/UOContent/Mobiles/Vendors/SBInfo/SBCook.cs
+index c33304de2..e8c24f082 100644
+--- a/Projects/UOContent/Mobiles/Vendors/SBInfo/SBCook.cs
++++ b/Projects/UOContent/Mobiles/Vendors/SBInfo/SBCook.cs
+@@ -40,6 +40,9 @@ public InternalBuyInfo()
+                 Add(new GenericBuyInfo(typeof(SackFlour), 3, 20, 0x1039, 0));
+                 Add(new GenericBuyInfo(typeof(JarHoney), 3, 20, 0x9EC, 0));
+                 Add(new GenericBuyInfo(typeof(RollingPin), 2, 20, 0x1043, 0));
++
++                // MORDHUO: a New Boat's fuel, beside the rolling pins its torpedoes are (BOATS.md).
++                Add(new GenericBuyInfo(typeof(Mordhuo.Coal), 1, 2000, 0x19B8, Mordhuo.Coal.CoalHue));
+                 Add(new GenericBuyInfo(typeof(FlourSifter), 2, 20, 0x103E, 0));
+                 Add(new GenericBuyInfo("1044567", typeof(Skillet), 3, 20, 0x97F, 0));
+             }
+diff --git a/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs b/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs
+index 564e8b68f..898688924 100644
+--- a/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs
++++ b/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs
+@@ -19,6 +19,10 @@ public InternalBuyInfo()
+                 Add(new GenericBuyInfo("1041208", typeof(MediumDragonBoatDeed), 11552, 20, 0x14F2, 0));
+                 Add(new GenericBuyInfo("1041209", typeof(LargeBoatDeed), 12927, 20, 0x14F2, 0));
+                 Add(new GenericBuyInfo("1041210", typeof(LargeDragonBoatDeed), 12927, 20, 0x14F2, 0));
++
++                // MORDHUO: a New Boat's coal and its torpedoes (rolling pins by their art; BOATS.md items 14, 15).
++                Add(new GenericBuyInfo(typeof(Mordhuo.Coal), 1, 2000, 0x19B8, Mordhuo.Coal.CoalHue));
++                Add(new GenericBuyInfo(typeof(Mordhuo.Torpedo), 100, 50, 0x1043, 0));
+             }
+         }
+ 
 diff --git a/Projects/UOContent/Mordhuo/ArenaStableMaster.cs b/Projects/UOContent/Mordhuo/ArenaStableMaster.cs
 new file mode 100644
 index 000000000..064b271df
@@ -77368,14 +77449,15 @@ index 000000000..064b271df
 +}
 diff --git a/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
 new file mode 100644
-index 000000000..a63e37487
+index 000000000..bb8c30a90
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/ArenaSupplyChest.cs
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,309 @@
 +using System;
 +using System.Collections.Generic;
 +using ModernUO.Serialization;
 +using Server.Items;
++using Server.Multis;
 +
 +namespace Server.Mordhuo;
 +
@@ -77648,7 +77730,13 @@ index 000000000..a63e37487
 +            E(() => new LesserPoisonPotion(), Potions), E(() => new PoisonPotion(), Potions),
 +            E(() => new GreaterPoisonPotion(), Potions), E(() => new DeadlyPoisonPotion(), Potions),
 +            E(() => new LesserExplosionPotion(), Potions), E(() => new ExplosionPotion(), Potions),
-+            E(() => new GreaterExplosionPotion(), Potions), E(() => new NightSightPotion(), Potions)
++            E(() => new GreaterExplosionPotion(), Potions), E(() => new NightSightPotion(), Potions),
++
++            // Every pre-T2A boat (Captain, 2026-11-01, BOATS.md): here rather than in a chest of their own, so the
++            // chests already standing fill at their next restock, with no [GenArena.
++            E(() => new SmallBoatDeed()), E(() => new SmallDragonBoatDeed()), E(() => new MediumBoatDeed()),
++            E(() => new MediumDragonBoatDeed()), E(() => new LargeBoatDeed()), E(() => new LargeDragonBoatDeed()),
++            E(() => new Coal(), 1000)
 +        ]
 +    ];
 +
@@ -77667,12 +77755,1229 @@ index 000000000..a63e37487
 +            ArenaSupply.LeatherArmor       => "studded and leather armor",
 +            ArenaSupply.Shields            => "shields",
 +            ArenaSupply.Reagents           => "reagents",
-+            ArenaSupply.BandagesAndPotions => "bandages, potions and gold",
++            ArenaSupply.BandagesAndPotions => "bandages, potions, gold and boats",
 +            _                              => "supplies"
 +        };
 +
 +    private static ArenaStockEntry E<T>(Func<T> create, int amount = 1) where T : Item =>
 +        new(typeof(T), amount, create);
++}
+diff --git a/Projects/UOContent/Mordhuo/Boats/BoatController.cs b/Projects/UOContent/Mordhuo/Boats/BoatController.cs
+new file mode 100644
+index 000000000..9961f111b
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Boats/BoatController.cs
+@@ -0,0 +1,415 @@
++using System;
++using System.Buffers;
++using Mordhuo.Sim;
++using Server.Multis;
++using Server.Network;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     One boat under New Boats (BOATS.md B2): its exact position and heading, steered by its captain's movement input
++///     like a horse (BoatSim). The multi itself only ever stands on whole tiles: as the exact position crosses into the
++///     next tile the boat is moved there (BaseBoat.Teleport, which carries everyone aboard, MordhuoMovement.Carry), and
++///     as the heading passes a quarter's boundary it is turned (BaseBoat.SetFacing). Clients draw it at the exact
++///     point (Protocol.BoatState).
++/// </summary>
++public sealed class BoatController
++{
++    private readonly BaseBoat _boat;
++    private BoatState _state;
++    private int _facing;
++    private uint _lastSent;
++    private bool _sentMoving;
++
++    // Moved by something else since the last tick: clients hear of it at once, not at the next heartbeat.
++    private bool _forceSend;
++    private long _turnRetryAt;
++    private long _outOfCoalSaid;
++
++    public BoatController(BaseBoat boat)
++    {
++        _boat = boat;
++        Hits = MordhuoBoats.Config.MaxHits;
++        _smokeAt = Core.TickCount;
++        _turnRetryAt = Core.TickCount;
++        _outOfCoalSaid = Core.TickCount - 5000;
++        _facing = (int)boat.Facing & 6;
++        _state = new BoatState
++        {
++            X = Fixed.TileCenter(boat.X),
++            Y = Fixed.TileCenter(boat.Y),
++            Heading = _facing * (Fixed.FullTurn / 8)
++        };
++    }
++
++    public BaseBoat Boat => _boat;
++
++    /// <summary>
++    ///     The hull (BOATS.md items 1, 13): MaxHits, a torpedo a GM Energy Bolt's worth against a player with no Magic
++    ///     Resist. Kept while the shard runs, not saved: a restart mends every hull.
++    /// </summary>
++    public int Hits { get; private set; }
++
++    /// <summary>At or below IncapacitatedHits: it neither steers nor takes orders, and smokes, until repaired.</summary>
++    public bool Incapacitated => Hits <= MordhuoBoats.Config.IncapacitatedHits;
++
++    public bool Repairing => _repair != null;
++
++    private Timer _repair;
++    private long _smokeAt;
++
++    /// <summary>Hull damage; true if it took her below IncapacitatedHits just now.</summary>
++    public bool Damage(int amount)
++    {
++        var was = Incapacitated;
++        Hits = Math.Max(0, Hits - Math.Max(0, amount));
++        return !was && Incapacitated;
++    }
++
++    /// <summary>Repairs under way (BOATS.md item 17): MaxHits after RepairMs, whatever happens meanwhile.</summary>
++    public void StartRepair(Action done)
++    {
++        _repair = Timer.DelayCall(TimeSpan.FromMilliseconds(MordhuoBoats.Config.RepairMs), () =>
++        {
++            _repair = null;
++
++            if (!_boat.Deleted)
++            {
++                Hits = MordhuoBoats.Config.MaxHits;
++                done();
++            }
++        });
++    }
++
++    public void StopRepair()
++    {
++        _repair?.Stop();
++        _repair = null;
++    }
++
++    // A spoken order (forward, left, slow back, one...): the way relative to the facing (UO direction 0-7, -1 none),
++    // full or half speed, and for "one" the distance still to go. The boat moves that way without turning, as UO's.
++    private int _orderDir = -1;
++    private bool _orderFast;
++    private long _orderLeft = -1;
++
++    public bool HasOrder => _orderDir >= 0;
++
++    public void SetOrder(int dir, bool fast, bool single)
++    {
++        _orderDir = dir & 7;
++        _orderFast = fast;
++        _orderLeft = single ? Fixed.One : -1;
++    }
++
++    public void ClearOrder() => _orderDir = -1;
++
++    public Mobile Captain { get; private set; }
++
++    public bool Moving => _state.Speed > 0 || _orderDir >= 0;
++
++    public BoatState State => _state;
++
++    public void TakeBridge(Mobile captain)
++    {
++        Captain = captain;
++        SendBridge(captain, _boat.Serial.Value);
++    }
++
++    public void ReleaseBridge()
++    {
++        var captain = Captain;
++        Captain = null;
++
++        if (captain != null)
++        {
++            SendBridge(captain, 0);
++        }
++    }
++
++    /// <summary>One tick: the captain's steering, the tiles crossed, the quarter turns; then what clients see.</summary>
++    public void Tick(uint tick)
++    {
++        var boat = _boat;
++
++        // Moved by something else (a classic command, staff): carry on from its tile, keeping the place within it.
++        if (boat.X != _state.TileX || boat.Y != _state.TileY)
++        {
++            _state.X += Fixed.One * (boat.X - _state.TileX);
++            _state.Y += Fixed.One * (boat.Y - _state.TileY);
++            _forceSend = true;
++        }
++
++        // A classic command (anyone aboard may give one) would fight the captain's steering.
++        if (Captain != null && boat.IsMoving)
++        {
++            boat.StopMove(false);
++        }
++
++        if (((int)boat.Facing & 6) != _facing)
++        {
++            _facing = (int)boat.Facing & 6;
++            _state.Heading = _facing * (Fixed.FullTurn / 8);
++            _forceSend = true;
++        }
++
++        var input = default(MovementInput);
++
++        if (Captain != null && MordhuoMovement.TryGetController(Captain, out var c))
++        {
++            input = c.BridgeInput;
++        }
++
++        if (boat.Anchored)
++        {
++            input = default;
++            _state.Speed = 0;
++        }
++
++        // Crippled: it drifts to a stop and goes nowhere, smoking, until repaired (BOATS.md item 16).
++        if (Incapacitated)
++        {
++            input = default;
++            _orderDir = -1;
++            Smoke();
++        }
++
++        int moveAngle;
++
++        if (Captain == null && _orderDir >= 0 && !boat.Anchored)
++        {
++            // An order: up to its speed along its way, the heading kept on the facing.
++            var p = MordhuoBoats.Params;
++            var want = _orderFast ? p.TopSpeed : p.TopSpeed / 2;
++            _state.Speed = _state.Speed < want ? Math.Min(want, _state.Speed + p.Accel) : Math.Max(want, _state.Speed - p.Brake);
++            _state.Heading = _facing * (Fixed.FullTurn / 8);
++            moveAngle = ((_facing + _orderDir) & 7) * (Fixed.FullTurn / 8);
++        }
++        else
++        {
++            BoatSim.Steer(ref _state, input, MordhuoBoats.Params);
++            Turn();
++            moveAngle = _state.Heading;
++        }
++
++        Advance(moveAngle);
++        Send(tick);
++    }
++
++    // The art shows the nearest quarter: past its boundary the boat turns, deck and all, if it fits; if not, the
++    // heading is held at the boundary (BOATS.md: "refused, the heading held") and the turn tried again shortly.
++    private void Turn()
++    {
++        var want = BoatSim.QuarterFacing(_state.Heading, _facing, MordhuoBoats.QuarterHysteresis);
++
++        if (want == _facing)
++        {
++            return;
++        }
++
++        if (Core.TickCount - _turnRetryAt >= 0 && _boat.SetFacing((Direction)want))
++        {
++            _facing = want;
++            return;
++        }
++
++        _turnRetryAt = Core.TickCount + 250;
++        _state.Heading = BoatSim.HoldInQuarter(_state.Heading, _facing);
++    }
++
++    private void Advance(int moveAngle)
++    {
++        if (_state.Speed == 0)
++        {
++            return;
++        }
++
++        var along = _state with { Heading = moveAngle };
++
++        // "One": exactly a tile, then stop.
++        if (_orderDir >= 0 && _orderLeft >= 0)
++        {
++            along.Speed = Math.Min(along.Speed, _orderLeft);
++            _orderLeft -= along.Speed;
++
++            if (_orderLeft <= 0)
++            {
++                _orderDir = -1;
++                _state.Speed = 0;
++            }
++        }
++
++        BoatSim.Delta(along, out var dx, out var dy);
++        var nx = _state.X + dx;
++        var ny = _state.Y + dy;
++        var sx = Math.Sign(Fixed.Tile(nx) - _state.TileX);
++        var sy = Math.Sign(Fixed.Tile(ny) - _state.TileY);
++
++        if (sx == 0 && sy == 0)
++        {
++            _state.X = nx;
++            _state.Y = ny;
++            return;
++        }
++
++        var boat = _boat;
++
++        if (!boat.CanFit(new Point3D(boat.X + sx, boat.Y + sy, boat.Z), boat.Map, boat.ItemID))
++        {
++            // Into a shore, a pier, another boat: it just stops (Captain, 2026-11-01: "just halts progression, no
++            // damage"), at the edge of its tile.
++            Halt(sx, sy);
++
++            if (_orderDir >= 0)
++            {
++                _orderDir = -1;
++                boat.TillerMan?.Say(501424); // Ar, we've stopped sir.
++            }
++
++            return;
++        }
++
++        if (!MordhuoBoats.BurnCoal(boat, 1))
++        {
++            Halt(sx, sy);
++            _orderDir = -1;
++
++            if (Core.TickCount - _outOfCoalSaid >= 5000)
++            {
++                _outOfCoalSaid = Core.TickCount;
++                boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Ar, there be no coal in the hold!");
++            }
++
++            return;
++        }
++
++        boat.Teleport(sx, sy, 0);
++        _state.X = nx;
++        _state.Y = ny;
++    }
++
++    // A puff of smoke from a random spot on the deck, every so often.
++    private void Smoke()
++    {
++        if (Core.TickCount - _smokeAt < 0)
++        {
++            return;
++        }
++
++        _smokeAt = Core.TickCount + 1500;
++        var boat = _boat;
++        var mcl = boat.Components;
++
++        for (var tries = 0; tries < 6; tries++)
++        {
++            var x = boat.X + mcl.Min.X + Utility.Random(mcl.Width);
++            var y = boat.Y + mcl.Min.Y + Utility.Random(mcl.Height);
++
++            if (boat.Contains(x, y))
++            {
++                Effects.SendLocationEffect(new Point3D(x, y, boat.Z + 5), boat.Map, 0x3728, 13);
++                return;
++            }
++        }
++    }
++
++    private void Halt(int sx, int sy)
++    {
++        _state.Speed = 0;
++
++        if (sx != 0)
++        {
++            _state.X = sx > 0 ? ((long)(_state.TileX + 1) << Fixed.Shift) - 1 : (long)_state.TileX << Fixed.Shift;
++        }
++
++        if (sy != 0)
++        {
++            _state.Y = sy > 0 ? ((long)(_state.TileY + 1) << Fixed.Shift) - 1 : (long)_state.TileY << Fixed.Shift;
++        }
++    }
++
++    // Every tick while it moves (and the tick it stops), once a second at rest, to MORDHUO players in range.
++    private void Send(uint tick)
++    {
++        var moving = _state.Speed > 0;
++
++        if (!moving && !_sentMoving && !_forceSend &&
++            tick - _lastSent < (uint)(Fixed.TicksPerSecond * MordhuoBoats.Config.HeartbeatMs / 1000))
++        {
++            return;
++        }
++
++        _forceSend = false;
++        _sentMoving = moving;
++        _lastSent = tick;
++        var boat = _boat;
++
++        if (boat.Map == null || boat.Map == Map.Internal)
++        {
++            return;
++        }
++
++        Span<uint> aboard = stackalloc uint[64];
++        var n = 0;
++
++        // The boat's own parts too (the tillerman, hold and planks are items of their own), so they glide and bob.
++        foreach (var e in boat.GetMovingEntities(true))
++        {
++            if (n == aboard.Length)
++            {
++                break;
++            }
++
++            if (e != boat)
++            {
++                aboard[n++] = e.Serial.Value;
++            }
++        }
++
++        var length = 3 + 1 + 4 + 4 + 8 + 8 + 1 + 2 + 2 + 1 + 1 + n * 4;
++        var writer = new SpanWriter(stackalloc byte[length]);
++        writer.Write(Protocol.PacketId);
++        writer.Write((ushort)length);
++        writer.Write(Protocol.BoatState);
++        writer.Write(boat.Serial.Value);
++        writer.Write(tick);
++        writer.Write(_state.X);
++        writer.Write(_state.Y);
++        writer.Write((sbyte)boat.Z);
++        writer.Write((ushort)boat.X);
++        writer.Write((ushort)boat.Y);
++        writer.Write((byte)(Captain != null ? Protocol.BoatCaptained : 0));
++        writer.Write((byte)n);
++
++        for (var i = 0; i < n; i++)
++        {
++            writer.Write(aboard[i]);
++        }
++
++        foreach (var ns in boat.Map.GetClientsInRange(boat.Location, boat.GetMaxUpdateRange()))
++        {
++            if (MordhuoMovement.IsActive(ns.Mobile) && ns.Mobile.CanSee(boat))
++            {
++                ns.Send(writer.Span);
++            }
++        }
++    }
++
++    private static void SendBridge(Mobile m, uint boat)
++    {
++        var ns = m.NetState;
++
++        if (ns.CannotSendPackets())
++        {
++            return;
++        }
++
++        const int length = 3 + 1 + 4;
++        var writer = new SpanWriter(stackalloc byte[length]);
++        writer.Write(Protocol.PacketId);
++        writer.Write((ushort)length);
++        writer.Write(Protocol.Bridge);
++        writer.Write(boat);
++        ns.Send(writer.Span);
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/Boats/DockShipwright.cs b/Projects/UOContent/Mordhuo/Boats/DockShipwright.cs
+new file mode 100644
+index 000000000..9830d54f9
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Boats/DockShipwright.cs
+@@ -0,0 +1,91 @@
++using System;
++using System.Collections.Generic;
++using ModernUO.Serialization;
++using Server.Logging;
++using Server.Mobiles;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A shipwright on Britain's east pier, where boats are launched (Captain, 2026-11-01: "add a boat vendor near
++///     britain's docks who sells boat deeds, coal, and torpedoes"): a stock shipwright (deeds, and since New Boats coal
++///     and rolling pins, SBShipwright) standing still. Kept at startup: one stands there, whatever happened to the last.
++/// </summary>
++[SerializationGenerator(0, false)]
++public partial class DockShipwright : Shipwright
++{
++    // The east pier by the fisherman (GTUO's britain.docks_5), where the boat tests launched.
++    private static readonly Point3D Spot = new(1470, 1765, -2);
++
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(DockShipwright));
++    private static readonly HashSet<DockShipwright> _instances = [];
++
++    [Constructible]
++    public DockShipwright()
++    {
++        CantWalk = true;
++        RangeHome = 0;
++        _instances.Add(this);
++    }
++
++    [AfterDeserialization]
++    private void AfterDeserialization()
++    {
++        _instances.Add(this);
++    }
++
++    public override void OnAfterDelete()
++    {
++        base.OnAfterDelete();
++        _instances.Remove(this);
++    }
++
++    public static void Initialize()
++    {
++        // After the world has loaded, so one saved there is found.
++        Timer.DelayCall(TimeSpan.FromSeconds(5), Keep);
++    }
++
++    private static void Keep()
++    {
++        foreach (var s in _instances)
++        {
++            if (!s.Deleted && s.Map == Map.Felucca)
++            {
++                return;
++            }
++        }
++
++        var map = Map.Felucca;
++
++        for (var r = 0; r <= 4; r++)
++        {
++            for (var dx = -r; dx <= r; dx++)
++            {
++                for (var dy = -r; dy <= r; dy++)
++                {
++                    if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
++                    {
++                        continue;
++                    }
++
++                    for (var z = Spot.Z - 3; z <= Spot.Z + 12; z++)
++                    {
++                        var p = new Point3D(Spot.X + dx, Spot.Y + dy, z);
++
++                        if (map.CanSpawnMobile(p))
++                        {
++                            var vendor = new DockShipwright();
++                            vendor.Home = p;
++                            vendor.MoveToWorld(p, map);
++                            logger.Information("A shipwright on Britain's pier at {Location}", p);
++                            return;
++                        }
++                    }
++                }
++            }
++        }
++
++        logger.Warning("No room on Britain's pier for a shipwright near {Location}", Spot);
++    }
++}
+diff --git a/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
+new file mode 100644
+index 000000000..74fc5f497
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
+@@ -0,0 +1,693 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using Mordhuo.Sim;
++using Server.Commands;
++using Server.Items;
++using Server.Json;
++using Server.Logging;
++using Server.Multis;
++using Server.Network;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     New Boats (BOATS.md): Configuration/Mordhuo/boats.json, written with defaults on load and on every change.
++/// </summary>
++public sealed record BoatsConfig
++{
++    /// <summary>
++    ///     New Boats on: the bridge, steering, flight, diving and torpedoes, and coal burnt by every boat that moves.
++    ///     Off: boats sail classically and the new commands are ignored. A realtime player rides any boat without
++    ///     snapping either way (MordhuoMovement.Carry).
++    /// </summary>
++    public bool Enabled { get; set; } = true;
++
++    /// <summary>Top speed on the water or airborne, steered with run (Captain, 2026-11-01); without run, half.</summary>
++    public double TopSpeedTilesPerSecond { get; set; } = 2.0;
++
++    /// <summary>Top speed submerged (Captain, 2026-11-01).</summary>
++    public double SubmergedTopSpeedTilesPerSecond { get; set; } = 1.0;
++
++    /// <summary>Speeding up, tiles/s each second: 2 s from rest to full. A first guess for a boat's feel.</summary>
++    public double AccelTilesPerSecond2 { get; set; } = 1.0;
++
++    /// <summary>Slowing with no steering, tiles/s each second: 1 s and 1 tile from full to rest.</summary>
++    public double BrakeTilesPerSecond2 { get; set; } = 2.0;
++
++    /// <summary>A full circle of the heading at the turn rate, in ms.</summary>
++    public int TurnCircleMs { get; set; } = 4000;
++
++    /// <summary>How far past the 45° boundary the heading goes before the boat's art turns a quarter.</summary>
++    public double QuarterHysteresisDegrees { get; set; } = 10;
++
++    /// <summary>"I have the bridge" is heard this close to the tillerman.</summary>
++    public int BridgeRangeTiles { get; set; } = 2;
++
++    /// <summary>Coal burnt for each tile on the water (Captain, 2026-11-01); airborne or submerged, twice this.</summary>
++    public int CoalPerTile { get; set; } = 1;
++
++    /// <summary>A boat at rest tells clients where it is this often (moving, every tick).</summary>
++    public int HeartbeatMs { get; set; } = 1000;
++
++    /// <summary>
++    ///     The hull: ten torpedoes, each a GM Energy Bolt's average against a player with no Magic Resist (Random(24, 18)
++    ///     x 1.2 = 39; Captain, 2026-11-01).
++    /// </summary>
++    public int MaxHits { get; set; } = 390;
++
++    /// <summary>At or below this the boat is crippled (five torpedoes): it can't move until repaired.</summary>
++    public int IncapacitatedHits { get; set; } = 195;
++
++    /// <summary>A projectile entering a boat's footprint below this many Z above the boat strikes the hull.</summary>
++    public int HullTopZ { get; set; } = 20;
++
++    /// <summary>Gold taken from the hold for a repair, and how long it takes (Captain, 2026-11-01).</summary>
++    public int RepairGold { get; set; } = 1000;
++
++    public int RepairMs { get; set; } = 60000;
++}
++
++/// <summary>
++///     New Boats: the switch ([NewBoats on|off, and Set/Reset for a companion's panel: GTUO's [Gtuo shows it), the
++///     bridge ("I have the bridge" / "Release bridge"), the boats under way (BoatController), and coal. MORDHUO owns
++///     all of it, so a shard without GTUO has it too.
++/// </summary>
++public static class MordhuoBoats
++{
++    private const string ConfigPath = "Configuration/Mordhuo/boats.json";
++
++    private static readonly ILogger logger = LogFactory.GetLogger(typeof(MordhuoBoats));
++
++    private static readonly Dictionary<BaseBoat, BoatController> _boats = new();
++    private static readonly List<BaseBoat> _ended = new();
++
++    public static BoatsConfig Config { get; private set; } = new();
++
++    /// <summary>The values a fresh boats.json would hold, for a panel's "default" column.</summary>
++    public static BoatsConfig Defaults { get; } = new();
++
++    /// <summary>The handling, per tick, on the water (BoatSim).</summary>
++    public static BoatParams Params { get; private set; }
++
++    // The tick rate Params was worked out for: boats.json is read before the movement tick rate is set
++    // (MordhuoMovement.Configure), so Params is worked out again once the rate is known.
++    private static int _paramsHz;
++
++    /// <summary>QuarterHysteresisDegrees as a binary angle.</summary>
++    public static int QuarterHysteresis { get; private set; }
++
++    /// <summary>New Boats on or off; setting it saves boats.json at once.</summary>
++    public static bool Enabled
++    {
++        get => Config.Enabled;
++        set => Apply(Config with { Enabled = value });
++    }
++
++    /// <summary>Sets one value by name, for a panel (GTUO's [Gtuo), and saves. False if there's no such setting.</summary>
++    public static bool Set(string name, object value)
++    {
++        var p = typeof(BoatsConfig).GetProperty(name);
++
++        if (p?.GetSetMethod() == null)
++        {
++            return false;
++        }
++
++        var copy = Config with { };
++        p.SetValue(copy, Convert.ChangeType(value, p.PropertyType, CultureInfo.InvariantCulture));
++        Apply(copy);
++        return true;
++    }
++
++    /// <summary>Puts the named values back to their defaults, and saves.</summary>
++    public static void Reset(IEnumerable<string> names)
++    {
++        foreach (var name in names)
++        {
++            var p = typeof(BoatsConfig).GetProperty(name);
++
++            if (p?.GetSetMethod() != null)
++            {
++                Set(name, p.GetValue(Defaults));
++            }
++        }
++    }
++
++    public static void Configure()
++    {
++        var path = FullPath;
++        Apply(File.Exists(path) ? JsonConfig.Deserialize<BoatsConfig>(path) ?? new BoatsConfig() : new BoatsConfig(), false);
++        CommandSystem.Register("NewBoats", AccessLevel.GameMaster, NewBoats_OnCommand);
++        EventSink.Speech += OnSpeech;
++    }
++
++    private static string FullPath => Path.Combine(Core.BaseDirectory, ConfigPath);
++
++    // Every change: the per-tick values again, the file written (new values appear in it at their defaults), and
++    // switched off, every captain released.
++    private static void Apply(BoatsConfig config, bool log = true)
++    {
++        var was = Config.Enabled;
++        Config = config;
++        Params = BoatParams.ForTicks(config.TopSpeedTilesPerSecond, config.AccelTilesPerSecond2, config.BrakeTilesPerSecond2, config.TurnCircleMs);
++        _paramsHz = Fixed.TicksPerSecond;
++        QuarterHysteresis = (int)(config.QuarterHysteresisDegrees * Fixed.FullTurn / 360);
++        JsonConfig.Serialize(FullPath, config);
++
++        if (log && was != config.Enabled)
++        {
++            logger.Information("New Boats {State}", config.Enabled ? "on" : "off");
++        }
++
++        if (!config.Enabled)
++        {
++            foreach (var c in _boats.Values)
++            {
++                c.ReleaseBridge();
++            }
++        }
++    }
++
++    /// <summary>The captain of the boat this player is on the bridge of, if any.</summary>
++    public static bool IsCaptain(Mobile m) => m != null && FindCaptained(m) != null;
++
++    private static BoatController FindCaptained(Mobile m)
++    {
++        foreach (var c in _boats.Values)
++        {
++            if (c.Captain == m)
++            {
++                return c;
++            }
++        }
++
++        return null;
++    }
++
++    /// <summary>
++    ///     Called each movement tick, after the players' own (so a captain's input of this tick steers): every boat
++    ///     under way or captained moves, and a boat its captain has left is released.
++    /// </summary>
++    public static void Tick(uint tick)
++    {
++        if (_paramsHz != Fixed.TicksPerSecond)
++        {
++            var c0 = Config;
++            Params = BoatParams.ForTicks(c0.TopSpeedTilesPerSecond, c0.AccelTilesPerSecond2, c0.BrakeTilesPerSecond2, c0.TurnCircleMs);
++            _paramsHz = Fixed.TicksPerSecond;
++        }
++
++        if (Enabled && tick % (uint)Fixed.TicksPerSecond == 0)
++        {
++            FindBoatsNearPlayers();
++        }
++
++        if (_boats.Count == 0)
++        {
++            return;
++        }
++
++        foreach (var (boat, c) in _boats)
++        {
++            if (boat.Deleted || boat.Map == null || boat.Map == Map.Internal)
++            {
++                c.ReleaseBridge();
++                _ended.Add(boat);
++                continue;
++            }
++
++            var captain = c.Captain;
++
++            if (captain != null && (!Enabled || captain.Deleted || captain.NetState == null || !captain.Alive ||
++                                    !MordhuoMovement.IsActive(captain) || BaseBoat.FindBoatAt(captain.Location, captain.Map) != boat))
++            {
++                c.ReleaseBridge();
++                captain.SendMessage("You have released the bridge.");
++            }
++
++            // Kept for as long as the boat lasts once it has had a captain: at rest it may lie anywhere within its
++            // tile, which clients learn from its once-a-second state and a new captain carries on from.
++            c.Tick(tick);
++        }
++
++        foreach (var boat in _ended)
++        {
++            _boats.Remove(boat);
++        }
++
++        _ended.Clear();
++    }
++
++    // "Repair" (RepairGold from the hold, RepairMs, a sound hull; nothing breaks it off) and "damage report".
++    private static void HullOrder(Mobile m, string text)
++    {
++        if (!Enabled || !m.Alive)
++        {
++            return;
++        }
++
++        var boat = BaseBoat.FindBoatAt(m.Location, m.Map);
++
++        if (boat?.TillerMan == null || !boat.CanCommand(m))
++        {
++            return;
++        }
++
++        var c = ControllerFor(boat);
++        var tiller = boat.TillerMan;
++
++        if (text == "damage report")
++        {
++            Report(boat, c, true);
++            return;
++        }
++
++        if (c.Repairing)
++        {
++            tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Repairs are under way already.");
++            return;
++        }
++
++        if (c.Hits >= Config.MaxHits)
++        {
++            tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "She needs no mending.");
++            return;
++        }
++
++        if (boat.Hold == null || boat.Hold.GetAmount(typeof(Gold)) < Config.RepairGold ||
++            !boat.Hold.ConsumeTotal(typeof(Gold), Config.RepairGold))
++        {
++            tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Repairs want {Config.RepairGold} gold in the hold.");
++            return;
++        }
++
++        tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Aye, repairs begun. Give us {Config.RepairMs / 1000} seconds.");
++        c.StartRepair(() => boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Repairs done! She's sound again."));
++    }
++
++    // Every boat near a MORDHUO player gets a controller, captained or not: its state reaches clients, so it bobs, and
++    // where it lies within its tile is kept from then on.
++    private static readonly HashSet<Mobile> _players = new();
++
++    private static void FindBoatsNearPlayers()
++    {
++        _players.Clear();
++        MordhuoMovement.CollectActive(_players);
++
++        foreach (var m in _players)
++        {
++            if (m.Map == null || m.Map == Map.Internal)
++            {
++                continue;
++            }
++
++            foreach (var boat in m.Map.GetMultisInRange<BaseBoat>(m.Location, 24))
++            {
++                if (!boat.Deleted && !_boats.ContainsKey(boat))
++                {
++                    _boats[boat] = new BoatController(boat);
++                }
++            }
++        }
++
++        _players.Clear();
++    }
++
++    // "I have the bridge" beside the tillerman, by whoever may command the boat; "Release bridge" gives it up.
++    private static void OnSpeech(SpeechEventArgs e)
++    {
++        var m = e.Mobile;
++        var text = e.Speech?.Trim().TrimEnd('.', '!').ToLowerInvariant();
++
++        if (m == null)
++        {
++            return;
++        }
++
++        if (text is "repair" or "damage report")
++        {
++            HullOrder(m, text);
++            return;
++        }
++
++        if (text is not ("i have the bridge" or "release bridge" or "release the bridge"))
++        {
++            return;
++        }
++
++        if (text != "i have the bridge")
++        {
++            var held = FindCaptained(m);
++
++            if (held != null)
++            {
++                held.ReleaseBridge();
++                held.Boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Aye, the bridge is yours no more.");
++            }
++
++            return;
++        }
++
++        if (!Enabled || !MordhuoMovement.IsActive(m) || !m.Alive)
++        {
++            return;
++        }
++
++        var boat = BaseBoat.FindBoatAt(m.Location, m.Map);
++
++        if (boat?.TillerMan == null || !boat.CanCommand(m) || !m.InRange(boat.TillerMan.Location, Config.BridgeRangeTiles))
++        {
++            return;
++        }
++
++        FindCaptained(m)?.ReleaseBridge();
++
++        if (!_boats.TryGetValue(boat, out var c))
++        {
++            c = new BoatController(boat);
++            _boats[boat] = c;
++        }
++        else if (c.Captain != null && c.Captain != m)
++        {
++            boat.TillerMan.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Ar, {c.Captain.Name} has the bridge.");
++            return;
++        }
++
++        // A classic command under way stops: the captain steers now.
++        boat.StopMove(false);
++        c.TakeBridge(m);
++        boat.TillerMan.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Aye, {m.Name}, the bridge is yours.");
++    }
++
++    // ------------------------------------------------------------------ the hull
++
++    private static BoatController ControllerFor(BaseBoat boat)
++    {
++        if (!_boats.TryGetValue(boat, out var c))
++        {
++            c = new BoatController(boat);
++            _boats[boat] = c;
++        }
++
++        return c;
++    }
++
++    /// <summary>The hull's hit points (MaxHits for a boat no harm has come to).</summary>
++    public static int HitsOf(BaseBoat boat) => _boats.TryGetValue(boat, out var c) ? c.Hits : Config.MaxHits;
++
++    /// <summary>
++    ///     The boat whose hull a projectile at (x, y) in tiles, z in world Z, would strike: inside its footprint and below
++    ///     HullTopZ above it, and not the boat the shooter stands on. Null with New Boats off.
++    /// </summary>
++    public static BaseBoat HullAt(Map map, double x, double y, double z, Mobile shooter)
++    {
++        if (!Enabled || map == null || map == Map.Internal)
++        {
++            return null;
++        }
++
++        var p = new Point3D((int)Math.Floor(x), (int)Math.Floor(y), (int)z);
++        var boat = BaseBoat.FindBoatAt(p, map);
++
++        if (boat == null || z > boat.Z + Config.HullTopZ || z < boat.Z - 5)
++        {
++            return null;
++        }
++
++        return shooter != null && BaseBoat.FindBoatAt(shooter.Location, shooter.Map) == boat ? null : boat;
++    }
++
++    /// <summary>An arrow or bolt into the hull: the bow's UO damage before armour, halved as against a player.</summary>
++    public static void ShotHull(BaseBoat boat, Mobile shooter, BaseWeapon bow)
++    {
++        if (bow == null)
++        {
++            return;
++        }
++
++        Damage(boat, (int)bow.ScaleDamageOld(shooter, bow.GetBaseDamage(shooter), false) / 2, shooter);
++    }
++
++    /// <summary>A thrown weapon (or a buckler) into the hull, as it would hit a player before armour.</summary>
++    public static void ThrownHull(BaseBoat boat, Mobile thrower, Item item)
++    {
++        var damage = item is BaseWeapon w
++            ? (int)(w.ScaleDamageOld(thrower, w.GetBaseDamage(thrower), false) / 2 * Combat.MordhuoCombat.Config.ThrowDamageFactor)
++            : Utility.RandomMinMax(3, 8);
++        Damage(boat, damage, thrower);
++    }
++
++    // The pre-AOS damage of each spell that can strike a hull, from the spells' own code: Utility.Random(min, count),
++    // then the caster's Evaluating Intelligence and Magery as against a player with no Magic Resist (Spell.GetDamageScalar).
++    private static readonly Dictionary<Type, (int Min, int Count)> _spellDamage = new()
++    {
++        [typeof(Spells.First.MagicArrowSpell)] = (4, 4),
++        [typeof(Spells.Second.HarmSpell)] = (1, 15),
++        [typeof(Spells.Third.FireballSpell)] = (10, 7),
++        [typeof(Spells.Fourth.LightningSpell)] = (12, 9),
++        [typeof(Spells.Sixth.EnergyBoltSpell)] = (24, 18),
++        [typeof(Spells.Sixth.ExplosionSpell)] = (23, 22),
++        [typeof(Spells.Seventh.FlameStrikeSpell)] = (27, 22)
++    };
++
++    /// <summary>A spell missile into the hull, or a damaging spell cast at an empty spot on its deck (BOATS.md: damage only).</summary>
++    public static bool SpellHull(BaseBoat boat, Spells.Spell spell, Mobile caster)
++    {
++        if (spell == null || !_spellDamage.TryGetValue(spell.GetType(), out var d))
++        {
++            return false;
++        }
++
++        var ei = caster.Skills.EvalInt.Value;
++        var scalar = 1.0 + ei / 500.0 + (caster.Skills.Magery.Value - 100.0) / 400.0;
++        Damage(boat, (int)(Utility.Random(d.Min, d.Count) * scalar), caster);
++        return true;
++    }
++
++    /// <summary>A damaging spell clicked on an empty spot (MordhuoMagic): if it's a boat's deck, the boat takes it.</summary>
++    public static void SpellOnTile(Spells.Spell spell, Mobile caster, Point3D p)
++    {
++        if (!Enabled || caster.Map == null)
++        {
++            return;
++        }
++
++        var boat = BaseBoat.FindBoatAt(p, caster.Map);
++
++        if (boat == null || !_spellDamage.ContainsKey(spell.GetType()))
++        {
++            return;
++        }
++
++        if (spell is Spells.Sixth.ExplosionSpell)
++        {
++            // It still waits before it goes off, as on anyone.
++            Timer.StartTimer(TimeSpan.FromSeconds(2.5), () =>
++            {
++                if (!boat.Deleted)
++                {
++                    SpellHull(boat, spell, caster);
++                }
++            });
++        }
++        else
++        {
++            SpellHull(boat, spell, caster);
++        }
++    }
++
++    /// <summary>Hull damage: crippled at IncapacitatedHits, sunk at 0. The tillerman says how she holds.</summary>
++    public static void Damage(BaseBoat boat, int amount, Mobile from)
++    {
++        if (!Enabled || boat.Deleted || amount <= 0)
++        {
++            return;
++        }
++
++        var c = ControllerFor(boat);
++        var crippled = c.Damage(amount);
++        Effects.PlaySound(boat.Location, boat.Map, 0x13E);
++
++        if (c.Hits <= 0)
++        {
++            Sink(boat, c);
++            return;
++        }
++
++        if (crippled)
++        {
++            c.ClearOrder();
++            boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x22, false, "Ar, she's crippled! We'll not move till she's mended.");
++        }
++        else
++        {
++            Report(boat, c, false);
++        }
++    }
++
++    private static readonly Dictionary<BaseBoat, long> _reported = new();
++
++    // The hull's state from the tillerman: at most every 3 s on a hit, always when asked.
++    private static void Report(BaseBoat boat, BoatController c, bool asked)
++    {
++        if (!asked && _reported.TryGetValue(boat, out var at) && Core.TickCount - at < 3000)
++        {
++            return;
++        }
++
++        _reported[boat] = Core.TickCount;
++        var state = c.Repairing ? " Repairs are under way." : c.Incapacitated ? " She's crippled." : "";
++        boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"The hull holds at {c.Hits} of {Config.MaxHits}.{state}");
++    }
++
++    // Sunk (BOATS.md item 13): everyone still aboard dies, and the boat goes down with its hold and all; nothing to loot.
++    private static void Sink(BaseBoat boat, BoatController c)
++    {
++        c.ReleaseBridge();
++        c.StopRepair();
++        var map = boat.Map;
++        var aboard = new List<IEntity>();
++
++        foreach (var e in boat.GetMovingEntities())
++        {
++            aboard.Add(e);
++        }
++
++        foreach (var e in aboard)
++        {
++            if (e is Mobile m)
++            {
++                m.Kill();
++            }
++            else if (e is Item item && !item.Deleted)
++            {
++                item.Delete();
++            }
++        }
++
++        var mcl = boat.Components;
++
++        for (var i = 0; i < 6; i++)
++        {
++            var p = new Point3D(boat.X + mcl.Min.X + Utility.Random(mcl.Width), boat.Y + mcl.Min.Y + Utility.Random(mcl.Height), boat.Z);
++            Effects.SendLocationEffect(p, map, 0x352D, 16, 4);
++        }
++
++        Effects.PlaySound(boat.Location, map, 0x364);
++        logger.Information("{Boat} sank at {Location}", boat, boat.Location);
++        _boats.Remove(boat);
++        _reported.Remove(boat);
++        boat.Delete();
++    }
++
++    /// <summary>
++    ///     A spoken order (BaseBoat.StartMove) under New Boats: the boat sails it smoothly instead of by tile hops. dir is
++    ///     relative to the facing; single is "one", a tile. False with New Boats off (UO's own way then), or when a captain
++    ///     has the bridge (said so).
++    /// </summary>
++    public static bool Order(BaseBoat boat, Direction dir, bool fast, bool single, bool message)
++    {
++        if (!Enabled || boat.Map == null || boat.Map == Map.Internal)
++        {
++            return false;
++        }
++
++        if (!_boats.TryGetValue(boat, out var c))
++        {
++            c = new BoatController(boat);
++            _boats[boat] = c;
++        }
++
++        if (c.Captain != null)
++        {
++            if (message)
++            {
++                boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Ar, {c.Captain.Name} has the bridge.");
++            }
++
++            return false;
++        }
++
++        c.SetOrder((int)dir & 7, fast, single);
++        return true;
++    }
++
++    /// <summary>Clears a spoken order (BaseBoat.StopMove): true if there was one; the boat slows to a stop.</summary>
++    public static bool StopOrder(BaseBoat boat)
++    {
++        if (!_boats.TryGetValue(boat, out var c) || !c.HasOrder)
++        {
++            return false;
++        }
++
++        c.ClearOrder();
++        return true;
++    }
++
++    /// <summary>
++    ///     Burns coal from the hold for this many tiles (CoalPerTile each). False, and nothing burnt, if the hold hasn't
++    ///     enough. With New Boats off, nothing is burnt.
++    /// </summary>
++    public static bool BurnCoal(BaseBoat boat, int tiles)
++    {
++        if (!Enabled || Config.CoalPerTile <= 0 || boat.Hold == null)
++        {
++            return true;
++        }
++
++        var need = tiles * Config.CoalPerTile;
++        return boat.Hold.GetAmount(typeof(Coal)) >= need && boat.Hold.ConsumeTotal(typeof(Coal), need);
++    }
++
++    /// <summary>How many of these tiles a classic command's step can pay for (all, with New Boats off); burns it.</summary>
++    public static int AffordTiles(BaseBoat boat, int tiles)
++    {
++        if (!Enabled || Config.CoalPerTile <= 0 || boat.Hold == null)
++        {
++            return tiles;
++        }
++
++        var can = Math.Min(tiles, boat.Hold.GetAmount(typeof(Coal)) / Config.CoalPerTile);
++
++        if (can > 0)
++        {
++            boat.Hold.ConsumeTotal(typeof(Coal), can * Config.CoalPerTile);
++        }
++
++        return can;
++    }
++
++    [Usage("NewBoats [on|off]")]
++    [Description("New Boats (bridge, steering, flight, diving, torpedoes, coal). Alone, says whether they're on. Kept over restarts (Configuration/Mordhuo/boats.json).")]
++    private static void NewBoats_OnCommand(CommandEventArgs e)
++    {
++        var arg = e.Length > 0 ? e.GetString(0).ToLowerInvariant() : "";
++
++        switch (arg)
++        {
++            case "on":
++                {
++                    Enabled = true;
++                    break;
++                }
++            case "off":
++                {
++                    Enabled = false;
++                    break;
++                }
++            case "":
++                {
++                    break;
++                }
++            default:
++                {
++                    e.Mobile.SendMessage("Usage: [NewBoats on|off");
++                    return;
++                }
++        }
++
++        e.Mobile.SendMessage($"New Boats are {(Enabled ? "on" : "off")}.");
++    }
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs b/Projects/UOContent/Mordhuo/Combat/CombatConfig.cs
 new file mode 100644
@@ -84111,10 +85416,10 @@ index 000000000..794d63680
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
 new file mode 100644
-index 000000000..db064d295
+index 000000000..4262f4ec3
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoMagic.cs
-@@ -0,0 +1,386 @@
+@@ -0,0 +1,389 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -84297,6 +85602,9 @@ index 000000000..db064d295
 +        if (spell.CheckSequence())
 +        {
 +            SpellHelper.Turn(caster, p);
++
++            // New Boats (BOATS.md B3): a damaging spell on an empty spot of a boat's deck strikes the boat.
++            MordhuoBoats.SpellOnTile(spell, caster, p);
 +
 +            if (_visuals.TryGetValue(spell.GetType(), out var v))
 +            {
@@ -84503,10 +85811,10 @@ index 000000000..db064d295
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
 new file mode 100644
-index 000000000..398565e9f
+index 000000000..d8422a714
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoThrow.cs
-@@ -0,0 +1,813 @@
+@@ -0,0 +1,874 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -84912,9 +86220,19 @@ index 000000000..398565e9f
 +        var meeting = Ballistics.Step(ref f.P, f.World);
 +        f.Ticks++;
 +
++        // New Boats (BOATS.md B3): a boat's hull met on the way takes the blow, and those aboard are spared it.
++        var until = meeting.Contact == Contact.None ? 1 : meeting.T;
++        var hullT = 0.0;
++        var hull = f.Harmless ? null : HullOnPath(f, ox, oy, oz, until, out hullT);
++
++        if (hull != null)
++        {
++            until = hullT;
++        }
++
 +        // The first body it passes between feet and head, anywhere along this tick's path (a fast arrow
 +        // covers most of a tile per tick), short of whatever the world put in its way.
-+        if (!f.Harmless && FirstBody(f, ox, oy, oz, meeting.Contact == Contact.None ? 1 : meeting.T, out var first, out var t))
++        if (!f.Harmless && FirstBody(f, ox, oy, oz, until, out var first, out var t))
 +        {
 +            Along(ox, oy, f.P.X, f.P.Y, t, false, out var hx, out var hy);
 +            var hz = oz + (f.P.Z - oz) * t;
@@ -84942,6 +86260,28 @@ index 000000000..398565e9f
 +            }
 +
 +            Land(f, hx, hy, hz, Protocol.EndBody);
++            return;
++        }
++
++        if (hull != null)
++        {
++            Along(ox, oy, f.P.X, f.P.Y, hullT, false, out var bx, out var by);
++            var bz = oz + (f.P.Z - oz) * hullT;
++
++            if (f.Spell != null)
++            {
++                MordhuoBoats.SpellHull(hull, f.Spell, f.Thrower);
++            }
++            else if (f.Bow != null)
++            {
++                MordhuoBoats.ShotHull(hull, f.Thrower, f.Bow);
++            }
++            else
++            {
++                MordhuoBoats.ThrownHull(hull, f.Thrower, f.Item);
++            }
++
++            Land(f, bx, by, bz, f.Spell != null ? Protocol.EndDissipated : Protocol.EndWall);
 +            return;
 +        }
 +
@@ -85024,6 +86364,35 @@ index 000000000..398565e9f
 +    }
 +
 +    // The first body this tick's move from (ox, oy, oz) reaches before `until` (0 to 1 along it).
++    // The first point along this tick's path, up to until, where it enters a boat's hull (MordhuoBoats.HullAt), at most
++    // a fifth of a tile between looks.
++    private static Multis.BaseBoat HullOnPath(Flight f, double ox, double oy, double oz, double until, out double hullT)
++    {
++        hullT = 0;
++
++        if (!MordhuoBoats.Enabled)
++        {
++            return null;
++        }
++
++        var length = Math.Sqrt((f.P.X - ox) * (f.P.X - ox) + (f.P.Y - oy) * (f.P.Y - oy)) * until;
++        var steps = Math.Max(1, (int)Math.Ceiling(length / 0.2));
++
++        for (var i = 1; i <= steps; i++)
++        {
++            var t = until * i / steps;
++            var boat = MordhuoBoats.HullAt(f.Map, ox + (f.P.X - ox) * t, oy + (f.P.Y - oy) * t, oz + (f.P.Z - oz) * t, f.Thrower);
++
++            if (boat != null)
++            {
++                hullT = t;
++                return boat;
++            }
++        }
++
++        return null;
++    }
++
 +    private static bool FirstBody(Flight f, double ox, double oy, double oz, double until, out Mobile first, out double firstT)
 +    {
 +        // Every body counts as a person's for an arrow (a cat is struck at chest height too).
@@ -86094,6 +87463,68 @@ index 000000000..08e67f175
 +            Give(pm);
 +        }
 +    }
++}
+diff --git a/Projects/UOContent/Mordhuo/Items/Coal.cs b/Projects/UOContent/Mordhuo/Items/Coal.cs
+new file mode 100644
+index 000000000..e98091630
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Items/Coal.cs
+@@ -0,0 +1,27 @@
++using ModernUO.Serialization;
++using Server.Items;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A New Boat's fuel (BOATS.md item 14): burnt from the hold, one a tile on the water, two airborne or submerged.
++///     Pre-T2A UO has no coal, so it is the iron-ore pile's art, near black. The cook sells it, beside the rolling
++///     pins that serve as torpedoes (Captain, 2026-11-01).
++/// </summary>
++[SerializationGenerator(0)]
++public partial class Coal : Item
++{
++    public const int CoalHue = 1109;
++
++    [Constructible]
++    public Coal(int amount = 1) : base(0x19B8)
++    {
++        Stackable = true;
++        Amount = amount;
++        Hue = CoalHue;
++    }
++
++    public override double DefaultWeight => 0.1;
++
++    public override string DefaultName => "coal";
++}
+diff --git a/Projects/UOContent/Mordhuo/Items/Torpedo.cs b/Projects/UOContent/Mordhuo/Items/Torpedo.cs
+new file mode 100644
+index 000000000..44597ba0b
+--- /dev/null
++++ b/Projects/UOContent/Mordhuo/Items/Torpedo.cs
+@@ -0,0 +1,23 @@
++using ModernUO.Serialization;
++
++namespace Server.Mordhuo;
++
++/// <summary>
++///     A New Boat's torpedo (BOATS.md item 15): a rolling pin, fired from the hold by the bow or stern tubes (Captain,
++///     2026-11-01: "rename 'rolling pin' on the shipwright vendor to 'torpedo' and set price at 100gp each"). The
++///     rolling pin's art, in the hold and in the water; stackable, so a hold carries them in one pile.
++/// </summary>
++[SerializationGenerator(0)]
++public partial class Torpedo : Item
++{
++    [Constructible]
++    public Torpedo(int amount = 1) : base(0x1043)
++    {
++        Stackable = true;
++        Amount = amount;
++    }
++
++    public override double DefaultWeight => 1.0;
++
++    public override string DefaultName => "torpedo";
 +}
 diff --git a/Projects/UOContent/Mordhuo/Items/WarCarrot.cs b/Projects/UOContent/Mordhuo/Items/WarCarrot.cs
 new file mode 100644
@@ -87783,10 +89214,10 @@ index 000000000..60094bd31
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
 new file mode 100644
-index 000000000..9965aaa6d
+index 000000000..c248c0c49
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MordhuoMovement.cs
-@@ -0,0 +1,549 @@
+@@ -0,0 +1,567 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -87946,6 +89377,20 @@ index 000000000..9965aaa6d
 +
 +        x = Fixed.TileCenter(m.X);
 +        y = Fixed.TileCenter(m.Y);
++    }
++
++    /// <summary>
++    ///     A moving deck (a boat) is about to move a MORDHUO player with it, by whole tiles or turned a quarter at a
++    ///     time clockwise about (pivotX, pivotY): call before setting the mobile's location. The player keeps their
++    ///     place within the tile and their momentum, and their client is told, so riding is no teleport. Anyone
++    ///     else: nothing to do.
++    /// </summary>
++    public static void Carry(Mobile m, int dx, int dy, int dz, int quarterTurns = 0, int pivotX = 0, int pivotY = 0)
++    {
++        if (m != null && _controllers.TryGetValue(m, out var c))
++        {
++            c.Carry(dx, dy, dz, quarterTurns, pivotX, pivotY);
++        }
 +    }
 +
 +    /// <summary>
@@ -88152,6 +89597,10 @@ index 000000000..9965aaa6d
 +        // NPC bodies first: players' bodies meet them where they are this tick.
 +        TickGlides();
 +
++        // Boats before the players (BOATS.md): a deck that steps this tick carries its riders before their snapshots
++        // go out, so a rider's new tile and the deck's arrive on the same tick. A captain steers with last tick's input.
++        MordhuoBoats.Tick(_tick);
++
 +        foreach (var (mobile, controller) in _controllers)
 +        {
 +            if (mobile.Deleted || mobile.NetState == null)
@@ -88338,10 +89787,10 @@ index 000000000..9965aaa6d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Movement/MovementController.cs b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
 new file mode 100644
-index 000000000..1c719e0f4
+index 000000000..4560734d6
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Movement/MovementController.cs
-@@ -0,0 +1,575 @@
+@@ -0,0 +1,638 @@
 +using System;
 +using System.Buffers;
 +using System.Buffers.Binary;
@@ -88392,6 +89841,10 @@ index 000000000..1c719e0f4
 +    private ushort _ackSeq;
 +    private bool _teleported;
 +
++    // Carried by a deck since the last snapshot: a teleport to observers (they snap with the jumping deck), not to
++    // the owner, whose client carried its own prediction (Protocol.Carried).
++    private bool _carried;
++
 +    public bool IsRunning { get; private set; }
 +
 +    /// <summary>Raised whenever what observers see changes (position, velocity, facing, flags); ObserverSync compares it.</summary>
@@ -88412,6 +89865,9 @@ index 000000000..1c719e0f4
 +
 +    public MovementState State => _state;
 +
++    /// <summary>Times the state was reset from the mobile's tile (a teleport, or a move it didn't make). Diagnostics: a boat's rider gains none.</summary>
++    public int Resyncs { get; private set; }
++
 +    /// <summary>Tick stamina was last spent (realtime regen waits after it); fractional regen carried over.</summary>
 +    public uint LastStaminaUse { get; set; }
 +
@@ -88421,6 +89877,9 @@ index 000000000..1c719e0f4
 +    public uint LastRun { get; set; }
 +
 +    public MovementInput LastInput => _lastInput;
++
++    /// <summary>On a boat's bridge (MordhuoBoats): this tick's input, which steers the boat while the body stays still.</summary>
++    public MovementInput BridgeInput { get; private set; }
 +
 +    public MovementController(Mobile mobile)
 +    {
@@ -88449,6 +89908,44 @@ index 000000000..1c719e0f4
 +            _state.VX = 0;
 +            _state.VY = 0;
 +        }
++    }
++
++    /// <summary>
++    ///     Carried by a moving deck (MordhuoMovement.Carry), before the engine moves the mobile: the state goes the
++    ///     same way, so the next tick finds the mobile on its own tile and doesn't resync. The client is told, to
++    ///     carry its prediction alike; observers snap with the deck, which jumps, rather than glide after it.
++    /// </summary>
++    public void Carry(int dx, int dy, int dz, int quarterTurns, int pivotX, int pivotY)
++    {
++        if (_mobile.X != _state.TileX || _mobile.Y != _state.TileY || _mobile.Map != _map)
++        {
++            // Already off its tile (moved this tick by something else): the next tick resyncs anyway.
++            return;
++        }
++
++        DeckCarry.Apply(ref _state, dx, dy, dz, quarterTurns, pivotX, pivotY);
++        _carried = true;
++
++        var ns = _mobile.NetState;
++
++        if (ns.CannotSendPackets())
++        {
++            return;
++        }
++
++        const int length = 3 + 1 + 4 + 2 + 2 + 1 + 1 + 2 + 2;
++        var writer = new SpanWriter(stackalloc byte[length]);
++        writer.Write(Protocol.PacketId);
++        writer.Write((ushort)length);
++        writer.Write(Protocol.Carried);
++        writer.Write(_mobile.Serial.Value);
++        writer.Write((short)dx);
++        writer.Write((short)dy);
++        writer.Write((sbyte)dz);
++        writer.Write((byte)(quarterTurns & 3));
++        writer.Write((ushort)pivotX);
++        writer.Write((ushort)pivotY);
++        ns.Send(writer.Span);
 +    }
 +
 +    /// <summary>Slows to at most this speed (1/2^20 tile per tick) without turning; the input builds speed back up.</summary>
@@ -88497,6 +89994,17 @@ index 000000000..1c719e0f4
 +
 +            if (input.Jump && !Combat.MordhuoCombat.CanJump(_mobile))
 +            {
++                input.Jump = false;
++            }
++
++            // On a boat's bridge the input steers the boat (BOATS.md item 3: "the Boat Captain player's movement is
++            // frozen"); the client, told so (Protocol.Bridge), predicts the same stillness.
++            if (MordhuoBoats.IsCaptain(_mobile))
++            {
++                BridgeInput = input;
++                input.DirX = 0;
++                input.DirY = 0;
++                input.Run = false;
 +                input.Jump = false;
 +            }
 +
@@ -88751,6 +90259,7 @@ index 000000000..1c719e0f4
 +        _map = m.Map;
 +        _state = MovementState.AtTile(m.X, m.Y, m.Z, (int)(m.Direction & Direction.Mask));
 +        _teleported = true;
++        Resyncs++;
 +    }
 +
 +    public void SendWelcome()
@@ -88827,7 +90336,9 @@ index 000000000..1c719e0f4
 +        _mobile.NetState?.Send(packet);
 +        MordhuoNetStats.OnOwnerSnapshot();
 +
-+        if (_teleported)
++        var observerSnap = _teleported || _carried;
++
++        if (observerSnap)
 +        {
 +            TeleportTick = tick;
 +            Version++;
@@ -88837,11 +90348,12 @@ index 000000000..1c719e0f4
 +
 +        if (!MordhuoMovement.Netcode.ObserverBatches && _mobile.Map != null)
 +        {
-+            Write(packet, (byte)(flags | (_teleported ? Protocol.FlagTeleport : 0)), 0, tick);
++            Write(packet, (byte)(flags | (observerSnap ? Protocol.FlagTeleport : 0)), 0, tick);
 +            MordhuoNetStats.OnObserverSends(MordhuoMovement.SendToObservers(_mobile, packet));
 +        }
 +
 +        _teleported = false;
++        _carried = false;
 +    }
 +
 +    // What ObserverSync sends, at its reduced precision; a change in it is a change observers see.
@@ -89763,6 +91275,104 @@ index 000000000..eddcf4d34
 +        MordhuoArena.Refresh();
 +    }
 +}
+diff --git a/Projects/UOContent/Multis/Boats/BaseBoat.cs b/Projects/UOContent/Multis/Boats/BaseBoat.cs
+index 743790a1e..64e129336 100644
+--- a/Projects/UOContent/Multis/Boats/BaseBoat.cs
++++ b/Projects/UOContent/Multis/Boats/BaseBoat.cs
+@@ -1324,6 +1324,20 @@ public bool StartMove(Direction dir, int speed, int clientSpeed, TimeSpan interv
+                 return false;
+             }
+ 
++            // MORDHUO: under New Boats a spoken order sails smoothly instead of by tile hops (BOATS.md).
++            if (Mordhuo.MordhuoBoats.Order(this, dir, speed > 1 || clientSpeed == 0x4, single, message))
++            {
++                Moving = dir;
++                Speed = speed;
++                Order = BoatOrder.Move;
++                return true;
++            }
++
++            if (Mordhuo.MordhuoBoats.Enabled)
++            {
++                return false;
++            }
++
+             Moving = dir;
+             Speed = speed;
+             _clientSpeed = clientSpeed;
+@@ -1390,6 +1404,20 @@ public bool StopMove(bool message)
+                 return false;
+             }
+ 
++            // MORDHUO: a spoken order under New Boats (BOATS.md).
++            if (Mordhuo.MordhuoBoats.StopOrder(this) && _moveTimer?.Running != true)
++            {
++                Moving = Direction.North;
++                Speed = 0;
++
++                if (message)
++                {
++                    TillerMan?.Say(501429); // Aye aye sir.
++                }
++
++                return true;
++            }
++
+             if (_moveTimer?.Running == false)
+             {
+                 if (message)
+@@ -1707,6 +1735,19 @@ public bool Move(Direction dir, int speed, int clientSpeed, bool message)
+                 }
+             }
+ 
++            // MORDHUO: under New Boats every tile sailed burns coal from the hold (BOATS.md item 14).
++            speed = Mordhuo.MordhuoBoats.AffordTiles(this, speed);
++
++            if (speed == 0)
++            {
++                if (message)
++                {
++                    TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Ar, there be no coal in the hold!");
++                }
++
++                return false;
++            }
++
+             var xOffset = speed * rx;
+             var yOffset = speed * ry;
+ 
+@@ -1801,6 +1842,8 @@ public bool Move(Direction dir, int speed, int clientSpeed, bool message)
+                     }
+                     else if (e is Mobile m)
+                     {
++                        // MORDHUO: a realtime player rides along rather than being teleported.
++                        Mordhuo.MordhuoMovement.Carry(m, xOffset, yOffset, 0);
+                         m.NoMoveHS = true;
+                         m.Location = new Point3D(m.X + xOffset, m.Y + yOffset, m.Z);
+                         m.NoMoveHS = false;
+@@ -1867,6 +1910,8 @@ public void Teleport(int xOffset, int yOffset, int zOffset)
+                 }
+                 else if (e is Mobile m)
+                 {
++                    // MORDHUO: a realtime player rides along rather than being teleported.
++                    Mordhuo.MordhuoMovement.Carry(m, xOffset, yOffset, zOffset);
+                     m.Location = new Point3D(m.X + xOffset, m.Y + yOffset, m.Z + zOffset);
+                 }
+             }
+@@ -2080,6 +2125,13 @@ public bool SetFacing(Direction facing)
+             while (queue.Count > 0)
+             {
+                 var e = queue.Dequeue();
++
++                // MORDHUO: a realtime player turns with the deck rather than being teleported.
++                if (e is Mobile rider)
++                {
++                    Mordhuo.MordhuoMovement.Carry(rider, 0, 0, 0, count, X, Y);
++                }
++
+                 e.Location = Rotate(e.Location, count);
+             }
+ 
 diff --git a/Projects/UOContent/Network/Packets/IncomingMovementPackets.cs b/Projects/UOContent/Network/Packets/IncomingMovementPackets.cs
 index 380be80d6..30acf0c29 100644
 --- a/Projects/UOContent/Network/Packets/IncomingMovementPackets.cs

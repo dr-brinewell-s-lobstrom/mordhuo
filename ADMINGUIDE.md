@@ -357,6 +357,26 @@ Alone, it switches.
 [SmoothNpcs off
 ```
 
+### `[NewBoats [on|off]`
+
+**GameMaster.** New Boats (`BOATS.md`): the bridge, horse-style steering, flight, diving and torpedoes, being built
+slice by slice. Off, boats sail classically and burn no coal. Kept over restarts (`Configuration/Mordhuo/boats.json`,
+`Enabled`); the `[Gtuo` panel's Boats page shows and sets it and every other boat value (speeds, acceleration,
+braking, turn rate, the quarter-turn margin, bridge range, coal per tile). Alone, it says whether they're on. Whatever
+the switch, a realtime player rides any boat without snapping to the tile's centre. Boat deeds of all six kinds and
+1,000 coal are in the arena's bandages-and-potions chest; shipwrights (one stands on Britain's east pier, kept there at
+startup) and the cook sell coal, and shipwrights sell torpedoes (100 gp).
+
+In game (not commands): **"I have the bridge"** within 2 tiles of the tillerman takes the helm: the right mouse steers
+the boat like a horse, and the captain stands still. **"Release bridge"** gives it up. Every tile sailed under New
+Boats burns coal from the hold, and the spoken orders (forward, left, slow back, one, stop...) sail smoothly. **"Repair"** with 1000 gold in the hold mends the hull in a
+minute; **"damage report"** has the tillerman give the hull's hits (390; crippled at 195, sunk at 0).
+
+```
+[NewBoats on
+[NewBoats off
+```
+
 ### `[WeaponTrails [on|off]`
 
 **Player** (anyone). **On for everyone at each login**; `off` hides them for the rest of that session only.
@@ -374,6 +394,26 @@ dim while too slow to strike) and the trample's reach in war mode (red on the gr
 
 Needs the current client. `Configuration/Mordhuo/weapontrails-all` (a file, any content) shows them to
 everyone, even those who turned them off.
+
+### `-water [on|off|smooth N|step MS|reload|status]` (client command)
+
+**Player**, typed in chat with ClassicUO's `-` prefix: it acts on that client only. The sea (4.43): ocean and harbour
+water drawn as rolling terrain from the classic tiles, a wind sea with whitecaps, calm at the coast, every value
+wandering on its own. Alone, `-water` switches it off and on; `smooth N` sets the grid (1-8 quads a tile edge),
+`step MS` makes it move in steps, `status` prints what it is doing now.
+
+Every value lives in **`mordhuo-water.json` beside the client's `mordhuo.exe`**, written with the defaults on first
+run (delete it to reset) and re-read within a tenth of a second of being saved. **`python -I tools/waterpanel.py
+--client <folder with mordhuo.exe>`** opens a page of sliders for all of it (`http://127.0.0.1:8770/`), with presets
+and the client's live values (orange markers: what the randomizer has each knob at now). The wind direction is locked;
+`Randomize` false holds every knob exactly where it's set.
+
+```
+-water
+-water off
+-water smooth 3
+-water status
+```
 
 ### `[CombatReload`
 
@@ -456,6 +496,7 @@ and their characters. The same happens at startup if `Configuration/Mordhuo/purg
 | `Distribution/GTUO/people.json` | Britain's people: what each remembers and holds for life, who is dead (the dead stay dead, their memories and grudges with them), and the newcomers who took the dead's places and have something to remember |
 | `Distribution/GTUO/thrones.json`, `vendors.json` | Throne holders and rates; shopkeepers' memories |
 | `Configuration/GTUO/townsfolk.json` | Townsfolk types: outfits, weapons, the shops they use, and the Director's defaults |
+| `mordhuo-water.json` (beside a player's `mordhuo.exe`) | **The sea's settings** (`-water`, above): written with the defaults on first run, deleting it resets them; `tools/waterpanel.py` edits it live. The client sends its live values to 127.0.0.1:8771 for the panel (loopback only) |
 | `Configuration/Mordhuo/weapontrails-all` | While it exists, weapon trails are on for everyone (tests) |
 | `Configuration/Mordhuo/loadtest.json` | Load tests only: zombies and a parry dummy around the bots; **never leave it on a live shard** |
 | `Configuration/GTUO/selftest-brawl`, `selftest-temper` | One-shot checks at startup (the file is deleted once run); results in the server log |
