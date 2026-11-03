@@ -1,10 +1,10 @@
-From b3210beccd58d6784ee40c34431ccc2b059130a8 Mon Sep 17 00:00:00 2001
+From 34cfae7ccfe870d2f4fb4dfe96b265c7f8d6b1cd Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 3 Nov 2026 12:54:09 -0800
+Date: Tue, 3 Nov 2026 13:34:33 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 114 commits on the mordhuo branch.
+Squashed from 115 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |   16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |   10 +
@@ -24,7 +24,7 @@ Squashed from 114 commits on the mordhuo branch.
  .../Game/GameObjects/Views/StaticView.cs      |   17 +
  .../Game/GameObjects/Views/View.cs            |   15 +
  .../Game/Managers/CommandManager.cs           |    5 +
- .../Game/Managers/MordhuoBoats.cs             |  705 ++++++++
+ .../Game/Managers/MordhuoBoats.cs             |  797 ++++++++
  .../Game/Managers/MordhuoCamera.cs            |  167 ++
  .../Game/Managers/MordhuoDeathWatch.cs        |  233 +++
  .../Game/Managers/MordhuoFloat.cs             |   70 +
@@ -61,7 +61,7 @@ Squashed from 114 commits on the mordhuo branch.
  src/ClassicUO.Renderer/ShaderHueTranslator.cs |    2 +
  .../shaders/IsometricWorld.fx                 |   11 +
  .../shaders/IsometricWorld.fxc                |  Bin 4712 -> 4844 bytes
- 55 files changed, 8440 insertions(+), 83 deletions(-)
+ 55 files changed, 8532 insertions(+), 83 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
@@ -1649,10 +1649,10 @@ index e1730446f..37cf06ce9 100644
                  "info",
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
 new file mode 100644
-index 000000000..bc26babb5
+index 000000000..f536a8bfb
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
-@@ -0,0 +1,705 @@
+@@ -0,0 +1,797 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO New Boats (BOATS.md). A boat's multi stands on whole tiles on the server; its exact position arrives as
@@ -1683,6 +1683,11 @@ index 000000000..bc26babb5
 +        // never more than this many pixels either way (a crest would otherwise throw it clear of the picture).
 +        private const float WaveFollow = 0.8f;
 +        private const float WaveBobMaxPx = 14f;
++
++        // Pitch: the boat tilts along its keel with the sea's slope under it (the height at the bow less the stern's, over the
++        // hull's length), every part and rider raised or lowered by where it stands along the keel. At most this many pixels
++        // at either end, so a steep sea tilts it a little rather than folding it.
++        private const float PitchMaxPx = 6f;
 +
 +        private static World _world;
 +        private const double BobPeriodMs = 1000;
@@ -1828,6 +1833,16 @@ index 000000000..bc26babb5
 +            public long DrawX;
 +            public long DrawY;
 +            public float Bob;
++
++            // Pitch: Z offset added per tile toward the bow, measured from the hull's middle (S0), and the hull's shape: heading,
++            // the extent along it of the footprint's tiles from the boat's own, and the tile it stands on.
++            public float PitchPerTile;
++            public float S0;
++            public float Fx, Fy;
++            public float MinS, MaxS;
++            public int BoatX, BoatY;
++            public int ShapeKey = -1;
++            public bool HasShape;
 +
 +            // Under the water, or going: the depth the server says it is heading for, and how far the dimming has come (0 to 1).
 +            public int DepthGoal;
@@ -2034,7 +2049,7 @@ index 000000000..bc26babb5
 +            }
 +
 +            Shift(track, _ownTileX, _ownTileY, ref x, ref y, out depthX, out depthY);
-+            bob = track.Bob;
++            bob = BobAtTile(track, _ownTileX, _ownTileY);
 +            return true;
 +        }
 +
@@ -2070,7 +2085,7 @@ index 000000000..bc26babb5
 +
 +            TileAt(track, renderTick, out int tx, out int ty);
 +            Shift(track, tx, ty, ref x, ref y, out depthX, out depthY);
-+            bob = track.Bob;
++            bob = BobAtTile(track, tx, ty);
 +            return true;
 +        }
 +
@@ -2166,7 +2181,7 @@ index 000000000..bc26babb5
 +            boat.AlphaHue = alpha;
 +            boat.Offset.X = px;
 +            boat.Offset.Y = py;
-+            boat.Offset.Z = bob;
++            boat.Offset.Z = live ? BobAtTile(track, boat.X, boat.Y) : bob;
 +            SortBy(boat, aheadX, aheadY, live);
 +
 +            if (world.HouseManager.TryGetHouse(boat.Serial, out House house))
@@ -2176,7 +2191,7 @@ index 000000000..bc26babb5
 +                    c.AlphaHue = alpha;
 +                    c.Offset.X = px;
 +                    c.Offset.Y = py;
-+                    c.Offset.Z = bob;
++                    c.Offset.Z = live ? BobAtTile(track, c.X, c.Y) : bob;
 +                    SortBy(c, aheadX, aheadY, live);
 +                }
 +            }
@@ -2210,7 +2225,8 @@ index 000000000..bc26babb5
 +
 +                e.Offset.X = px;
 +                e.Offset.Y = py;
-+                e.Offset.Z = e is Mobile ? -bob : bob;
++                float partBob = live ? BobAtTile(track, e.X, e.Y) : bob;
++                e.Offset.Z = e is Mobile ? -partBob : partBob;
 +                SortBy(e, aheadX, aheadY, live);
 +            }
 +        }
@@ -2272,7 +2288,26 @@ index 000000000..bc26babb5
 +            // the bottom of the swing the deck's floor boards came up over the parts around them (Captain, 2026-11-01).
 +            // The sea under the boat's centre as this client draws it; failing that (waves off) the old swing. An item's Z is
 +            // drawn downward, so a rising sea is a negative Z.
-+            if (_world != null && MordhuoWater.HeightPx(_world, track.DrawX / (double)Fixed.One, track.DrawY / (double)Fixed.One, out float seaPx))
++            double ox = track.DrawX / (double)Fixed.One;
++            double oy = track.DrawY / (double)Fixed.One;
++            track.PitchPerTile = 0f;
++
++            if (_world != null && UpdateShape(track) &&
++                MordhuoWater.HeightPx(_world, ox + track.Fx * track.S0, oy + track.Fy * track.S0, out float seaMid))
++            {
++                track.Bob = -Math.Clamp(seaMid * WaveFollow, -WaveBobMaxPx, WaveBobMaxPx);
++
++                if (track.MaxS - track.MinS >= 1f &&
++                    MordhuoWater.HeightPx(_world, ox + track.Fx * track.MaxS, oy + track.Fy * track.MaxS, out float seaBow) &&
++                    MordhuoWater.HeightPx(_world, ox + track.Fx * track.MinS, oy + track.Fy * track.MinS, out float seaStern))
++                {
++                    // Bow high is a negative offset at the bow (a Z is drawn downward); capped at PitchMaxPx at the ends.
++                    float half = (track.MaxS - track.MinS) / 2f;
++                    float perTile = -(seaBow - seaStern) * WaveFollow / (track.MaxS - track.MinS);
++                    track.PitchPerTile = Math.Clamp(perTile, -PitchMaxPx / half, PitchMaxPx / half);
++                }
++            }
++            else if (_world != null && MordhuoWater.HeightPx(_world, ox, oy, out float seaPx))
 +            {
 +                track.Bob = -Math.Clamp(seaPx * WaveFollow, -WaveBobMaxPx, WaveBobMaxPx);
 +            }
@@ -2282,6 +2317,63 @@ index 000000000..bc26babb5
 +            }
 +
 +            track.Frame = now;
++            return true;
++        }
++
++        // The bob of a part of the deck standing on a tile: the boat's, tilted along the keel by where that tile lies.
++        private static float BobAtTile(Track track, int tileX, int tileY)
++        {
++            if (!track.HasShape || track.PitchPerTile == 0f)
++            {
++                return track.Bob;
++            }
++
++            float s = (tileX - track.BoatX) * track.Fx + (tileY - track.BoatY) * track.Fy;
++            return track.Bob + track.PitchPerTile * (s - track.S0);
++        }
++
++        // The hull's heading and how far its tiles reach along it (north, east, south and west are consecutive multi graphics),
++        // kept until the boat turns or its parts change.
++        private static bool UpdateShape(Track track)
++        {
++            Item boat = _world.Items.Get(track.Serial);
++
++            if (boat == null || boat.IsDestroyed || !_world.HouseManager.TryGetHouse(track.Serial, out House house))
++            {
++                track.HasShape = false;
++                return false;
++            }
++
++            int key = (boat.Graphic & 3) | (boat.X << 2) ^ (boat.Y << 14) ^ (house.Components.Count << 26);
++
++            if (key == track.ShapeKey && track.HasShape)
++            {
++                return true;
++            }
++
++            (track.Fx, track.Fy) = (boat.Graphic & 3) switch { 0 => (0f, -1f), 1 => (1f, 0f), 2 => (0f, 1f), _ => (-1f, 0f) };
++            track.BoatX = boat.X;
++            track.BoatY = boat.Y;
++            float min = float.MaxValue, max = float.MinValue;
++
++            foreach (Multi c in house.Components)
++            {
++                float s = (c.X - boat.X) * track.Fx + (c.Y - boat.Y) * track.Fy;
++                min = Math.Min(min, s);
++                max = Math.Max(max, s);
++            }
++
++            if (min > max)
++            {
++                track.HasShape = false;
++                return false;
++            }
++
++            track.MinS = min;
++            track.MaxS = max;
++            track.S0 = (min + max) / 2f;
++            track.ShapeKey = key;
++            track.HasShape = true;
 +            return true;
 +        }
 +

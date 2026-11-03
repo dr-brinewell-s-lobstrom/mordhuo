@@ -424,6 +424,20 @@ Dives are not saved either: a boat is on the surface after a restart.
   first set (read as +300 %, not x3; say so if x3, 117, was meant). Against the 390-hit hull, **two torpedoes cripple** (234, then 78
   left, under the 195 line) and **three sink** it, where the plan had five and ten.
 
+### After the two-client check *(Captain, 2026-11-03: "depth 2 to 1 transition no longer reveals boat, ok")*
+
+- **Hull damage survives a restart:** `Saves/Mordhuo/boat-hulls.json`, written at each world save for hurt boats only (the boat's own
+  save knows nothing of New Boats), read at start; a sunk or deleted boat's entry is dropped.
+- **"Damage control"** is an alias of "repair", and **repairs eat wooden planks** (boards) instead of gold: `RepairPlanks` 50 from the
+  hold. None, or too few: "there be no planks in the hold to mend her with" / "damage control wants 50 wooden planks in the hold, and
+  we've but N". Every boat that exists when the shard first starts with this gets `GrantPlanks` (100) boards in its hold, once per world
+  (`Saves/Mordhuo/boat-planks-granted.flag`, only written if boats were found); shipwrights sell boards (3 gp).
+- **Torpedoes on land:** an explosion where a torpedo meets land does `SplashDamage` (100) to everyone alive within
+  `SplashRadiusTiles` (5) of the tile, the firer's boat's people too; a torpedo that strikes a hull splashes no one, so those aboard
+  the hull are not hurt.
+- **Pitch** (client): each part of the boat and each rider is raised or lowered by where it stands along the keel, from the sea's height
+  at the bow less the stern's over the hull's length (`PitchMaxPx` 6 at either end), on top of the bob at the middle. Roll is not done.
+
 ## Where we stopped *(2026-11-01, ~13:00 Pacific; resume Tuesday)*
 
 - **Built, local only** (nothing on the droplet, nothing pushed): B1 and B2 tested by the Captain; spoken orders, the

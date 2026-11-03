@@ -20,12 +20,14 @@ Built and running, most significant first. One line each; kept current as featur
 - Jump (Space): over anyone in the way, on foot or mounted (a horse jumps higher), a shadow on the ground below
 - Ride a boat without snapping: walk the deck while it sails or turns, and it carries you; every boat deed in the arena chest
 - Take a boat's helm ("I have the bridge") and steer it like a horse; boats glide and bob, and burn coal from the hold
-- Boats have hulls: arrows, spells and torpedoes batter them; two torpedoes cripple one, three sink it with all aboard; "repair" mends it for 1000 gold
+- Boats have hulls: arrows, spells and torpedoes batter them; two torpedoes cripple one, three sink it with all aboard; "repair" or "damage control" mends it for 50 wooden planks from the hold
 - Torpedoes: "fire tube 1" to "4" (or "fire tubes 1 and 2") launches a torpedo from the hold, 40 tiles at 3 tiles a second, with the explosion on a hit; everyone it passes sees it
 - Boats fly: "take off", "ascend" and "descend" a storey at a time over water, land and roofs, with a shadow on the ground and double coal; the plank can't be boarded from the air
 - Walk off a flying boat's plank and you fall, drawn falling over your shadow: onto land it hurts (nothing from the lowest level), into the sea it kills in 2 seconds and the ghost is carried to the nearest shore, with a body and corpse that float half-submerged
 - Boats dive: "dive", "periscope depth", "surface"; a boat under is hidden from everyone not aboard, its crew see it dimmed, and a periscope shows at periscope depth ("lower periscope" and "raise periscope"); a torpedo at periscope depth forces it up, the deep is safe
-- A boat rides the waves: it rises and falls with the sea under it as your client draws it
+- A boat rides the waves: it rises and falls with the sea under it as your client draws it, and pitches along its keel with the sea's slope
+- A hurt hull stays hurt over a server restart
+- A torpedo that blows up on land hurts everyone within 5 tiles of it for 100; those aboard a hull it strikes are spared
 - Log out on a boat and you stay on its deck as it sails, flies or turns
 - A living sea: the classic water tiles rise and roll the way UO draws its hills, a wind-driven sea of thousands of waves that build into sets and cancel out, whitecaps where they meet, calm at the coast, never the same twice; `-water` in chat switches it off and on (`tools/waterpanel.py`: every knob as a live slider)
 - Mounts are yours while riding and 15 s after; then anyone may ride them, and they stand where they were left

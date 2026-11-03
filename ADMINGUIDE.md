@@ -371,8 +371,8 @@ In game, besides the bridge: **"fire tube 1"** to **"4"** (or **"fire tubes 1 an
 
 In game (not commands): **"I have the bridge"** within 2 tiles of the tillerman takes the helm: the right mouse steers
 the boat like a horse, and the captain stands still. **"Release bridge"** gives it up. Every tile sailed under New
-Boats burns coal from the hold, and the spoken orders (forward, left, slow back, one, stop...) sail smoothly. **"Repair"** with 1000 gold in the hold mends the hull in a
-minute; **"damage report"** has the tillerman give the hull's hits (390; crippled at 195, sunk at 0).
+Boats burns coal from the hold, and the spoken orders (forward, left, slow back, one, stop...) sail smoothly. **"Repair"** (or **"damage control"**) with 50 wooden planks in the hold mends the hull in a
+minute (shipwrights sell planks; every boat that existed got 100 once, `GrantPlanks`; no planks, and the tillerman says so); **"damage report"** has the tillerman give the hull's hits (390; crippled at 195, sunk at 0).
 
 ```
 [NewBoats on

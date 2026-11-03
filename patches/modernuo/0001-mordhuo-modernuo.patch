@@ -1,10 +1,10 @@
-From 36480af23aa995aa3600e9c930b2f466df2a5c75 Mon Sep 17 00:00:00 2001
+From c6f156804031233fc07bfb4709154586363b504c Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 3 Nov 2026 12:54:09 -0800
+Date: Tue, 3 Nov 2026 13:34:32 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 173 commits on the mordhuo branch.
+Squashed from 174 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -62,15 +62,15 @@ Squashed from 173 commits on the mordhuo branch.
  Projects/UOContent/Mobiles/PlayerMobile.cs    |    54 +-
  .../UOContent/Mobiles/Vendors/BaseVendor.cs   |    39 +-
  .../Mobiles/Vendors/SBInfo/SBCook.cs          |     3 +
- .../Mobiles/Vendors/SBInfo/SBShipwright.cs    |     4 +
+ .../Mobiles/Vendors/SBInfo/SBShipwright.cs    |     5 +
  .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   309 +
  .../Mordhuo/Boats/BoatController.Dive.cs      |   440 +
  .../Mordhuo/Boats/BoatController.Flight.cs    |   343 +
  .../UOContent/Mordhuo/Boats/BoatController.cs |   430 +
  .../UOContent/Mordhuo/Boats/DockShipwright.cs |    91 +
- .../UOContent/Mordhuo/Boats/MordhuoBoats.cs   |  1077 +
- .../Mordhuo/Boats/MordhuoTorpedoes.cs         |   336 +
+ .../UOContent/Mordhuo/Boats/MordhuoBoats.cs   |  1268 +
+ .../Mordhuo/Boats/MordhuoTorpedoes.cs         |   337 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1277 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
  .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4528 ++++
@@ -116,7 +116,7 @@ Squashed from 173 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 110 files changed, 91826 insertions(+), 66 deletions(-)
+ 110 files changed, 92019 insertions(+), 66 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -77301,10 +77301,10 @@ index c33304de2..e8c24f082 100644
                  Add(new GenericBuyInfo("1044567", typeof(Skillet), 3, 20, 0x97F, 0));
              }
 diff --git a/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs b/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs
-index 564e8b68f..898688924 100644
+index 564e8b68f..2c5feaefb 100644
 --- a/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs
 +++ b/Projects/UOContent/Mobiles/Vendors/SBInfo/SBShipwright.cs
-@@ -19,6 +19,10 @@ public InternalBuyInfo()
+@@ -19,6 +19,11 @@ public InternalBuyInfo()
                  Add(new GenericBuyInfo("1041208", typeof(MediumDragonBoatDeed), 11552, 20, 0x14F2, 0));
                  Add(new GenericBuyInfo("1041209", typeof(LargeBoatDeed), 12927, 20, 0x14F2, 0));
                  Add(new GenericBuyInfo("1041210", typeof(LargeDragonBoatDeed), 12927, 20, 0x14F2, 0));
@@ -77312,6 +77312,7 @@ index 564e8b68f..898688924 100644
 +                // MORDHUO: a New Boat's coal and its torpedoes (rolling pins by their art; BOATS.md items 14, 15).
 +                Add(new GenericBuyInfo(typeof(Mordhuo.Coal), 1, 2000, 0x19B8, Mordhuo.Coal.CoalHue));
 +                Add(new GenericBuyInfo(typeof(Mordhuo.Torpedo), 100, 50, 0x1043, 0));
++                Add(new GenericBuyInfo(typeof(Server.Items.Board), 3, 500, 0x1BD7, 0));
              }
          }
  
@@ -78590,7 +78591,7 @@ index 000000000..51efe1841
 +}
 diff --git a/Projects/UOContent/Mordhuo/Boats/BoatController.cs b/Projects/UOContent/Mordhuo/Boats/BoatController.cs
 new file mode 100644
-index 000000000..3543ff0f7
+index 000000000..103ea4ef9
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Boats/BoatController.cs
 @@ -0,0 +1,430 @@
@@ -78625,7 +78626,7 @@ index 000000000..3543ff0f7
 +    public BoatController(BaseBoat boat)
 +    {
 +        _boat = boat;
-+        Hits = MordhuoBoats.Config.MaxHits;
++        Hits = MordhuoBoats.SavedHits(boat);
 +        _smokeAt = Core.TickCount;
 +        _turnRetryAt = Core.TickCount;
 +        _outOfCoalSaid = Core.TickCount - 5000;
@@ -79123,14 +79124,15 @@ index 000000000..9830d54f9
 +}
 diff --git a/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
 new file mode 100644
-index 000000000..241bc1bb9
+index 000000000..62b9e1e3f
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
-@@ -0,0 +1,1077 @@
+@@ -0,0 +1,1268 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
 +using System.IO;
++using System.Linq;
 +using Mordhuo.Sim;
 +using Server.Commands;
 +using Server.Items;
@@ -79192,8 +79194,14 @@ index 000000000..241bc1bb9
 +    /// <summary>A projectile entering a boat's footprint below this many Z above the boat strikes the hull.</summary>
 +    public int HullTopZ { get; set; } = 20;
 +
-+    /// <summary>Gold taken from the hold for a repair, and how long it takes (Captain, 2026-11-01).</summary>
-+    public int RepairGold { get; set; } = 1000;
++    /// <summary>Wooden planks taken from the hold for a repair ("repair" or "damage control"), and how long it takes.</summary>
++    public int RepairPlanks { get; set; } = 50;
++
++    /// <summary>
++    ///     Wooden planks (boards) put into every boat's hold, once per world, when the shard starts (Captain, 2026-11-03: repairs
++    ///     eat planks). Shipwrights sell more.
++    /// </summary>
++    public int GrantPlanks { get; set; } = 100;
 +
 +    public int RepairMs { get; set; } = 60000;
 +
@@ -79208,6 +79216,12 @@ index 000000000..241bc1bb9
 +
 +    /// <summary>Torpedoes one boat may have in the water at once.</summary>
 +    public int MaxTorpedoesInWater { get; set; } = 2;
++
++    /// <summary>A torpedo that explodes on land hurts everyone this close (tiles) to the tile (Captain, 2026-11-03)...</summary>
++    public int SplashRadiusTiles { get; set; } = 5;
++
++    /// <summary>...for this many hits each. A hull's own crew is not hurt by a torpedo that strikes the hull.</summary>
++    public int SplashDamage { get; set; } = 100;
 +
 +    /// <summary>The Z the sea sits at, where a boat floats and the first level of the sky counts from.</summary>
 +    public int WaterZ { get; set; } = -5;
@@ -79303,6 +79317,137 @@ index 000000000..241bc1bb9
 +        EventSink.Logout += OnLogout;
 +        EventSink.Connected += OnConnected;
 +        EventSink.ServerStarted += FindOfflineRiders;
++        EventSink.ServerStarted += LoadHulls;
++        EventSink.ServerStarted += GrantPlanks;
++        EventSink.WorldSave += SaveHulls;
++    }
++
++    // ------------------------------------------------------------------ hulls survive a restart
++
++    // A hull's hits are kept in a file of their own beside the world save (Saves/Mordhuo/boat-hulls.json, written at each save, only
++    // for boats that are hurt): the boat's own save knows nothing of New Boats, which a MORDHUO world without them must still load.
++    private const string HullsPath = "Saves/Mordhuo/boat-hulls.json";
++
++    private const string GrantFlag = "Saves/Mordhuo/boat-planks-granted.flag";
++
++    private static readonly Dictionary<uint, int> _hulls = new();
++
++    /// <summary>The hits a boat had at the last save (the full hull if it was sound).</summary>
++    internal static int SavedHits(BaseBoat boat) =>
++        _hulls.TryGetValue(boat.Serial.Value, out var hits) ? Math.Clamp(hits, 1, Config.MaxHits) : Config.MaxHits;
++
++    private static void LoadHulls()
++    {
++        try
++        {
++            var path = Path.Combine(Core.BaseDirectory, HullsPath);
++
++            if (!File.Exists(path))
++            {
++                return;
++            }
++
++            foreach (var (key, hits) in System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(path)) ?? new())
++            {
++                if (uint.TryParse(key, out var serial))
++                {
++                    _hulls[serial] = hits;
++                }
++            }
++
++            logger.Information("{Count} damaged hulls remembered", _hulls.Count);
++        }
++        catch (Exception e)
++        {
++            logger.Warning(e, "Could not read {Path}; every hull starts sound", HullsPath);
++        }
++    }
++
++    private static void SaveHulls()
++    {
++        try
++        {
++            foreach (var (boat, c) in _boats)
++            {
++                if (boat.Deleted || c.Hits >= Config.MaxHits)
++                {
++                    _hulls.Remove(boat.Serial.Value);
++                }
++                else
++                {
++                    _hulls[boat.Serial.Value] = c.Hits;
++                }
++            }
++
++            // Boats that are gone, or not near anyone since the restart and so unchanged, are kept only while the boat exists.
++            var stale = new List<uint>();
++
++            foreach (var serial in _hulls.Keys)
++            {
++                if (World.FindItem((Serial)serial) is not { Deleted: false })
++                {
++                    stale.Add(serial);
++                }
++            }
++
++            foreach (var serial in stale)
++            {
++                _hulls.Remove(serial);
++            }
++
++            var path = Path.Combine(Core.BaseDirectory, HullsPath);
++            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
++            var text = System.Text.Json.JsonSerializer.Serialize(
++                _hulls.ToDictionary(p => p.Key.ToString(), p => p.Value),
++                new System.Text.Json.JsonSerializerOptions { WriteIndented = true }
++            );
++            File.WriteAllText(path, text + "\n");
++        }
++        catch (Exception e)
++        {
++            logger.Warning(e, "Could not write {Path}", HullsPath);
++        }
++    }
++
++    // Once per world: every boat that exists gets GrantPlanks boards in its hold, for the repairs (Captain, 2026-11-03).
++    private static void GrantPlanks()
++    {
++        try
++        {
++            var flag = Path.Combine(Core.BaseDirectory, GrantFlag);
++
++            if (File.Exists(flag) || Config.GrantPlanks <= 0)
++            {
++                return;
++            }
++
++            var count = 0;
++
++            // Once, at start: BaseBoat.Boats is not filled yet at this point, so the world's items are looked through.
++            foreach (var item in World.Items.Values.ToArray())
++            {
++                if (item is not BaseBoat { Deleted: false, Hold: { } hold })
++                {
++                    continue;
++                }
++
++                hold.DropItem(new Board(Config.GrantPlanks));
++                count++;
++            }
++
++            if (count == 0)
++            {
++                return;
++            }
++
++            Directory.CreateDirectory(Path.GetDirectoryName(flag)!);
++            File.WriteAllText(flag, $"{count} boats, {Config.GrantPlanks} planks each\n");
++            logger.Information("{Planks} planks put in the hold of each of {Count} boats", Config.GrantPlanks, count);
++        }
++        catch (Exception e)
++        {
++            logger.Warning(e, "Could not grant planks");
++        }
 +    }
 +
 +    // ------------------------------------------------------------------ players logged out aboard
@@ -79536,7 +79681,7 @@ index 000000000..241bc1bb9
 +        _ended.Clear();
 +    }
 +
-+    // "Repair" (RepairGold from the hold, RepairMs, a sound hull; nothing breaks it off) and "damage report".
++    // "Repair" or "damage control" (RepairPlanks from the hold, RepairMs, a sound hull; nothing breaks it off) and "damage report".
 +    private static void HullOrder(Mobile m, string text)
 +    {
 +        if (!Enabled || !m.Alive)
@@ -79572,11 +79717,25 @@ index 000000000..241bc1bb9
 +            return;
 +        }
 +
-+        if (boat.Hold == null || boat.Hold.GetAmount(typeof(Gold)) < Config.RepairGold ||
-+            !boat.Hold.ConsumeTotal(typeof(Gold), Config.RepairGold))
++        var need = Config.RepairPlanks;
++        var have = boat.Hold?.GetAmount(typeof(Board)) ?? 0;
++
++        if (need > 0 && have < need)
 +        {
-+            tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Repairs want {Config.RepairGold} gold in the hold.");
++            tiller.PublicOverheadMessage(
++                MessageType.Regular,
++                0x3B2,
++                false,
++                have == 0
++                    ? "Ar, there be no planks in the hold to mend her with!"
++                    : $"Ar, damage control wants {need} wooden planks in the hold, and we've but {have}!"
++            );
 +            return;
++        }
++
++        if (need > 0)
++        {
++            boat.Hold.ConsumeTotal(typeof(Board), need);
 +        }
 +
 +        tiller.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, $"Aye, repairs begun. Give us {Config.RepairMs / 1000} seconds.");
@@ -79813,7 +79972,7 @@ index 000000000..241bc1bb9
 +            return;
 +        }
 +
-+        if (text is "repair" or "damage report")
++        if (text is "repair" or "damage control" or "damage report")
 +        {
 +            HullOrder(m, text);
 +            return;
@@ -79926,6 +80085,38 @@ index 000000000..241bc1bb9
 +        }
 +
 +        return shooter != null && BaseBoat.FindBoatAt(shooter.Location, shooter.Map) == boat ? null : boat;
++    }
++
++    /// <summary>
++    ///     A torpedo that blew up on land (Captain, 2026-11-03): everyone alive within SplashRadiusTiles of the tile takes
++    ///     SplashDamage. A hull struck by a torpedo does not do this: those aboard it are not hurt.
++    /// </summary>
++    public static void Splash(Map map, Point3D at, Mobile firer)
++    {
++        if (Config.SplashDamage <= 0)
++        {
++            return;
++        }
++
++        var hit = new List<Mobile>();
++
++        foreach (var m in map.GetMobilesInRange(at, Config.SplashRadiusTiles))
++        {
++            if (m.Alive && !m.Deleted)
++            {
++                hit.Add(m);
++            }
++        }
++
++        foreach (var m in hit)
++        {
++            if (firer != null && firer.CanBeHarmful(m, false))
++            {
++                firer.DoHarmful(m);
++            }
++
++            m.Damage(Config.SplashDamage, firer);
++        }
 +    }
 +
 +    /// <summary>An arrow or bolt into the hull: the bow's UO damage before armour, halved as against a player.</summary>
@@ -80058,6 +80249,7 @@ index 000000000..241bc1bb9
 +        c.ReleaseBridge();
 +        c.StopRepair();
 +        c.Dispose();
++        _hulls.Remove(boat.Serial.Value);
 +        DoomOffline(boat);
 +        var map = boat.Map;
 +        var aboard = new List<IEntity>();
@@ -80206,10 +80398,10 @@ index 000000000..241bc1bb9
 +}
 diff --git a/Projects/UOContent/Mordhuo/Boats/MordhuoTorpedoes.cs b/Projects/UOContent/Mordhuo/Boats/MordhuoTorpedoes.cs
 new file mode 100644
-index 000000000..6cc427bda
+index 000000000..ac96afeab
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Boats/MordhuoTorpedoes.cs
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,337 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -80430,8 +80622,9 @@ index 000000000..6cc427bda
 +
 +        if (!WaterAt(r.Map, (int)Math.Floor(r.X), (int)Math.Floor(r.Y), r.Z))
 +        {
-+            // Land stops it, with the blast of a hit.
++            // Land stops it, with the blast of a hit, which hurts whoever is near.
 +            Explode(r);
++            MordhuoBoats.Splash(r.Map, new Point3D((int)Math.Floor(r.X), (int)Math.Floor(r.Y), r.Z), r.Firer);
 +            End(r, Protocol.EndWall);
 +            return;
 +        }
