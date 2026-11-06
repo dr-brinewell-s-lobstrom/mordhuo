@@ -289,8 +289,9 @@ with GTUO on, walk into town.
   crowd and you may meet a mob. **They hold grudges:** strike one, fight one, or kill before their
   eyes, and they know you on any later walk until you die; the bold come for you, the meek run.
   The dead stay dead, and newcomers take their places. **A wanted level** sizes the answer: a punch brings
-  the victim and one more, a murder a mob of eight, a rampage the street; it cools out of sight and clears when
-  you die. Strike a townsperson and you're gray, murder one and you're red; death clears both, and a blue who
+  the victim and one more, a murder a mob of eight, a rampage up to twenty; it cools out of sight and clears when
+  you die. A mob chases only while you're on its screen, and gives up a few seconds after losing sight of you:
+  break line of sight and run. Strike a townsperson and you're gray, murder one and you're red; death clears both, and a blue who
   is attacked on sight fights alone, nobody joining against them. Incognito hides you from those who know you;
   polymorph into a monster and the town turns out against a monster. Muggers knock you down, take loose gold and
   an item or two from your pack (never what you wear, nor anything in a bag), and run;

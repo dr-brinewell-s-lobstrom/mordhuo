@@ -1,10 +1,10 @@
-From c6f156804031233fc07bfb4709154586363b504c Mon Sep 17 00:00:00 2001
+From aa0ee33c130bd6352789bf781e847eac5dedce0a Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 3 Nov 2026 13:34:32 -0800
+Date: Tue, 3 Nov 2026 21:44:25 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 174 commits on the mordhuo branch.
+Squashed from 178 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -39,6 +39,7 @@ Squashed from 174 commits on the mordhuo branch.
  .../UOContent/Items/Containers/Container.cs   |     5 +-
  .../UOContent/Items/Deeds/NewPlayerTicket.cs  |    10 +
  .../UOContent/Items/Shields/BaseShield.cs     |     6 +
+ .../Explosion Potions/BaseExplosionPotion.cs  |    12 +-
  .../UOContent/Items/Weapons/BaseWeapon.cs     |    32 +-
  .../Items/Weapons/PoleArms/BasePoleArm.cs     |     3 +-
  .../Items/Weapons/Ranged/BaseRanged.cs        |    15 +
@@ -49,6 +50,7 @@ Squashed from 174 commits on the mordhuo branch.
  .../Server.Mordhuo.DockShipwright.v0.json     |     4 +
  .../Server.Mordhuo.GmParryDummy.v0.json       |     4 +
  .../Server.Mordhuo.ParryDummy.v0.json         |     4 +
+ .../Server.Mordhuo.PeriscopePart.v0.json      |     4 +
  .../Migrations/Server.Mordhuo.Torpedo.v0.json |     4 +
  .../Server.Mordhuo.TrainingDummy.v0.json      |    14 +
  .../Server.Mordhuo.WarCarrot.v0.json          |     4 +
@@ -65,15 +67,15 @@ Squashed from 174 commits on the mordhuo branch.
  .../Mobiles/Vendors/SBInfo/SBShipwright.cs    |     5 +
  .../UOContent/Mordhuo/ArenaStableMaster.cs    |   157 +
  .../UOContent/Mordhuo/ArenaSupplyChest.cs     |   309 +
- .../Mordhuo/Boats/BoatController.Dive.cs      |   440 +
+ .../Mordhuo/Boats/BoatController.Dive.cs      |   450 +
  .../Mordhuo/Boats/BoatController.Flight.cs    |   343 +
  .../UOContent/Mordhuo/Boats/BoatController.cs |   430 +
  .../UOContent/Mordhuo/Boats/DockShipwright.cs |    91 +
- .../UOContent/Mordhuo/Boats/MordhuoBoats.cs   |  1268 +
+ .../UOContent/Mordhuo/Boats/MordhuoBoats.cs   |  1325 +
  .../Mordhuo/Boats/MordhuoTorpedoes.cs         |   337 +
  .../UOContent/Mordhuo/Combat/CombatConfig.cs  |  1277 +
  .../Mordhuo/Combat/MordhauDefaults.cs         |   238 +
- .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4528 ++++
+ .../UOContent/Mordhuo/Combat/MordhuoCombat.cs |  4538 ++++
  .../Mordhuo/Combat/MordhuoKnockdown.cs        |   368 +
  .../UOContent/Mordhuo/Combat/MordhuoMagic.cs  |   389 +
  .../UOContent/Mordhuo/Combat/MordhuoThrow.cs  |   874 +
@@ -116,7 +118,7 @@ Squashed from 174 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 110 files changed, 92019 insertions(+), 66 deletions(-)
+ 112 files changed, 92111 insertions(+), 67 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -145,6 +147,7 @@ Squashed from 174 commits on the mordhuo branch.
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.DockShipwright.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.GmParryDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.ParryDummy.v0.json
+ create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.PeriscopePart.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.Torpedo.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.TrainingDummy.v0.json
  create mode 100644 Projects/UOContent/Migrations/Server.Mordhuo.WarCarrot.v0.json
@@ -76555,6 +76558,36 @@ index 1f9a229ce..5edd241ab 100644
          var ar = ArmorRating;
          var chance = (owner.Skills.Parry.Value - ar * 2.0) / 100.0;
  
+diff --git a/Projects/UOContent/Items/Skill Items/Magical/Potions/Explosion Potions/BaseExplosionPotion.cs b/Projects/UOContent/Items/Skill Items/Magical/Potions/Explosion Potions/BaseExplosionPotion.cs
+index 928fb9bc1..bcfd91660 100644
+--- a/Projects/UOContent/Items/Skill Items/Magical/Potions/Explosion Potions/BaseExplosionPotion.cs	
++++ b/Projects/UOContent/Items/Skill Items/Magical/Potions/Explosion Potions/BaseExplosionPotion.cs	
+@@ -210,7 +210,11 @@ public void Explode(Mobile from, bool direct, Point3D loc, Map map)
+ 
+     private class ThrowTarget : Target
+     {
+-        public ThrowTarget(BaseExplosionPotion potion) : base(Core.ML ? 12 : 10, true, TargetFlags.None) => Potion = potion;
++        public ThrowTarget(BaseExplosionPotion potion) : base(Core.ML ? 12 : 10, true, TargetFlags.None)
++        {
++            Potion = potion;
++            CheckLOS = false; // MORDHUO: checked in OnTarget (MordhuoBoats.InThrowSight: over a flying boat's rail)
++        }
+ 
+         public BaseExplosionPotion Potion { get; }
+ 
+@@ -226,6 +230,12 @@ protected override void OnTarget(Mobile from, object targeted)
+                 return;
+             }
+ 
++            if (!Server.Mordhuo.MordhuoBoats.InThrowSight(from, targeted))
++            {
++                OnTargetOutOfLOS(from, targeted);
++                return;
++            }
++
+             var map = from.Map;
+ 
+             if (map == null)
 diff --git a/Projects/UOContent/Items/Weapons/BaseWeapon.cs b/Projects/UOContent/Items/Weapons/BaseWeapon.cs
 index e4f0d4def..87f9caf4b 100644
 --- a/Projects/UOContent/Items/Weapons/BaseWeapon.cs
@@ -76748,6 +76781,17 @@ index 000000000..7b6430c26
 +{
 +  "version": 0,
 +  "type": "Server.Mordhuo.ParryDummy"
++}
+\ No newline at end of file
+diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.PeriscopePart.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.PeriscopePart.v0.json
+new file mode 100644
+index 000000000..f15cfb27c
+--- /dev/null
++++ b/Projects/UOContent/Migrations/Server.Mordhuo.PeriscopePart.v0.json
+@@ -0,0 +1,4 @@
++{
++  "version": 0,
++  "type": "Server.Mordhuo.PeriscopePart"
 +}
 \ No newline at end of file
 diff --git a/Projects/UOContent/Migrations/Server.Mordhuo.Torpedo.v0.json b/Projects/UOContent/Migrations/Server.Mordhuo.Torpedo.v0.json
@@ -77796,10 +77840,10 @@ index 000000000..bb8c30a90
 +}
 diff --git a/Projects/UOContent/Mordhuo/Boats/BoatController.Dive.cs b/Projects/UOContent/Mordhuo/Boats/BoatController.Dive.cs
 new file mode 100644
-index 000000000..418a1d51c
+index 000000000..880457f03
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Boats/BoatController.Dive.cs
-@@ -0,0 +1,440 @@
+@@ -0,0 +1,450 @@
 +using System;
 +using System.Collections.Generic;
 +using Mordhuo.Sim;
@@ -78024,6 +78068,11 @@ index 000000000..418a1d51c
 +            }
 +        }
 +
++        if (_glass is { Deleted: false } && _glass.Amount != GlassFacing())
++        {
++            _glass.Amount = GlassFacing();
++        }
++
 +        UpdateHidden();
 +    }
 +
@@ -78101,13 +78150,18 @@ index 000000000..418a1d51c
 +
 +        _pole = new PeriscopePart(0x1F3);
 +        _pole.MoveToWorld(new Point3D(boat.X, boat.Y, boat.Z), boat.Map);
-+        _glass = new PeriscopePart(GlassID());
++        _glass = new PeriscopePart(GlassID()) { Amount = GlassFacing() };
 +        _glass.MoveToWorld(new Point3D(boat.X, boat.Y, boat.Z + TileData.ItemTable[0x1F3].CalcHeight), boat.Map);
 +    }
 +
 +    // The spyglass is drawn turned by the client so that its wide end faces the bow (MordhuoBoats.GlassAngle), whichever way the
 +    // boat faces: only two arts exist, both along a diagonal, so a turn is the only way to point it along all four headings.
 +    private static int GlassID() => 0x14F5;
++
++    // The way the boat faces, in the spyglass's own Amount (256 + north 0, east 1, south 2, west 3: never a real stack of a spyglass), so
++    // that everyone who sees the periscope draws it the same way. A viewer outside gets no state for a boat that is under, and so
++    // cannot know the boat's heading from the boat.
++    private int GlassFacing() => 256 + (((int)_boat.Facing & 6) >> 1);
 +
 +    private void RemovePeriscope()
 +    {
@@ -79124,10 +79178,10 @@ index 000000000..9830d54f9
 +}
 diff --git a/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
 new file mode 100644
-index 000000000..62b9e1e3f
+index 000000000..1b774247d
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Boats/MordhuoBoats.cs
-@@ -0,0 +1,1268 @@
+@@ -0,0 +1,1325 @@
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -79742,6 +79796,57 @@ index 000000000..62b9e1e3f
 +        c.StartRepair(() => boat.TillerMan?.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Repairs done! She's sound again."));
 +    }
 +
++    /// <summary>
++    ///     Whether someone may throw at a point (a purple potion; ThrowTarget). From the deck of a boat in the air the line from
++    ///     their eye to the ground below runs through the deck itself, so nothing below could be thrown at and the potion went
++    ///     off in their hands (found filming the siege, 2026-11-03): aboard an airborne boat the line to anything below the hull
++    ///     is drawn from just under the keel, as a throw over the rail falls. Everywhere else the game's own line of sight.
++    /// </summary>
++    public static bool InThrowSight(Mobile from, object targeted)
++    {
++        if (Enabled && targeted is IPoint3D p && from.Map is { } map && map != Map.Internal &&
++            BaseBoat.FindBoatAt(from.Location, map) is { } boat && p.Z < boat.Z && ControllerFor(boat)?.Airborne == true)
++        {
++            return map.LineOfSight(new Point3D(from.X, from.Y, boat.Z - 4), new Point3D(p.X, p.Y, p.Z));
++        }
++
++        return from.InLOS(targeted);
++    }
++
++    // "Help": the tillerman tells anyone aboard every order he knows (Captain, 2026-11-03), in their journal.
++    private static readonly string[] HelpLines =
++    {
++        "Ar, here be what I answer to, said near the tiller:",
++        "Sailing: forward, back, left, right, forward left (and right), slow forward (and so on), one, stop, turn left, turn right, turn around, drop anchor, raise anchor, plank.",
++        "The helm: \"I have the bridge\" and steer with the right mouse (hold it to run); \"release bridge\".",
++        "The air: \"take off\", \"ascend\" or \"climb\" a level up, \"descend\" a level down, \"surface\" all the way to the water. No planks from up there.",
++        "The deep: \"dive\" a level down, \"periscope depth\", \"ascend\" a level up, \"surface\"; \"lower periscope\" and \"raise periscope\" at periscope depth. Open ocean only.",
++        "Torpedoes: \"fire tube 1\" to \"fire tube 4\", or \"fire tubes 1 and 2\". Bow tubes 1 and 2, stern 3 and 4; one torpedo from the hold each, two in the water at once; not from the deep or the air.",
++        "The hull: \"damage report\"; \"repair\" or \"damage control\" costs wooden planks from the hold. Coal burns a tile each, two in the air or under the water.",
++    };
++
++    private static void HelpOrder(Mobile m)
++    {
++        if (!Enabled || !m.Alive)
++        {
++            return;
++        }
++
++        var boat = BaseBoat.FindBoatAt(m.Location, m.Map);
++
++        if (boat?.TillerMan == null)
++        {
++            return;
++        }
++
++        boat.TillerMan.PublicOverheadMessage(MessageType.Regular, 0x3B2, false, "Aye, I'll tell ye. Mind yer journal.");
++
++        foreach (var line in HelpLines)
++        {
++            m.SendMessage(0x3B2, line);
++        }
++    }
++
 +    // "Take off", "ascend", "climb" (a level up) and "descend" (a level down), by whoever may command the boat.
 +    private static void FlightOrder(Mobile m, string text)
 +    {
@@ -79975,6 +80080,12 @@ index 000000000..62b9e1e3f
 +        if (text is "repair" or "damage control" or "damage report")
 +        {
 +            HullOrder(m, text);
++            return;
++        }
++
++        if (text is "help" or "boat help" or "commands")
++        {
++            HelpOrder(m);
 +            return;
 +        }
 +
@@ -82268,10 +82379,10 @@ index 000000000..1e7de360d
 +}
 diff --git a/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
 new file mode 100644
-index 000000000..0331a47de
+index 000000000..a1d545f11
 --- /dev/null
 +++ b/Projects/UOContent/Mordhuo/Combat/MordhuoCombat.cs
-@@ -0,0 +1,4528 @@
+@@ -0,0 +1,4538 @@
 +using System;
 +using System.Buffers;
 +using System.Collections.Generic;
@@ -85134,6 +85245,16 @@ index 000000000..0331a47de
 +        {
 +            s.Phase = Phase.Done;
 +            return;
++        }
++
++        if (MordhuoTelemetry.Active)
++        {
++            var w = MordhuoTelemetry.Begin("loose", tick, m, null);
++            w.WriteNumber("ax", s.AimX);
++            w.WriteNumber("ay", s.AimY);
++            w.WriteNumber("dist", s.AimDistance / 256.0);
++            w.WriteNumber("z", s.HasAimZ ? s.AimZ : m.Z);
++            MordhuoTelemetry.End();
 +        }
 +
 +        if (npc)

@@ -1,10 +1,10 @@
-From 34cfae7ccfe870d2f4fb4dfe96b265c7f8d6b1cd Mon Sep 17 00:00:00 2001
+From be8d580d81917afaabeedea31ed57a73dd077e25 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 3 Nov 2026 13:34:33 -0800
+Date: Tue, 3 Nov 2026 19:30:07 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (client)
 
-Squashed from 115 commits on the mordhuo branch.
+Squashed from 117 commits on the mordhuo branch.
 ---
  src/ClassicUO.Assets/ProfessionLoader.cs      |   16 +-
  src/ClassicUO.Assets/SkillsLoader.cs          |   10 +
@@ -24,8 +24,8 @@ Squashed from 115 commits on the mordhuo branch.
  .../Game/GameObjects/Views/StaticView.cs      |   17 +
  .../Game/GameObjects/Views/View.cs            |   15 +
  .../Game/Managers/CommandManager.cs           |    5 +
- .../Game/Managers/MordhuoBoats.cs             |  797 ++++++++
- .../Game/Managers/MordhuoCamera.cs            |  167 ++
+ .../Game/Managers/MordhuoBoats.cs             |  788 ++++++++
+ .../Game/Managers/MordhuoCamera.cs            |  199 ++
  .../Game/Managers/MordhuoDeathWatch.cs        |  233 +++
  .../Game/Managers/MordhuoFloat.cs             |   70 +
  .../Game/Managers/MordhuoInputFeed.cs         |  105 ++
@@ -36,7 +36,7 @@ Squashed from 115 commits on the mordhuo branch.
  .../Game/Managers/MordhuoPerf.cs              |  176 ++
  .../Game/Managers/MordhuoPluginData.cs        |  152 ++
  .../Game/Managers/MordhuoProjectiles.cs       |  562 ++++++
- .../Game/Managers/MordhuoRemoteMovement.cs    |  429 +++++
+ .../Game/Managers/MordhuoRemoteMovement.cs    |  438 +++++
  .../Game/Managers/MordhuoUnseen.cs            |  125 ++
  .../Game/Managers/MordhuoWater.cs             | 1603 +++++++++++++++++
  .../Game/Managers/MordhuoZones.cs             |  415 +++++
@@ -61,7 +61,7 @@ Squashed from 115 commits on the mordhuo branch.
  src/ClassicUO.Renderer/ShaderHueTranslator.cs |    2 +
  .../shaders/IsometricWorld.fx                 |   11 +
  .../shaders/IsometricWorld.fxc                |  Bin 4712 -> 4844 bytes
- 55 files changed, 8532 insertions(+), 83 deletions(-)
+ 55 files changed, 8564 insertions(+), 83 deletions(-)
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrot.cs
  create mode 100644 src/ClassicUO.Client/Game/GameObjects/MordhuoCarrotHold.cs
  create mode 100644 src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
@@ -1231,7 +1231,7 @@ index 4b3508540..c3026fc02 100644
  
              if (ProfileManager.CurrentProfile.NoColorObjectsOutOfRange && Distance > World.ClientViewRange)
 diff --git a/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs b/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs
-index 9c634618f..a4db2644f 100644
+index 9c634618f..fc7197c2a 100644
 --- a/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs
 +++ b/src/ClassicUO.Client/Game/GameObjects/Views/ItemView.cs
 @@ -148,6 +148,31 @@ namespace ClassicUO.Game.GameObjects
@@ -1239,7 +1239,7 @@ index 9c634618f..a4db2644f 100644
              }
  
 +            // MORDHUO: a periscope's spyglass turned to face the bow of its boat.
-+            if (Graphic == 0x14F5 && MordhuoBoats.GlassAngle(World, this, out float glassAngle))
++            if (Graphic == 0x14F5 && MordhuoBoats.GlassAngle(this, out float glassAngle))
 +            {
 +                ref readonly var art = ref Client.Game.UO.Arts.GetArt(graphic);
 +
@@ -1649,10 +1649,10 @@ index e1730446f..37cf06ce9 100644
                  "info",
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
 new file mode 100644
-index 000000000..f536a8bfb
+index 000000000..aaaba1229
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoBoats.cs
-@@ -0,0 +1,797 @@
+@@ -0,0 +1,788 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO New Boats (BOATS.md). A boat's multi stands on whole tiles on the server; its exact position arrives as
@@ -1693,39 +1693,27 @@ index 000000000..f536a8bfb
 +        private const double BobPeriodMs = 1000;
 +
 +        /// <summary>
-+        ///     A periscope's spyglass (graphic 0x14F5) on a boat: how far to turn its art so that its wide end faces the bow.
-+        ///     The art lies along a diagonal, wide end at the bottom left of the screen; a boat's facing is in its multi graphic
-+        ///     (north, east, south, west are consecutive, four to a type).
++        ///     A periscope's spyglass (graphic 0x14F5; the server puts the way its boat faces in its Amount, 256 plus north 0,
++        ///     east 1, south 2, west 3): how far to turn the art so that its wide end, the lens, at the screen's bottom left,
++        ///     points to the bow. The heading is in the item because a viewer outside gets no state for a boat that is under.
 +        /// </summary>
-+        public static bool GlassAngle(World world, Item glass, out float angle)
++        public static bool GlassAngle(Item glass, out float angle)
 +        {
 +            angle = 0f;
 +
-+            foreach (var (serial, track) in _tracks)
++            if (glass.Amount < 256 || glass.Amount > 259)
 +            {
-+                if (Array.IndexOf(track.Aboard, glass.Serial) < 0)
-+                {
-+                    continue;
-+                }
-+
-+                Item boat = world.Items.Get(serial);
-+
-+                if (boat == null)
-+                {
-+                    return false;
-+                }
-+
-+                angle = (boat.Graphic & 3) switch
-+                {
-+                    0 => (float)-Math.PI,
-+                    1 => (float)(-Math.PI / 2),
-+                    2 => 0f,
-+                    _ => (float)(Math.PI / 2)
-+                };
-+                return true;
++                return false;
 +            }
 +
-+            return false;
++            angle = (glass.Amount - 256) switch
++            {
++                0 => (float)-Math.PI,
++                1 => (float)(-Math.PI / 2),
++                2 => 0f,
++                _ => (float)(Math.PI / 2)
++            };
++            return true;
 +        }
 +
 +        private static readonly int[] DirX = { 0, 1, 1, 1, 0, -1, -1, -1 };
@@ -2026,6 +2014,9 @@ index 000000000..f536a8bfb
 +                _ownBoat = 0;
 +            }
 +        }
++
++        /// <summary>Whether this mobile is on a boat that has a state (its drawing follows the boat's clock).</summary>
++        public static bool Rides(uint serial) => _riderBoat.ContainsKey(serial);
 +
 +        /// <summary>The player was carried by a deck (Protocol.Carried): the tile their position is laid out against moves too.</summary>
 +        public static void OnOwnCarried(int dx, int dy)
@@ -2452,10 +2443,10 @@ index 000000000..f536a8bfb
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs b/src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
 new file mode 100644
-index 000000000..e411ef75c
+index 000000000..e84564e23
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoCamera.cs
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,199 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO filming camera. With the environment variable MORDHUO_CAMERA set to the path of a JSON
@@ -2465,7 +2456,8 @@ index 000000000..e411ef75c
 +//     {"follow": "Gerda", "dx": 0, "dy": -1}     a mobile by name, offset in tiles; with "serial",
 +//                                                by serial (names aren't known until asked for)
 +//     {"x": 1475.5, "y": 1640.0, "z": 0}         a point, in tiles
-+//     plus, either way, "zoom": 1.0, "ease": 0.35 (seconds to close most of the way to a moving
++//     plus "names": N, a number that asks for everyone's name over their head (UO's all names) once each time it
++//     changes, so a shot can start with names showing; and, either way, "zoom": 1.0, "ease": 0.35 (seconds to close most of the way to a moving
 +//     subject) and "snap": true (jump there at once instead of easing)
 +//
 +// The file is polled every 100 ms and reread when it changes. The view's focus is a point in the
@@ -2496,8 +2488,12 @@ index 000000000..e411ef75c
 +        private static bool _hasPoint;
 +        private static float _x, _y, _z;
 +        private static float _zoom = 1f;
++        private static float _zoomNow = 1f;      // the zoom as drawn: eased toward _zoom like the focus, so a shot's zoom doesn't step
++        private static bool _hasZoom;
 +        private static float _ease = 0.35f;
 +        private static bool _snapPending;
++        private static int _namesNonce;
++        private static bool _namesPending;
 +
 +        private static bool _hasFocus;
 +        private static Vector2 _focus;
@@ -2509,6 +2505,12 @@ index 000000000..e411ef75c
 +        {
 +            Poll();
 +            zoom = _zoom;
++
++            if (_namesPending)
++            {
++                _namesPending = false;
++                GameActions.AllNames(world);
++            }
 +
 +            PlayerMobile player = world.Player;
 +
@@ -2557,7 +2559,21 @@ index 000000000..e411ef75c
 +            float dt = _lastFrame == 0 ? 0f : Math.Min((now - _lastFrame) / 1000f, 0.25f);
 +            _lastFrame = now;
 +
-+            if (!_hasFocus || _snapPending || _ease <= 0f)
++            bool snap = !_hasFocus || _snapPending || _ease <= 0f;
++
++            if (!_hasZoom || snap)
++            {
++                _zoomNow = _zoom;
++                _hasZoom = true;
++            }
++            else
++            {
++                _zoomNow += (_zoom - _zoomNow) * (1f - MathF.Exp(-dt / _ease));
++            }
++
++            zoom = _zoomNow;
++
++            if (snap)
 +            {
 +                _focus = to;
 +                _hasFocus = true;
@@ -2614,6 +2630,13 @@ index 000000000..e411ef75c
 +                _zoom = r.TryGetProperty("zoom", out JsonElement zoom) ? zoom.GetSingle() : 1f;
 +                _ease = r.TryGetProperty("ease", out JsonElement ease) ? ease.GetSingle() : 0.35f;
 +                _snapPending = r.TryGetProperty("snap", out JsonElement snap) && snap.GetBoolean();
++
++                if (r.TryGetProperty("names", out JsonElement names) && names.GetInt32() != _namesNonce)
++                {
++                    _namesNonce = names.GetInt32();
++                    _namesPending = true;
++                }
++
 +                _lastWrite = write;
 +            }
 +            catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or FormatException or UnauthorizedAccessException)
@@ -5715,10 +5738,10 @@ index 000000000..c564ecb9c
 +}
 diff --git a/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
 new file mode 100644
-index 000000000..0e3c4f3ec
+index 000000000..a2b6946f5
 --- /dev/null
 +++ b/src/ClassicUO.Client/Game/Managers/MordhuoRemoteMovement.cs
-@@ -0,0 +1,429 @@
+@@ -0,0 +1,438 @@
 +// SPDX-License-Identifier: BSD-2-Clause
 +
 +// MORDHUO continuous movement for other players (MORDHUO.md Phase 2, 2.5).
@@ -6042,6 +6065,15 @@ index 000000000..0e3c4f3ec
 +                }
 +
 +                double renderTick = (now - _clockOffsetMs - track.DelayMs) / TickMs;
++
++                // Aboard, the boat's own clock: the boat's tile at one tick and its drawn point at another put a rider a whole tile
++                // ahead of the deck for those ticks at every tile the boat crosses (Captain, 2026-11-03: crew glitching twice a
++                // second in the direction of travel).
++                if (MordhuoBoats.Rides(serial) && TryGetBoatRenderTick(out double boatTick))
++                {
++                    renderTick = boatTick;
++                }
++
 +                Sample(track, renderTick, out long x, out long y, out Snap at);
 +
 +                // On a moving deck: drawn where the deck is drawn (BOATS.md), bobbing with it.

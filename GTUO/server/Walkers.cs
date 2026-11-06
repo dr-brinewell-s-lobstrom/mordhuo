@@ -369,6 +369,11 @@ public static partial class Walkers
         var density = Math.Max(0, D.DensityFactor);
         var budget = (int)Math.Round(D.SpawnPerSecond * density);
         var maxWalkers = (int)Math.Round(D.MaxWalkers * density);
+
+        if (D.TownCap > 0 && maxWalkers > D.TownCap)
+        {
+            maxWalkers = D.TownCap;
+        }
         var perPlayer = (int)Math.Round(D.PerPlayer * density);
         _unseenNodes = null;
 
@@ -944,7 +949,7 @@ public static partial class Walkers
             return true;
         }
 
-        if (Join(npc, place.Tag) is not { } route)
+        if (Join(npc, place.Tag, urgent: true) is not { } route)
         {
             why = $"no way from {npc.Location} onto the routes: {JoinDiagnosis(npc, place.Tag)}";
             return false;
@@ -1478,6 +1483,13 @@ public static partial class Walkers
         // Blocked: a closed door is opened; someone in the way is stepped round, then the way found again.
         w.Blocked++;
 
+        // In a crush, try again less often: each refused step is a full step's checks (1,000 of 2,200 a second refused
+        // at 32 players). Up to BlockedBackoffSteps step-times between tries.
+        if (w.Blocked >= 2 && D.BlockedBackoffSteps > 1)
+        {
+            w.NextStep = now + (long)w.StepMs * Math.Min(D.BlockedBackoffSteps, w.Blocked);
+        }
+
         // Nearly there, and the shop's own spot taken (its vendor stands on it, or another customer): here
         // will do.
         if (w.Leg == legs.Count - 1 && w.Blocked >= 2 &&
@@ -1901,8 +1913,19 @@ public static partial class Walkers
 
     // From where they stand onto the network and on to the place: A* to one of the few nearest nodes, its
     // way checked step by step as the bake checks (A* passes what a step can't), then the baked route.
-    private static Route Join(Mobile npc, string placeTag)
+    private static Route Join(Mobile npc, string placeTag, bool urgent = false)
     {
+        // Rationed (not for an escort a player asked for): a walker whose last join failed waits JoinBackoffMs,
+        // doubling to JoinBackoffMaxMs, before searching again, and the town spends at most JoinBudgetPerSecond. In a
+        // packed street most joins fail (107 of 169 a second at 32 players), each failure up to four A* searches.
+        var now = Core.TickCount;
+
+        if (!urgent && !JoinAllowed(npc, now))
+        {
+            Stats.JoinSkips++;
+            return null;
+        }
+
         // A townsperson in conversation is held with CantWalk (Talkers), which A* and the step check both
         // honour: every way would be refused. The search is made as if free to walk (a lead starts mid-talk).
         var cantWalk = npc.CantWalk;
@@ -1914,6 +1937,7 @@ public static partial class Walkers
             var route = JoinFree(npc, placeTag);
             Stats.Joins++;
             Stats.JoinFails += route == null ? 1 : 0;
+            JoinResult(npc, route != null, now);
             return route;
         }
         finally
@@ -1921,6 +1945,70 @@ public static partial class Walkers
             npc.CantWalk = cantWalk;
             Stats.JoinTicks += System.Diagnostics.Stopwatch.GetTimestamp() - start;
         }
+    }
+
+    private static readonly Dictionary<Mobile, (long Until, int Fails)> _joinBackoff = [];
+    private static double _joinTokens;
+    private static long _joinTokensAt;
+
+    private static bool JoinAllowed(Mobile npc, long now)
+    {
+        if (_joinBackoff.TryGetValue(npc, out var b) && now - b.Until < 0)
+        {
+            return false;
+        }
+
+        if (D.JoinBudgetPerSecond <= 0)
+        {
+            return true;
+        }
+
+        var rate = D.JoinBudgetPerSecond;
+        _joinTokens = Math.Min(rate / 4.0, _joinTokens + (now - _joinTokensAt) * rate / 1000.0);
+        _joinTokensAt = now;
+
+        if (_joinTokens < 1)
+        {
+            return false;
+        }
+
+        _joinTokens--;
+        return true;
+    }
+
+    private static void JoinResult(Mobile npc, bool found, long now)
+    {
+        if (found || npc.Deleted)
+        {
+            _joinBackoff.Remove(npc);
+            return;
+        }
+
+        // Townsfolk come and go by the thousand an hour: past a few thousand entries, the gone and the long-expired go.
+        if (_joinBackoff.Count > 4000)
+        {
+            List<Mobile> stale = null;
+
+            foreach (var (m, e) in _joinBackoff)
+            {
+                if (m.Deleted || now - e.Until > D.JoinBackoffMaxMs)
+                {
+                    (stale ??= []).Add(m);
+                }
+            }
+
+            if (stale != null)
+            {
+                foreach (var m in stale)
+                {
+                    _joinBackoff.Remove(m);
+                }
+            }
+        }
+
+        var fails = _joinBackoff.TryGetValue(npc, out var b) ? b.Fails + 1 : 1;
+        var wait = Math.Min(D.JoinBackoffMaxMs, D.JoinBackoffMs << Math.Min(fails - 1, 10));
+        _joinBackoff[npc] = (now + wait, fails);
     }
 
     // Why a join failed, node by node: run only after a failure, so the join itself stays as cheap as it was.
@@ -2766,6 +2854,15 @@ public sealed class DirectorSettings
     public int MaxWalkers { get; set; } = 1200;
 
     /// <summary>
+    ///     The most townsfolk out at once, whatever DensityFactor x MaxWalkers allows (0: no cap). The town's size is
+    ///     the server's base load: ~300 ms of loop work a second at ~1,400 townsfolk on a dev-machine core, so 450 keeps
+    ///     a busy town and leaves the droplet's slower vCPU room (Captain, 2026-11-05: "set it to 400-500 locally and
+    ///     we'll keep droplet in sync"; stagecraft/scaling/SCALING.md). With many players online the cap holds and each
+    ///     one's street thins.
+    /// </summary>
+    public int TownCap { get; set; } = 450;
+
+    /// <summary>
     ///     The town's size: living people kept in the pool, written and newcomers (People.cs: MakeRoom). A newcomer who
     ///     carries something takes the place of one at home who carries less. 0: no cap.
     /// </summary>
@@ -2856,6 +2953,19 @@ public sealed class DirectorSettings
 
     /// <summary>Blocked this close to the shop's spot, a walker counts as arrived.</summary>
     public int ArriveTiles { get; set; } = 2;
+
+    /// <summary>
+    ///     Route joins (a walker off its baked way finding it again: up to four A* searches). After a failed one the walker
+    ///     waits JoinBackoffMs, doubling each failure to JoinBackoffMaxMs; the town makes at most JoinBudgetPerSecond (0: no
+    ///     budget). An escort a player asked for is never rationed.
+    /// </summary>
+    public int JoinBackoffMs { get; set; } = 1000;
+
+    public int JoinBackoffMaxMs { get; set; } = 8000;
+    public int JoinBudgetPerSecond { get; set; } = 80;
+
+    /// <summary>A blocked walker tries its step again after up to this many step-times (1: every step-time, as before).</summary>
+    public int BlockedBackoffSteps { get; set; } = 3;
 
     /// <summary>
     ///     Townsfolk stopping for a word with each other (Ruling 38): always on, being how word goes round. MaxChats 0
@@ -2968,7 +3078,21 @@ public sealed class DirectorSettings
     public double FightNerve { get; set; } = 0.45;
     public double ForgetMinSeconds { get; set; } = 6;
     public double ForgetMaxSeconds { get; set; } = 30;
-    public int PursueTiles { get; set; } = 12;
+    /// <summary>
+    ///     A grudge's target is seen within this many tiles (and in sight); the one a fighter is on is kept to this + 6.
+    ///     12 kept a pursuer on someone to 18 tiles, the edge of the screen, and it came on from off screen (Captain,
+    ///     2026-11-05: "pursuers pursue quite far from the player ... there's room to trim"): 9, so 15.
+    /// </summary>
+    public int PursueTiles { get; set; } = 9;
+
+    /// <summary>
+    ///     A grudge whose target is out of sight is dropped after GrudgeUnseenSeconds + GrudgeUnseenFocusSeconds x focus
+    ///     (the holder's focus, 0 to 1). Was a fixed 3 + 10 x focus: a focused pursuer held on 13 s unseen and was back
+    ///     on the player the moment they stopped.
+    /// </summary>
+    public double GrudgeUnseenSeconds { get; set; } = 2;
+
+    public double GrudgeUnseenFocusSeconds { get; set; } = 4;
     public double MuggingJoin { get; set; } = 0.25;
 
     /// <summary>
@@ -2992,8 +3116,14 @@ public sealed class DirectorSettings
     public int HeatCap1 { get; set; } = 2;
     public int HeatCap2 { get; set; } = 4;
     public int HeatCap3 { get; set; } = 8;
-    public int HeatCap4 { get; set; } = 15;
-    public int HeatCap5 { get; set; }
+    /// <summary>
+    ///     Levels 4 and 5 were 15 and none: at 5 the whole street could pile on one player, and every one of them
+    ///     chasing is AI, combat and pathfinding the loop pays for (SCALING.md, the profiled run). The town still sends
+    ///     more against a rampage than a brawl; MaxFighting bounds the town as a whole.
+    /// </summary>
+    public int HeatCap4 { get; set; } = 12;
+
+    public int HeatCap5 { get; set; } = 20;
 
     /// <summary>At level 0 (nothing the town saw), how many besides those with their own reason may join against them.</summary>
     public int HeatCap0 { get; set; }
@@ -3190,7 +3320,22 @@ public sealed class DirectorSettings
 
     /// <summary>A fighter with nobody to fight stands down after this; its reach (AI perception) meanwhile.</summary>
     public int FightLostSeconds { get; set; } = 4;
-    public int FightPerceptionTiles { get; set; } = 20;
+    /// <summary>
+    ///     A riled townsperson's AI perception: 20 reached past the 18-tile screen, so fighters kept on players they
+    ///     could not be seen from. 14 keeps a fight on screen.
+    /// </summary>
+    public int FightPerceptionTiles { get; set; } = 14;
+
+    /// <summary>
+    ///     The most townsfolk fighting at once, town-wide (0: no cap). Past it, one more who would join a fight (set on,
+    ///     piling in, riled by what it saw) holds back instead and tries again later; one struck itself still defends
+    ///     itself. A chasing townsperson costs the loop its AI on the fast clock, its blows and its path searches: at
+    ///     ~640 chasing, 32 players saturated a dev-machine core (SCALING.md, the profiled run).
+    /// </summary>
+    public int MaxFighting { get; set; } = 250;
+
+    /// <summary>Held back by MaxFighting: how long before it may try to join again.</summary>
+    public int FightHoldMs { get; set; } = 3000;
     public int TemperSeeTiles { get; set; } = 12;
     public int ConfusionTiles { get; set; } = 6;
     public int MuggerEscapeTiles { get; set; } = 35;

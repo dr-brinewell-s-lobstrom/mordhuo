@@ -62,7 +62,7 @@ appear in it by themselves.
 
 #### Every setting
 
-All 147, tab by tab, with the default as shipped. A pair (`…Min`/`…Max`) is a range each townsperson
+All 156, tab by tab, with the default as shipped. A pair (`…Min`/`…Max`) is a range each townsperson
 picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the larger of across and down).
 
 **Crowd**
@@ -74,6 +74,7 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `DensityFactor` | 1 | Multiplies `PerPlayer`, `MaxWalkers` and `SpawnPerSecond`; 4 for a crowd test |
 | `PerPlayer` | 100 | Townsfolk wanted around each player |
 | `MaxWalkers` | 1200 | Townsfolk in all, at most |
+| `TownCap` | 450 | Townsfolk out at once, at most, whatever `DensityFactor` x `MaxWalkers` allows: the town's size is the server's base load. 0: no cap |
 | `PeopleMax` | 1000 | The town's size: living people kept in the pool. A newcomer with something to remember takes the place of one at home who carries less. 0: no cap |
 | `SpawnPerSecond` | 10 | New townsfolk a second, at most |
 | `SpawnMinTiles`, `SpawnMaxTiles` | 19, 30 | How far from a player new ones appear: just out of sight |
@@ -86,6 +87,9 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `GoHomeChance` | 0.35 | Unseen when an errand ends: chance of going home rather than on to another |
 | `ErrandNearTiles` | 45 | Errands favour places about this close to a player |
 | `ArriveTiles` | 2 | Blocked this close to its goal, a walker counts as there |
+| `JoinBackoffMs`, `JoinBackoffMaxMs` | 1000, 8000 | A walker whose route search failed waits this long before the next, doubling each failure up to the second |
+| `JoinBudgetPerSecond` | 80 | Route searches the town makes a second, at most (an escort a player asked for is never held back). 0: no budget |
+| `BlockedBackoffSteps` | 3 | A blocked walker tries its step again after up to this many step-times (1: every step-time) |
 | `GoldMin`, `GoldMax` | 2, 30 | Gold each carries |
 | `ArmedChance` | 0.5 | Share carrying a weapon of their trade, drawn to fight |
 | `ArmorChance` | 0.1 | Share wearing a piece of armour |
@@ -182,7 +186,9 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `FightShoutGapMs` | 2500 | Least gap between shouts in one fight |
 | `FightOverRemarkChance` | 0.3 | Chance a watcher says something going back to their business |
 | `FightLostSeconds` | 4 | A fighter with nobody left to fight stands down after this |
-| `FightPerceptionTiles` | 20 | How far a fighting townsperson sees |
+| `FightPerceptionTiles` | 14 | How far a fighting townsperson sees (kept inside the 18-tile screen) |
+| `MaxFighting` | 250 | Townsfolk fighting at once, town-wide; past it, one that would join holds back. One struck by its target still defends itself. 0: no cap |
+| `FightHoldMs` | 3000 | Held back by `MaxFighting`, how long before it asks again |
 
 **Tempers**
 
@@ -200,7 +206,8 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `MoodCalm` | 2 | Rage and grudge taken off when a conversation calms them |
 | `FightNerve` | 0.45 | Riled, they fight with at least this nerve, else run |
 | `ForgetMinSeconds`, `ForgetMaxSeconds` | 6, 30 | A grudge outlasts losing sight of someone this long (the focused, longer) |
-| `PursueTiles` | 12 | Nobody is chased farther |
+| `PursueTiles` | 9 | A target is seen within this (and in sight); the one a fighter is on is kept to this +6 |
+| `GrudgeUnseenSeconds`, `GrudgeUnseenFocusSeconds` | 2, 4 | A grudge's target out of sight is let go after the first + the second x the holder's focus (0 to 1): 2 to 6 s |
 | `TemperSeeTiles` | 12 | A blow from farther, or out of sight, can't be pinned on its striker… |
 | `ConfusionTiles` | 6 | …so it's blamed on whoever this close is already fighting |
 | `BrawlSkill` | 65 | A riled townsperson's Wrestling, Tactics and Anatomy, at least |
@@ -216,7 +223,7 @@ picks from. Shares and chances run 0 to 1. Tiles are counted the UO way (the lar
 | `HeatCap0` | 0 | At level 0 (blue, nothing the town saw), how many may join against a player besides those with their own reason (a grudge-holder, someone they angered) |
 | `HeatDeathClears`, `HeatMurderRed`, `HeatRedKills` | on, on, 5 | Death clears gray and red; a townsperson murdered makes the murderer red (at least this many kills) |
 | `HeatMonsterBodies`, `HeatMonsterLevel` | slime, orc, lizardman, gargoyle, ogre, troll, ettin, daemon; 3 | Polymorphed into one of these bodies, a player is a monster in the street at this level: townsfolk who see them fight or flee by nerve. Other forms change nothing |
-| `HeatCap1`…`HeatCap5` | 2, 4, 8, 15, 0 | How many may fight a player at each level (0: no cap): nobody more piles on, joins or is recruited by a stray blow. Lasting grudges aren't capped |
+| `HeatCap1`…`HeatCap5` | 2, 4, 8, 12, 20 | How many may fight a player at each level (0: no cap): nobody more piles on, joins or is recruited by a stray blow. Lasting grudges aren't capped |
 
 **Talk**
 
@@ -367,7 +374,7 @@ the switch, a realtime player rides any boat without snapping to the tile's cent
 1,000 coal are in the arena's bandages-and-potions chest; shipwrights (one stands on Britain's east pier, kept there at
 startup) and the cook sell coal, and shipwrights sell torpedoes (100 gp).
 
-In game, besides the bridge: **"fire tube 1"** to **"4"** (or **"fire tubes 1 and 2"**) fires torpedoes from the hold (bow tubes 1 and 2, stern 3 and 4; at most two in the water per boat; not from the deep or the air). **"take off"**, **"ascend"** and **"descend"** fly the boat a level at a time (six levels, 20 Z each, 3 s a level), **"dive"**, **"periscope depth"** and **"surface"** take it down and up, **"lower periscope"** and **"raise periscope"** work the periscope at periscope depth. All of it needs New Boats on, and its numbers (torpedo speed, range, damage, the fall's damage, level height and time, the submerged speed) are in `boats.json` and the `[Gtuo` panel's Boats page.
+In game, besides the bridge: **"help"** aboard a boat has the tillerman list every order he knows in the speaker's journal. **"fire tube 1"** to **"4"** (or **"fire tubes 1 and 2"**) fires torpedoes from the hold (bow tubes 1 and 2, stern 3 and 4; at most two in the water per boat; not from the deep or the air). **"take off"**, **"ascend"** and **"descend"** fly the boat a level at a time (six levels, 20 Z each, 3 s a level), **"dive"**, **"periscope depth"** and **"surface"** take it down and up, **"lower periscope"** and **"raise periscope"** work the periscope at periscope depth. All of it needs New Boats on, and its numbers (torpedo speed, range, damage, the fall's damage, level height and time, the submerged speed) are in `boats.json` and the `[Gtuo` panel's Boats page.
 
 In game (not commands): **"I have the bridge"** within 2 tiles of the tillerman takes the helm: the right mouse steers
 the boat like a horse, and the captain stands still. **"Release bridge"** gives it up. Every tile sailed under New

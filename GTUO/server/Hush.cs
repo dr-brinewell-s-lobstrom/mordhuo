@@ -6,7 +6,7 @@ namespace Server.Gtuo;
 
 /// <summary>
 ///     Quiet around named players (DirectorSettings.HushTiles and HushNames). Made for filming the trailer
-///     (videos/BOTPLAN.md; Captain, 2026-10-20: "creating space for the performers throughout the
+///     (stagecraft/mordhuo-trailer/BOTPLAN.md; Captain, 2026-10-20: "creating space for the performers throughout the
 ///     performance by keeping the NPCs at bay"): overhead text from townsfolk crowds the performers' own.
 ///     A townsperson within HushTiles of an online player named in HushNames says nothing, and nothing
 ///     those players say is taken as talk (Captain's take, 2026-10-20: "Watch the blade." was answered

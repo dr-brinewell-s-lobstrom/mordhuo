@@ -438,6 +438,32 @@ Dives are not saved either: a boat is on the surface after a restart.
 - **Pitch** (client): each part of the boat and each rider is raised or lowered by where it stands along the keel, from the sea's height
   at the bow less the stern's over the hull's length (`PitchMaxPx` 6 at either end), on top of the bob at the middle. Roll is not done.
 
+*Found while filming the siege demo* *(Captain, 2026-11-03)*:
+- **The spyglass was never turned for anyone outside the boat.** Its rotation looked the boat up through the boat's state, which a viewer
+  outside never gets for a boat that is under; so every spyglass drew the same way whatever its boat faced, which is why "flip it" never
+  seemed to work. The heading is now in the spyglass's own Amount (256 + north 0, east 1, south 2, west 3), and the art is turned from that,
+  its lens (the wide end) to the bow.
+- **Crew on a moving deck jumped a tile ahead of it twice a second, in the direction of travel, as seen by other clients.** A rider was drawn at
+  its own render tick, the deck's tile looked up at the boat's, a few ticks apart; at every tile the boat crossed, those ticks put the rider one
+  tile ahead of the deck. Riders aboard now use the boat's render tick for both.
+- **Open:** a rough sea (the water's randomizer takes its amplitude up to 2.2) can swallow a hull whole, planks and hold still showing, in
+  the camera's footage; the filming sea is calmed (`AmplitudeScale` 0.6, no randomizer). The cause, a crest drawn over the hull, is not fixed.
+- **A camera, or any viewer, standing on a deck counts as crew:** the boat is never hidden from it. Keep a filming camera off every deck.
+
+- **"Help"** *(Captain, 2026-11-03)*: aboard a boat, "help" (or "boat help", "commands") has the tillerman say he'll tell and list every order he
+  answers to in the speaker's journal: sailing, the helm, the air, the deep, torpedoes, the hull and coal (`MordhuoBoats.HelpLines`).
+
+- **Purple potions from a flying deck** *(found filming the siege, 2026-11-03)*: a potion used aboard a boat in the air could be
+  thrown nowhere: the game's line of sight runs from the eye through the boat's own deck, every point below was refused, and the fuse
+  went off in the thrower's hands. `MordhuoBoats.InThrowSight` (the potion's `ThrowTarget`) now draws the line from just under the keel
+  for anything below an airborne hull. **Not proven enough**: probing the game's ground line of sight found it refusing many plain
+  street points even from a townsperson standing in the street (3 of 4 refused at 3-4 tiles), and from 4 Z under a hovering hull
+  over the bank every point refused (the bank's walls and roof edge, likely). Needs a look at `Map.LineOfSight` against land targets
+  before players rely on throwing from the air. The siege's potions are thrown by the stage (`throw` op) with the game's own arc and
+  blast, past the check.
+- **Melee reaches a flying boat** *(Captain, 2026-11-03, for later)*: troops on the ground hit the crew of a boat flying over with
+  melee, despite the height. Melee reach needs a Z limit (as arrows and the flight's levels have).
+
 ## Where we stopped *(2026-11-01, ~13:00 Pacific; resume Tuesday)*
 
 - **Built, local only** (nothing on the droplet, nothing pushed): B1 and B2 tested by the Captain; spoken orders, the
@@ -449,6 +475,6 @@ Dives are not saved either: a boat is on the surface after a restart.
   visibility).
 - **Loose ends:** hull hits aren't saved over a restart; area spells and fields don't reach hulls; coal per tile is 2
   airborne or submerged once those exist (B5, B6). Aldric's 18 rolling pins in his hold are now torpedoes.
-- **Test tooling** (local, `videos/stage/server/Stage.cs`, not in git): ops `boat`, `sail`, `rider`, `boatpos`,
+- **Test tooling** (local, `stagecraft/tools/stage/server/Stage.cs`, not in git): ops `boat`, `sail`, `rider`, `boatpos`,
   `holdswap`; takes in `build-check/boats/`. Every take quiets the town and ends with the director reset; a take that
   aborts leaves it quiet, so check `Distribution/GTUO/director.json` is `{}` afterwards.

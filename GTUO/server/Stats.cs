@@ -16,7 +16,7 @@ public static class Stats
 {
     // Stopwatch ticks spent, and counts, this second.
     public static long WalkersTicks, DirectTicks, JoinTicks, TalkersTicks, MuggersTicks, PushTicks, MoveTicks, StopTicks, TempersTicks;
-    public static int Steps, Blocked, Joins, JoinFails, Pushes, Spawned, Retired, Stuck, SpawnFails, Nudges;
+    public static int Steps, Blocked, Joins, JoinFails, JoinSkips, Pushes, Spawned, Retired, Stuck, SpawnFails, Nudges;
 
     private static long _nextRow;
     private static StreamWriter _csv;
@@ -25,7 +25,7 @@ public static class Stats
     private const string Header =
         "unixMs,players,walkers,walking,lingering,stopped,inViewAvg,inViewMax,nearAvg,mobiles,peopleFree," +
         "spawned,spawnFails,retired,stuck,steps,blocked,joins,joinFails,pushes,chats," +
-        "walkersMs,directMs,joinMs,talkersMs,muggersMs,pushMs,gtuoMs,workingSetMB,gcHeapMB,moveMs,stopMs,nudges,tempersMs";
+        "walkersMs,directMs,joinMs,talkersMs,muggersMs,pushMs,gtuoMs,workingSetMB,gcHeapMB,moveMs,stopMs,nudges,tempersMs,joinSkips";
 
     public static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
 
@@ -55,7 +55,7 @@ public static class Stats
             I(Spawned), I(SpawnFails), I(Retired), I(Stuck), I(Steps), I(Blocked), I(Joins), I(JoinFails), I(Pushes), I(chats),
             F(Ms(WalkersTicks)), F(Ms(DirectTicks)), F(Ms(JoinTicks)), F(Ms(TalkersTicks)), F(Ms(MuggersTicks)),
             F(Ms(PushTicks)), F(Ms(gtuo)),
-            F(Environment.WorkingSet / 1048576.0), F(GC.GetTotalMemory(false) / 1048576.0), F(Ms(MoveTicks)), F(Ms(StopTicks)), I(Nudges), F(Ms(TempersTicks))
+            F(Environment.WorkingSet / 1048576.0), F(GC.GetTotalMemory(false) / 1048576.0), F(Ms(MoveTicks)), F(Ms(StopTicks)), I(Nudges), F(Ms(TempersTicks)), I(JoinSkips)
         );
 
         _last = $"{walkers} townsfolk ({walking} walking, {stopped} stopped for players), {inViewAvg:0.#} in view a player " +
@@ -64,7 +64,7 @@ public static class Stats
                 $"{World.Mobiles.Count} mobiles, {Environment.WorkingSet / 1048576.0:0} MB";
 
         WalkersTicks = DirectTicks = JoinTicks = TalkersTicks = MuggersTicks = PushTicks = MoveTicks = StopTicks = TempersTicks = 0;
-        Steps = Blocked = Joins = JoinFails = Pushes = Spawned = Retired = Stuck = SpawnFails = Nudges = 0;
+        Steps = Blocked = Joins = JoinFails = JoinSkips = Pushes = Spawned = Retired = Stuck = SpawnFails = Nudges = 0;
 
         if (!csv)
         {

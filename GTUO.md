@@ -1719,13 +1719,13 @@ restarted with it: its log is `GTUO/llama/logs/droplet-<date>.log`.
 
 ### 11f. Room for the trailer's cast *(2026-10-20)*
 
-Shooting the trailer (`videos/`) on the local shard needed the town to leave the cast's lines alone, without
+Shooting the trailer (`stagecraft/`) on the local shard needed the town to leave the cast's lines alone, without
 faking what it does. Three Director dials, all off while 0, as shipped (GTUO `e0107be`, `2792dca`, `Hush.cs`):
 `HushNames` (players, by name), `HushTiles` (a townsperson that close to one of them says nothing, and nothing they
 say is taken as talk: a passer-by had answered "Watch the blade.") and `ClearTiles` (a walker's step into that ring
 around them is refused like a step into someone, so it waits, goes round or picks another errand; one already
 inside isn't moved). What else the shoot learned about the town, and the dials each scene used, is in
-`videos/BOTPLAN.md` §0: the crowd is made around players, so marks need a lead-in; the town holds grudges against
+`stagecraft/mordhuo-trailer/BOTPLAN.md` §0: the crowd is made around players, so marks need a lead-in; the town holds grudges against
 a body that lingers after its player logs out; watchers walking out to a fight ignore the rings; a galloping horse
 needs an empty lane; the mugger goes for whichever player the town picks; a riot is never certain.
 
@@ -1961,6 +1961,33 @@ riling them at the speaker, after Shela, furious at his attackers, was set on Te
 players at once so let's leave that"): the voice server answers about 3 decisions a second beside the chats, 25
 onlookers re-deciding every 10 s wait 4.4 s at the median, 50 fall behind without limit, and the 4B model chose "fight"
 15 times in 17.
+
+### 11m. A ceiling for crowds *(2026-11-05)*
+
+Scaling tests with stage bots (the project's `stagecraft/scaling/SCALING.md`): players each riling a mob of their own
+and kiting it into the bank street. With mobs, the town's own size and its chases set the ceiling, not the player
+count: at 32 players (~1,850 townsfolk, ~640 chasing) one dev-machine core was saturated, the loop stalling up to 1.3 s,
+and the players rubberbanded. Riled townsfolk run their AI on its fast clock, swing, and search for paths, a third of
+the searches failing in the crush.
+
+**Ruled and built** (*Captain: "set it to 400-500 locally and we'll keep droplet in sync ... make it so"*), each a dial in
+the `[Gtuo` panel:
+- **The town's size** is capped: `TownCap` 450 townsfolk out at once, whatever `DensityFactor` x `MaxWalkers` allows.
+  With many players online each one's street thins.
+- **Townsfolk fighting at once** are capped town-wide: `MaxFighting` 250. Past it, one that would join a fight holds
+  back (`FightHoldMs`, 3 s) and asks again; one struck by its target still defends itself.
+- **Pursuits are shorter** (*Captain: "pursuers pursue quite far from the player, I believe even from offscreen they keep
+  coming if you give them a moment to catch up"*): `PursueTiles` 12 to 9 (a fighter keeps its target to 15 tiles, inside
+  the screen), `FightPerceptionTiles` 20 to 14, and a grudge's target out of sight is let go after
+  `GrudgeUnseenSeconds` 2 + `GrudgeUnseenFocusSeconds` 4 x focus (was a fixed 3 + 10 x focus, up to 13 s).
+- **The wanted level's top caps** come down: `HeatCap4` 15 to 12, `HeatCap5` from none to 20.
+- **Route joins are rationed**: after a failed one a walker waits `JoinBackoffMs` (1 s), doubling to `JoinBackoffMaxMs`
+  (8 s), and the town makes at most `JoinBudgetPerSecond` (80); an escort a player asked for is never rationed. A blocked
+  walker retries after up to `BlockedBackoffSteps` (3) step-times.
+
+Measured at 32 players chasing into the bank: the server from 77% of a core (peaks 200%) to 27% (peaks 41%), late ticks
+in the chase 1,993 to 35, the worst stall 1.1 s to 92 ms, GTUO's own cost 319 to 35 ms a second. The crowd is smaller
+for it: a town of 450, and mobs of about 10 a player.
 
 ## 12. Open questions
 

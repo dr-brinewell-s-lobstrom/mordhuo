@@ -29,6 +29,7 @@ Built and running, most significant first. One line each; kept current as featur
 - A hurt hull stays hurt over a server restart
 - A torpedo that blows up on land hurts everyone within 5 tiles of it for 100; those aboard a hull it strikes are spared
 - Log out on a boat and you stay on its deck as it sails, flies or turns
+- Say "help" aboard a boat and the tillerman lists every order he knows in your journal
 - A living sea: the classic water tiles rise and roll the way UO draws its hills, a wind-driven sea of thousands of waves that build into sets and cancel out, whitecaps where they meet, calm at the coast, never the same twice; `-water` in chat switches it off and on (`tools/waterpanel.py`: every knob as a live slider)
 - Mounts are yours while riding and 15 s after; then anyone may ride them, and they stand where they were left
 - Any spell may be cast in town, Summon Daemon included (`mordhuo.townSpells`)
@@ -87,6 +88,9 @@ A companion project on top of MORDHUO (GTUO.md): GTA-style living towns.
 - Townsfolk see what's happening: attack one and they cry for help, the timid run
 - Every townsperson has a temper, nerve and focus: twitchy or stoic, fight or flight, grudges that fade
 - Townsfolk hold grudges for life: strike one, fight one, or kill before their eyes, and they know you again on any later walk; the bold come for you, the meek run (death cleanses)
+- Crowds that can't sink the server: the town keeps at most 450 townsfolk out and 250 fighting at once (the rest hold back until there is room), so a bank full of players with mobs in tow stays smooth
+- Pursuers let go: a riled townsperson chases only while you're on its screen (15 tiles) and gives up 2 to 6 seconds after losing sight of you
+- Walkers in a crush wait their turn: route searches rationed and backed off after a failure, blocked steps retried less often
 - Townsfolk notice a kindness: Bless, heal or cure one and they remember it and answer in character, a kindness easing their anger
 - Townsfolk step around the training dummies instead of crowding them
 - A stable master stands behind the arena's chests; the dummies stand planted down the middle of the street

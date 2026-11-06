@@ -78,6 +78,9 @@ public static class Tempers
         // Fighting with nobody to fight since then (0: someone in sight): a moment's grace before standing down.
         public long LostSince;
 
+        // Held back from joining a fight by MaxFighting until then.
+        public long HeldUntil;
+
         // The rage they swing at, by temper: twitchy 2.5 to stoic 10. RageFactor scales what riles them, not this.
         public double Threshold(DirectorSettings d) => RageTwitchy + (RageStoic - RageTwitchy) * Temper;
     }
@@ -511,6 +514,12 @@ public static class Tempers
         }
 
         var s = Of(npc);
+
+        if (!MayJoin(s, target, Core.TickCount))
+        {
+            return false;
+        }
+
         var already = s.Mode == Mode.Fighting && s.Target == target;
         var cause = why switch
         {
@@ -779,7 +788,7 @@ public static class Tempers
             g.Unseen = seen ? 0 : g.Unseen + (long)(dt * 1000);
             g.Threat *= Math.Exp(-dt / (seen ? forget : forget / 3));
 
-            if (g.Threat < 0.3 || m.Deleted || !m.Alive || m.Map != s.Npc.Map || g.Unseen > (3 + 10 * s.Focus) * 1000)
+            if (g.Threat < 0.3 || m.Deleted || !m.Alive || m.Map != s.Npc.Map || g.Unseen > (D.GrudgeUnseenSeconds + D.GrudgeUnseenFocusSeconds * s.Focus) * 1000)
             {
                 (drop ??= []).Add(m);
             }
@@ -817,6 +826,11 @@ public static class Tempers
         {
             case Mode.Calm when best != null && s.Rage >= threshold && !Yielded(npc):
                 {
+                    if (!MayJoin(s, best, now))
+                    {
+                        break;
+                    }
+
                     if (s.Nerve >= D.FightNerve || s.Rage >= threshold * 2.5)
                     {
                         Walkers.CrowdEvent("rile", npc, best, "fight");
@@ -924,6 +938,65 @@ public static class Tempers
         return best;
     }
 
+    // Townsfolk fighting now, counted at most once a millisecond (a wave of enlistments shares one count, and Fight
+    // adds to it as each goes in).
+    private static long _fightingCountedAt = long.MinValue;
+    private static int _fightingCount;
+
+    private static int FightingNow()
+    {
+        var now = Core.TickCount;
+
+        if (now != _fightingCountedAt)
+        {
+            _fightingCount = 0;
+
+            foreach (var st in _states.Values)
+            {
+                if (st.Mode == Mode.Fighting)
+                {
+                    _fightingCount++;
+                }
+            }
+
+            _fightingCountedAt = now;
+        }
+
+        return _fightingCount;
+    }
+
+    // MaxFighting: may this one go into a fight against target now? One already fighting, or struck by target itself
+    // (self-defence), always may; one joining waits for room, held back FightHoldMs before it asks again.
+    private static bool MayJoin(State s, Mobile target, long now)
+    {
+        if (D.MaxFighting <= 0 || s.Mode == Mode.Fighting)
+        {
+            return true;
+        }
+
+        foreach (var a in s.Npc.Aggressors)
+        {
+            if (a.Attacker == target)
+            {
+                return true;
+            }
+        }
+
+        if (now - s.HeldUntil < 0)
+        {
+            return false;
+        }
+
+        if (FightingNow() < D.MaxFighting)
+        {
+            return true;
+        }
+
+        s.HeldUntil = now + D.FightHoldMs;
+        Trace.Note(s.Npc, target, "temper", $"would fight {target.Name} but holds back: {D.MaxFighting} already fighting in town", journal: false);
+        return false;
+    }
+
     private static void Fight(State s, Mobile target, long now)
     {
         if (s.Npc is not BaseCreature bc)
@@ -932,6 +1005,12 @@ public static class Tempers
         }
 
         var first = s.Mode != Mode.Fighting;
+
+        if (first && _fightingCountedAt == Core.TickCount)
+        {
+            _fightingCount++;
+        }
+
         s.Mode = Mode.Fighting;
         s.LostSince = 0;
         var newTarget = s.Target != target;
