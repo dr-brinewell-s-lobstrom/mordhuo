@@ -39,7 +39,10 @@ for ModernUO and ClassicUO, the standards in community-built open source UO serv
 
 And **GTUO**, the living town: Britain's streets filled with townsfolk going about their errands,
 who talk back in character (answered live by a small local language model, if you run one), keep
-their own tempers, fight, flee and gossip, and remember you. See *GTUO* below.
+their own tempers, fight, flee and gossip, and remember you. See *GTUO* below, and for the townsfolk told by
+example, **[A Day in the Life of NPC Tamsin](A-DAY-IN-THE-LIFE.md)**: how one townsperson is written, born, walks,
+talks, witnesses, fights, yields, gossips and dies, what each experience changes inside her, and whether code or the
+language model decides each step.
 
 MORDHUO is the codename for the combat and movement, GTUO for the town; it's one project. GTUO
 builds on MORDHUO and can be left out (`-NoGtuo`); MORDHUO runs the same without it.
