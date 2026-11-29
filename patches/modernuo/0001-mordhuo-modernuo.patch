@@ -1,10 +1,10 @@
-From aa0ee33c130bd6352789bf781e847eac5dedce0a Mon Sep 17 00:00:00 2001
+From 97f161edebe2cd247e5efb9283b4a9bd39136f09 Mon Sep 17 00:00:00 2001
 From: "[TDP] Minsc"
  <271809451+dr-brinewell-s-lobstrom@users.noreply.github.com>
-Date: Tue, 3 Nov 2026 21:44:25 -0800
+Date: Sat, 28 Nov 2026 17:39:33 -0800
 Subject: [PATCH] MORDHUO: realtime movement and melee (server)
 
-Squashed from 178 commits on the mordhuo branch.
+Squashed from 179 commits on the mordhuo branch.
 ---
  Distribution/Data/Mordhuo/decoration.json     |    35 +
  Distribution/Data/Mordhuo/signs.cfg           |   391 +
@@ -26,8 +26,9 @@ Squashed from 178 commits on the mordhuo branch.
  .../Data/Spawns/mordhuo/felucca/Vendors.json  |  8456 +++++++
  .../Data/Spawns/mordhuo/felucca/WildLife.json | 20408 ++++++++++++++++
  .../Data/Spawns/mordhuo/felucca/Wrong.json    |    26 +
+ .../Tests/Network/NetStateSendBufferTests.cs  |     8 +-
  Projects/Server/Mobiles/Mobile.cs             |    20 +-
- .../Network/NetState/NetState.Network.cs      |     2 +
+ .../Network/NetState/NetState.Network.cs      |    12 +-
  Projects/Server/Network/NetState/NetState.cs  |     7 +
  Projects/Server/Network/NetworkCounters.cs    |    34 +
  Projects/UOContent/Accounting/Account.cs      |     3 +-
@@ -118,7 +119,7 @@ Squashed from 178 commits on the mordhuo branch.
  .../UOContent/Spells/Targeting/SpellTarget.cs |    32 +-
  Projects/UOContent/Spells/Third/Fireball.cs   |    11 +-
  Projects/UOContent/UOContent.csproj           |     5 +
- 112 files changed, 92111 insertions(+), 67 deletions(-)
+ 113 files changed, 92123 insertions(+), 73 deletions(-)
  create mode 100644 Distribution/Data/Mordhuo/decoration.json
  create mode 100644 Distribution/Data/Mordhuo/signs.cfg
  create mode 100644 Distribution/Data/Mordhuo/teleporters.json
@@ -76167,6 +76168,37 @@ index 000000000..27747c0f6
 +    ]
 +  }
 +]
+diff --git a/Projects/Server.Tests/Tests/Network/NetStateSendBufferTests.cs b/Projects/Server.Tests/Tests/Network/NetStateSendBufferTests.cs
+index eba603e28..bc818f074 100644
+--- a/Projects/Server.Tests/Tests/Network/NetStateSendBufferTests.cs
++++ b/Projects/Server.Tests/Tests/Network/NetStateSendBufferTests.cs
+@@ -641,14 +641,14 @@ public void CoerceMaxBufferSlabs_ClampsToOneSlabPerConnection()
+         // more slabs than connections cannot make a slab any smaller
+         Assert.Equal(maxConnections, NetState.CoerceMaxBufferSlabs(maxConnections * 2));
+ 
+-        Assert.Equal(128, NetState.CoerceMaxBufferSlabs(128));
++        Assert.Equal(maxConnections / 2, NetState.CoerceMaxBufferSlabs(maxConnections / 2));
+     }
+ 
+     [Fact]
+     public void CoerceInitialBufferSlabs_ClampsToTheSlabCount()
+     {
+-        var slabs = NetState.BasePoolSlabCount(128);
+-        Assert.True(slabs > 1);
++        var slabs = NetState.BasePoolSlabCount(NetState.SocketManager.MaxSockets);
++        Assert.True(slabs > 2);
+ 
+         Assert.Equal(1, NetState.CoerceInitialBufferSlabs(0, slabs));
+         Assert.Equal(1, NetState.CoerceInitialBufferSlabs(-1, slabs));
+@@ -656,7 +656,7 @@ public void CoerceInitialBufferSlabs_ClampsToTheSlabCount()
+         // a pool never holds more slabs than it has
+         Assert.Equal(slabs, NetState.CoerceInitialBufferSlabs(slabs + 1, slabs));
+ 
+-        Assert.Equal(4, NetState.CoerceInitialBufferSlabs(4, slabs));
++        Assert.Equal(slabs / 2, NetState.CoerceInitialBufferSlabs(slabs / 2, slabs));
+     }
+ 
+     [Fact]
 diff --git a/Projects/Server/Mobiles/Mobile.cs b/Projects/Server/Mobiles/Mobile.cs
 index 52628e74a..c7cfde77d 100644
 --- a/Projects/Server/Mobiles/Mobile.cs
@@ -76224,10 +76256,30 @@ index 52628e74a..c7cfde77d 100644
                          ns.SendMobileMovingUsingCache(mobileMovingCache, m, this);
                      }
 diff --git a/Projects/Server/Network/NetState/NetState.Network.cs b/Projects/Server/Network/NetState/NetState.Network.cs
-index f100f85c3..90e0b1fe6 100644
+index f100f85c3..7ae3f1047 100644
 --- a/Projects/Server/Network/NetState/NetState.Network.cs
 +++ b/Projects/Server/Network/NetState/NetState.Network.cs
-@@ -703,6 +703,7 @@ public static void FlushAll()
+@@ -36,11 +36,17 @@ public partial class NetState
+     private const long DefaultSendBufferGrowthBudget = 1024L * 1024 * 256; // 256 MB
+     private const int DefaultMemoryCeilingPercent = 80;
+     private const int DefaultInitialBufferSlabs = 1;   // one slab of each base pool warm at boot
+-    internal const int DefaultMaxBufferSlabs = 128;    // 32 connections per slab at MaxConnections
++    internal const int DefaultMaxBufferSlabs = 8;      // 8 connections per slab at MaxConnections
+ 
+     // Transport ceiling; larger values overflow its tier enumeration
+     private const int TransportMaxSendBufferSize = 1024 * 1024 * 256; // 256 MB
+-    private const int MaxConnections = 4096;         // Max concurrent connections
++
++    // Max concurrent connections. Kept small on purpose: the shard has few players and shares a
++    // 1 GB, 1 vCPU host with other services, so a connection flood must not take the machine. It
++    // also sizes the io_uring rings (MaxConnections * 2 entries), which need physically contiguous,
++    // unmovable kernel memory: 4096 needed 512 KB blocks and failed io_uring_setup with ENOMEM once
++    // that memory fragmented; at 64 each ring region fits in a few pages.
++    private const int MaxConnections = 64;
+ 
+     internal static int SendBufferSize { get; private set; }
+     internal static int MaxSendBufferSize { get; private set; }
+@@ -703,6 +709,7 @@ public static void FlushAll()
              if (ns.Running)
              {
                  ns._socket?.QueueSend();
@@ -76235,7 +76287,7 @@ index f100f85c3..90e0b1fe6 100644
              }
          }
  
-@@ -801,6 +802,7 @@ public static void Slice()
+@@ -801,6 +808,7 @@ public static void Slice()
              if (ns.Running)
              {
                  ns._socket?.QueueSend();
